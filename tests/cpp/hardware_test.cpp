@@ -360,7 +360,7 @@ TEST(SimCamera, the_simulated_cameras_firmware_names_the_commit) {
   const bool dirty = commit.ends_with("-dirty");
   if (dirty) commit.resize(commit.size() - 6);
   EXPECT_EQ(commit, *ours);
-  if (*xgaze::program().dirty) EXPECT_TRUE(dirty) << firmware;
+  if (*xgaze::program().dirty) { EXPECT_TRUE(dirty) << firmware; }
 }
 
 TEST(Version, the_program_says_its_build_and_every_library) {
