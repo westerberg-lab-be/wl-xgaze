@@ -113,7 +113,7 @@ def killed(folder: Path) -> None:
         last = console.closed()
         assert last["whole"]
         messages = console.messages()
-    session = files.whole(folder / "killed" / "xeyes", folder / "storage", session="killed")
+    session = files.whole(folder / "killed" / "xgaze", folder / "storage", session="killed")
     assert [one.about["closed"] is None for one in session.recordings] == [True, False]
     assert len(session.gaps) == 1 and not session.gaps[0].closed
     again = [e for e in session.recordings[1].events if e["event"] == "restarted"]
@@ -171,7 +171,7 @@ def one_camera_dead(folder: Path) -> None:
         assert not s.flags & IN_STEP and all(math.isnan(x) for x in (*s.right.fine, *s.right.coarse, *s.right.p1))
     after = [s for m in messages for s in m.samples if s.pulse > 502]
     assert all(s.flags & IN_STEP and s.right.fine_mark is Mark.GOOD for s in after) and len(after) > 90
-    session = files.whole(folder / "one" / "xeyes", folder / "storage")
+    session = files.whole(folder / "one" / "xgaze", folder / "storage")
     assert session.recordings[0].about["closed"], "asked for, so its files were closed first"
     assert [(e["event"], e["eye"]) for e in session.recordings[0].events if e["event"] == "camera_lost"] == [("camera_lost", "right")]
     assert [(e["event"], e["who"]) for e in session.recordings[1].events if e["event"] == "restarted"] == [("restarted", "wl-xcon")]
@@ -214,7 +214,7 @@ def link_cut_and_back(folder: Path) -> None:
         again = console.messages()
     assert there[-1].run == again[0].run, "the same run: the count says how many pulses nobody got"
     assert again[0].samples[0].pulse > there[-1].samples[0].pulse + 200
-    session = files.open(folder / "cut" / "xeyes" / "1", folder / "storage")
+    session = files.open(folder / "cut" / "xgaze" / "1", folder / "storage")
     assert (np.diff(session.rows["pulse"].astype(np.int64)) == 1).all()
     # A machine too busy to write every image of the video may say so here. Nothing else may be wrong.
     assert [what for what in session.check() if "images" not in what] == []
@@ -228,7 +228,7 @@ def disk_full(folder: Path) -> None:
         assert state["running"] == "running" and state["recording"]["video"] == "stopped"
         wait_for(lambda: console.state()["recording"]["rows"] > 1000)
         assert console.closed()["whole"]
-    session = files.open(folder / "full" / "xeyes" / "1", folder / "storage")
+    session = files.open(folder / "full" / "xgaze" / "1", folder / "storage")
     names = [e["event"] for e in session.events]
     assert names.index("condensed") < names.index("video_stopped") < names.index("patches_stopped")
     assert (np.diff(session.rows["pulse"].astype(np.int64)) == 1).all() and len(session.rows) > 1000
@@ -268,7 +268,7 @@ def images_dropped(folder: Path) -> None:
         assert s.left.fine_mark is Mark.GOOD
         assert s.right.fine_mark is (Mark.NO_IMAGE if pulse in gone else Mark.GOOD)
         assert bool(s.flags & IN_STEP) == (pulse not in gone) and (pulse not in gone or all(math.isnan(x) for x in s.right.fine))
-    session = files.open(folder / "dropped" / "xeyes" / "1", folder / "storage")
+    session = files.open(folder / "dropped" / "xgaze" / "1", folder / "storage")
     assert ("images_dropped", "right") in [(e["event"], e.get("eye")) for e in session.events]
 
 
@@ -304,7 +304,7 @@ def lamp_dim(folder: Path) -> None:
         def recorded(event: str, why: str = "") -> bool:
             """Whether the recording has that line for the left eye yet, of its whole lines."""
             hand.to(hand.at + 20)
-            lines = (folder / "dim" / "xeyes" / "1" / "events.jsonl").read_bytes().split(b"\n")[:-1]
+            lines = (folder / "dim" / "xgaze" / "1" / "events.jsonl").read_bytes().split(b"\n")[:-1]
             return any((e := json.loads(line))["event"] == event and e.get("eye") == "left" and e.get("why", "").startswith(why) for line in lines)
 
         state = wait_for(warned)
@@ -324,7 +324,7 @@ def lamp_dim(folder: Path) -> None:
         assert console.state()["lamp_w_m2"] == 40
         messages = console.messages()
     assert all(not math.isnan(s.left.p1[0]) for s in messages[-1].samples)
-    events = files.open(folder / "dim" / "xeyes" / "1", folder / "storage").events
+    events = files.open(folder / "dim" / "xgaze" / "1", folder / "storage").events
     assert [(e["event"], e["why"] if e["event"] == "fault_over" else "") for e in events if e["event"] in ("lamp_dim", "fault_over") and e.get("eye") == "left"] == [
         ("lamp_dim", ""), ("fault_over", "lamp_dim")]
     assert [e["value"] for e in events if e["event"] == "lamp_level"] == [40], "asked for once, by a person"
@@ -354,7 +354,7 @@ def p1_fills_no_pixel(folder: Path) -> None:
         hand.to(hand.at + 10)
         wait_for(lambda: console.state()["last_recording"])
     assert messages[-1].samples[-1].left.fine_mark == messages[-1].samples[-1].left.coarse_mark == Mark.GOOD
-    whole = files.open(folder / "unfilled" / "xeyes" / "1", folder / "storage")
+    whole = files.open(folder / "unfilled" / "xgaze" / "1", folder / "storage")
     assert all(e["event"] for e in whole.events)
     assert whole.rows["left_found_p1_height"][-1] < 250, "the rows have it"
 
@@ -435,7 +435,7 @@ def the_image_softens_and_the_head_slips(folder: Path) -> None:
         hand.to(hand.at + 10)
         wait_for(lambda: console.state()["last_recording"])
     assert good.fine_mark == good.coarse_mark == Mark.GOOD
-    whole = files.open(folder / "softer" / "xeyes" / "1", folder / "storage")
+    whole = files.open(folder / "softer" / "xgaze" / "1", folder / "storage")
     assert whole.rows["left_found_p1_sigma_px"].max() * CAMERA.um_per_px > 44, "the rows have it"
 
 
@@ -465,7 +465,7 @@ def lamp_dim_held_across_a_restart(folder: Path) -> None:
             return any("the left eye's bright reflection" in w for w in s["warnings"])
 
         def lines(number: int) -> list[str]:
-            path = folder / "held" / "xeyes" / str(number) / "events.jsonl"
+            path = folder / "held" / "xgaze" / str(number) / "events.jsonl"
             return [e["event"] for line in path.read_bytes().split(b"\n")[:-1]
                     if (e := json.loads(line))["event"] in ("lamp_dim", "fault_over") and e.get("eye") == "left"] if path.exists() else []
 
@@ -497,7 +497,7 @@ def lamp_dim_held_across_a_restart(folder: Path) -> None:
         hand.to(hand.at + 10)
         wait_for(lambda: console.state()["last_recording"])
         assert console.state()["lamp_w_m2"] == 40
-    session = files.whole(folder / "held" / "xeyes", folder / "storage", session="held")
+    session = files.whole(folder / "held" / "xgaze", folder / "storage", session="held")
     left = [[e["event"] for e in one.events if e["event"] in ("lamp_dim", "fault_over") and e.get("eye") == "left"] for one in session.recordings]
     assert left == [["lamp_dim"], ["lamp_dim", "fault_over"]]
     assert [e["value"] for one in session.recordings for e in one.events if e["event"] == "lamp_level"] == [40, 40], "a person's, then the restart's"
@@ -529,7 +529,7 @@ def cameras_out_of_step(folder: Path) -> None:
         assert not samples[k].flags & IN_STEP
         assert samples[k].left.fine_mark is Mark.GOOD and samples[k].right.fine_mark is Mark.GOOD
     assert samples[seen + 300].flags & IN_STEP, "and together again"
-    events = files.open(folder / "apart" / "xeyes" / "1", folder / "storage").events
+    events = files.open(folder / "apart" / "xgaze" / "1", folder / "storage").events
     assert "cameras_apart" in [e["event"] for e in events]
 
 
@@ -581,7 +581,7 @@ def test_the_fourth_stop_in_ten_minutes_stays_down(folder):
         assert state["recording"]["recording"] == 5 and state["lamp_w_m2"] == 20
         wait_for(lambda: console.state()["recording"]["rows"] > 10)
         assert console.closed()["whole"]
-    last = files.recordings(folder / "fourth" / "xeyes", folder / "storage")[-1]
+    last = files.recordings(folder / "fourth" / "xgaze", folder / "storage")[-1]
     assert [(e["who"], e["value"]) for e in last.events if e["event"] == "restarted"] == [(WHO, 4)]
 
 
@@ -595,7 +595,7 @@ def test_a_session_can_be_closed_while_the_tracker_is_down(folder):
         assert console.no("close", who=WHO) == "no session is open"
         console.do("restart", who=WHO)
         assert back(console)["recording"] is None
-    assert os.listdir(folder / "shut" / "xeyes") == ["1"]
+    assert os.listdir(folder / "shut" / "xgaze") == ["1"]
 
 
 def copied_with_done(folder: Path, name: str) -> subprocess.CompletedProcess:
@@ -603,10 +603,10 @@ def copied_with_done(folder: Path, name: str) -> subprocess.CompletedProcess:
     lab = folder / f"lab-{name}"
     lab.mkdir()
     subprocess.run([program("xgaze-copy"), "--mark", lab], check=True, capture_output=True)
-    run = subprocess.run([program("xgaze-copy"), "--from", folder / "storage" / name, "--to", lab / name, "--session", folder / name / "xeyes"],
+    run = subprocess.run([program("xgaze-copy"), "--from", folder / "storage" / name, "--to", lab / name, "--session", folder / name / "xgaze"],
                          capture_output=True, text=True, timeout=120)
     assert run.returncode == 0 and "DONE written" in run.stdout, run.stdout + run.stderr
-    assert files.check_done(folder / name / "xeyes", lab) == []
+    assert files.check_done(folder / name / "xgaze", lab) == []
     return run
 
 
@@ -619,7 +619,7 @@ def test_a_session_said_over_while_the_tracker_is_down_gets_its_done(folder):
         os.kill(process(console), signal.SIGKILL)
         wait_for(lambda: console.state()["running"] == "stopped")
         assert console.no("close", who=WHO, over=1) == "over is not true or false"
-        session = folder / "down" / "xeyes"
+        session = folder / "down" / "xgaze"
         session.chmod(0o500)
         try:
             assert "wl-xcon's word that the session is over could not be written" in console.no("close", who=WHO, over=True)
@@ -629,7 +629,7 @@ def test_a_session_said_over_while_the_tracker_is_down_gets_its_done(folder):
         assert console.do("close", who=WHO, over=True)["recording"] is None, "asked again"
         assert console.no("close", who=WHO) == "no session is open"
     over = json.loads((session / "session_over.json").read_text(encoding="utf-8"))
-    assert (over["format"], over["event"], over["who"], over["after"]) == ("xeyes-session-over", "session_over", WHO, 1)
+    assert (over["format"], over["version"], over["event"], over["who"], over["after"]) == ("xgaze-session-over", 2, "session_over", WHO, 1)
     assert "no tracker" in over["by"]
     copied_with_done(folder, "down")
 
@@ -652,10 +652,10 @@ def test_a_session_said_over_before_a_restart_has_recorded_it_again_gets_its_don
         time.sleep(0.5)
         state = console.state()
         assert state["recording"] is None and not any("IS NOT RECORDED" in w for w in state["warnings"]), state
-    over = json.loads((folder / "owed" / "xeyes" / "session_over.json").read_text(encoding="utf-8"))
+    over = json.loads((folder / "owed" / "xgaze" / "session_over.json").read_text(encoding="utf-8"))
     assert (over["event"], over["who"]) == ("session_over", WHO) and over["after"] >= 1
     assert "since a restart" in over["by"]
-    recordings = files.recordings(folder / "owed" / "xeyes", folder / "storage")
+    recordings = files.recordings(folder / "owed" / "xgaze", folder / "storage")
     assert [one.about["closed"] is None for one in recordings] == [True], "the killed one, and no other"
     assert not any(e["event"] == "session_over" for e in recordings[0].events)
     copied_with_done(folder, "owed")
@@ -679,12 +679,12 @@ def test_a_band_set_while_the_session_is_not_recorded_comes_with_its_next_record
             storage.chmod(0o755)
         wait_for(lambda: console.state()["recording"])
         console.closed()
-    recordings = files.recordings(folder / "owedwarn" / "xeyes", folder / "storage")
+    recordings = files.recordings(folder / "owedwarn" / "xgaze", folder / "storage")
     second = [e["event"] for e in recordings[1].events]
     assert second.index("restarted") < second.index("lamp_dim_band")
     [band] = [e for e in recordings[1].events if e["event"] == "lamp_dim_band"]
     assert (band["value"], band["who"]) == (0.1, "b") and "not recorded since a restart: the last of 2, asked from lab_ns " in band["why"]
-    assert not list((folder / "owedwarn" / "xeyes").glob("lamp_dim_band.*.json")), "taken by the recording"
+    assert not list((folder / "owedwarn" / "xgaze").glob("lamp_dim_band.*.json")), "taken by the recording"
 
 
 def test_a_band_set_while_the_session_is_not_recorded_is_kept_when_it_is_closed_so(folder):
@@ -704,9 +704,9 @@ def test_a_band_set_while_the_session_is_not_recorded_is_kept_when_it_is_closed_
             assert console.do("close", who=WHO, over=True)["recording"] is None
         finally:
             storage.chmod(0o755)
-    [written] = (folder / "owedshut" / "xeyes").glob("lamp_dim_band.*.json")
+    [written] = (folder / "owedshut" / "xgaze").glob("lamp_dim_band.*.json")
     kept = json.loads(written.read_text(encoding="utf-8"))
-    assert (kept["format"], kept["version"], kept["event"], kept["after"]) == ("xeyes-lamp-dim-band", 1, "lamp_dim_band", 1)
+    assert (kept["format"], kept["version"], kept["event"], kept["after"]) == ("xgaze-lamp-dim-band", 2, "lamp_dim_band", 1)
     assert (kept["value"], kept["who"], kept["asks"]) == (0.15, WHO, 2)
     assert 0 < kept["first_lab_ns"] <= kept["last_lab_ns"] <= kept["lab_ns"]
     copied_with_done(folder, "owedshut")
@@ -716,7 +716,7 @@ def test_a_restart_never_reopens_a_closed_file(folder):
     """Whether a recording was closed or its program killed: not a byte of it is touched again."""
 
     def there() -> dict:
-        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for root in ("kept/xeyes", "storage/kept") for p in (folder / root).rglob("*") if p.is_file()}
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for root in ("kept/xgaze", "storage/kept") for p in (folder / root).rglob("*") if p.is_file()}
 
     with Console(folder, run=("--again-after", "0")) as console:
         console.opened("kept")
@@ -735,7 +735,7 @@ def test_a_restart_never_reopens_a_closed_file(folder):
             assert others >= 3 * k
         assert console.closed()["whole"]
         assert all(there()[path] == was for path, was in before.items())
-    assert [one.about["closed"] is not None for one in files.recordings(folder / "kept" / "xeyes", folder / "storage")] == [False, True, True]
+    assert [one.about["closed"] is not None for one in files.recordings(folder / "kept" / "xgaze", folder / "storage")] == [False, True, True]
 
 
 def test_every_request_is_answered_whatever_happens_to_the_tracker(folder):

@@ -527,10 +527,10 @@ def test_our_table_comes_from_a_re_read_of_the_video(tmp_path):
     sessions.two_eyes(tmp_path, 240)
     sessions.settings_file(tmp_path, sessions.camera_file(tmp_path))
     sessions.record(tmp_path, "one")
-    storage, xeyes, out = tmp_path / "storage" / "one" / "1", tmp_path / "one" / "xeyes" / "1", tmp_path / "ours.csv"
+    storage, xgaze, out = tmp_path / "storage" / "one" / "1", tmp_path / "one" / "xgaze" / "1", tmp_path / "ours.csv"
     (storage / "video" / "right-0001.ximg").unlink()
-    subprocess.run([program("xgaze-retrack"), xeyes, storage], check=True, capture_output=True)
-    compare.main(["table", "--out", str(out), "--recording", "s1", str(xeyes), str(storage)])
+    subprocess.run([program("xgaze-retrack"), xgaze, storage], check=True, capture_output=True)
+    compare.main(["table", "--out", str(out), "--recording", "s1", str(xgaze), str(storage)])
     trace_, rows = compare.read_table(out), improved.open(storage).rows
     assert set(trace_.tracks) == {("s1", "left")} and trace_.program.startswith("wl-xeyes") and trace_.header["filter"] == "none"
     track = trace_.tracks["s1", "left"]
@@ -540,7 +540,7 @@ def test_our_table_comes_from_a_re_read_of_the_video(tmp_path):
     good = track.fine_usable
     assert np.array_equal(track.fine[good, 0], read.left_fine_x[good]) and np.array_equal(track.coarse[track.coarse_usable, 1], read.left_coarse_y[track.coarse_usable])
     # What whoever runs the other program needs: which image of the video has which number.
-    compare.main(["images", "--out", str(tmp_path / "images.csv"), "--recording", "s1", str(xeyes), str(storage)])
+    compare.main(["images", "--out", str(tmp_path / "images.csv"), "--recording", "s1", str(xgaze), str(storage)])
     lines = (tmp_path / "images.csv").read_text().splitlines()
     assert lines[0] == "session,eye,place,image,file" and lines[1] == "s1,left,0,0,left-0001.ximg" and lines[152] == "s1,left,151,152,left-0001.ximg"
 
@@ -555,7 +555,7 @@ def test_images_of_two_counts_have_their_own_numbers_without_a_time_of_the_camer
                             sessions.START_NS + k * sessions.MS, bytes(4096)) for k in came[name]))
     sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64))
     sessions.record(tmp_path, "one")
-    lines = compare.image_numbers([("s1", str(tmp_path / "one" / "xeyes" / "1"), str(tmp_path / "storage" / "one" / "1"))])
+    lines = compare.image_numbers([("s1", str(tmp_path / "one" / "xgaze" / "1"), str(tmp_path / "storage" / "one" / "1"))])
     assert lines[1:] == [f"s1,{side},{n},{k},{side}-000{1 + k // 20}.ximg" for side in came for n, k in enumerate(came[side])]
 
 
