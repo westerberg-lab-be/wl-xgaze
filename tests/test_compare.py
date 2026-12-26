@@ -79,7 +79,7 @@ class Pair:
                               more.pop("dots", self.dots), **({"limits": Limits(session_minutes=4)} | more))
 
 
-def trace(tracks, program="wl-xeyes", **header) -> Trace:
+def trace(tracks, program="wl-xgaze", **header) -> Trace:
     return Trace(program, RATE, {"filter": "none", "usable": "as the program says", **header}, tracks)
 
 
@@ -225,11 +225,11 @@ def test_two_that_are_both_bad_do_not_pass(pair):
     """Equal noise of 2 arcmin, and images that both lose."""
     rng = np.random.default_rng(8)
     noisy = [trace({key: replace(t, fine=(t.fine + rng.normal(0, 2 / 60, t.fine.shape) @ PX.T).astype(np.float32)) for key, t in side.items()}, name)
-             for side, name in ((pair.ours, "wl-xeyes"), (pair.theirs, "OpenIris"))]
+             for side, name in ((pair.ours, "wl-xgaze"), (pair.theirs, "OpenIris"))]
     report = pair.report(noisy[0], theirs=noisy[1])
     assert report.verdict("noise", "left") == "not enough" and "both" in " ".join(report.why("noise", "left"))
     lost = [trace({key: replace(t, fine_usable=spoil(t.fine_usable.copy(), pair.open[key][: len(pair.open[key]) // 4])) for key, t in side.items()}, name)
-            for side, name in ((pair.ours, "wl-xeyes"), (pair.theirs, "OpenIris"))]
+            for side, name in ((pair.ours, "wl-xgaze"), (pair.theirs, "OpenIris"))]
     report = pair.report(lost[0], theirs=lost[1])
     assert report.verdict("usable", "left") == "not enough" and "both" in " ".join(report.why("usable", "left"))
 
@@ -245,7 +245,7 @@ def test_too_little_data_is_said_not_passed(pair):
     assert report.verdict("blinks", "left") == "not enough" and "199 blinks" in " ".join(report.why("blinks", "left"))
     assert report.verdict("noise", "left") == "pass"
 
-    two = [trace({key: t for key, t in side.items() if key[0] != "c"}, name) for side, name in ((pair.ours, "wl-xeyes"), (pair.theirs, "OpenIris"))]
+    two = [trace({key: t for key, t in side.items() if key[0] != "c"}, name) for side, name in ((pair.ours, "wl-xgaze"), (pair.theirs, "OpenIris"))]
     report = pair.report(two[0], theirs=two[1])
     for test in compare.TESTS:
         assert report.verdict(test, "left") == "not enough" and "2 sessions" in " ".join(report.why(test, "left")), test
@@ -487,7 +487,7 @@ def test_a_table_is_read_as_it_was_written(tmp_path):
 
 @pytest.mark.parametrize("was, now, said", [
     ("a,left,4,", "a,left,3,", "image 3"), ("a,left,6,", "a,left,2,", "image 2"), ("a,left,4,nan,nan,0", "a,left,4,nan,nan,1", "usable"),
-    ("a,left,4,", "a,middle,4,", "middle"), ("# program: wl-xeyes\n", "", "program"), ("# rate_hz: 500.0\n", "# rate_hz: fast\n", "rate_hz"),
+    ("a,left,4,", "a,middle,4,", "middle"), ("# program: wl-xgaze\n", "", "program"), ("# rate_hz: 500.0\n", "# rate_hz: fast\n", "rate_hz"),
     ("# usable: as the program says\n", "", "usable"), ("session,eye,image", "eye,session,image", "columns"), ("a,left,4,nan", "a,left,4,", "line"),
     ("1.25", "inf", "inf"),
 ])
@@ -532,7 +532,7 @@ def test_our_table_comes_from_a_re_read_of_the_video(tmp_path):
     subprocess.run([program("xgaze-retrack"), xgaze, storage], check=True, capture_output=True)
     compare.main(["table", "--out", str(out), "--recording", "s1", str(xgaze), str(storage)])
     trace_, rows = compare.read_table(out), improved.open(storage).rows
-    assert set(trace_.tracks) == {("s1", "left")} and trace_.program.startswith("wl-xeyes") and trace_.header["filter"] == "none"
+    assert set(trace_.tracks) == {("s1", "left")} and trace_.program.startswith("wl-xgaze") and trace_.header["filter"] == "none"
     track = trace_.tracks["s1", "left"]
     assert track.image.tolist() == [n for n in range(240) if n != 150]
     read = rows[rows.left_source == improved.Source.VIDEO]
@@ -576,6 +576,7 @@ def test_the_whole_way_from_files_to_a_page(tmp_path):
     assert compare.main(args) == 1, "not a pass, and the shell can tell"
     about = json.loads((tmp_path / "out" / "compare.json").read_text(encoding="utf-8"))
     page = (tmp_path / "out" / "compare.html").read_text(encoding="utf-8")
+    assert (about["format"], about["version"]) == ("xgaze-compare", 1) and about["made_by"].startswith("wl-xgaze ") and "<title>wl-xgaze against " in page
     assert about["verdict"] == "not enough" and {one["file"] for one in about["inputs"]} == {"ours.csv", "theirs.csv", "p1.csv", "p2.csv", "dots.csv"}
     assert all(len(one["sha256"]) == 64 for one in about["inputs"]) and str(tmp_path) not in page + json.dumps(about)
     assert page.startswith('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n')
