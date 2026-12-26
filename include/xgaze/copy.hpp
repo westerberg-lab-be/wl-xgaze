@@ -56,7 +56,8 @@ std::uint64_t waiting_to_be_copied(const std::string& root, const std::string& r
 /// (`docs/contracts/xgaze-files.md`). For `close` with `over` while nothing records the session: after a restart that has not recorded it
 /// again, while no tracker runs (`xgaze-track --session-over`, which `xgaze-run` starts), or when the recorder had no room for the line.
 /// The copy takes it as it takes a `session_over` line, for the recordings up to `after`: the highest-numbered folder in `folder` as it is
-/// written. Whole or not at all, and on the drive before this returns. Empty if it was written; otherwise why not.
+/// written. Whole or not at all, and on the drive before this returns. Empty if it was written; otherwise why not: for one, if `folder` is not
+/// named `xgaze`, or if a recording there, or a file beside them, is of another version, could not be read, or is damaged.
 std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept;
 
 /// **A change of the lamp warning's band that no recording took** (XY-072, welfare item 2's warning): the last `warn` sent while a session

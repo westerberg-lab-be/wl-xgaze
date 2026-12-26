@@ -129,40 +129,10 @@ std::vector<std::string> names(int folder) {
   return out;
 }
 
-/// Why something could not be opened or looked at, for a person.
-std::string not_opened(int error) { return error == ELOOP || error == EMLINK ? "it is a link, and those are not followed" : in_words(error); }
-
-/// A small file of JSON. **What could not be read is not damaged**: a right that is missing or a network that stumbles is put right, and it is whole.
-struct Small {
-  std::optional<Json> json;  ///< nothing if it is not there, or could not be read; null if it was read and makes no sense
-  std::string unread;        ///< why it could not be read
-};
-Small small_in(int folder, const std::string& name) {
-  const Descriptor file(file_in(folder, name));
-  if (!file) return errno == ENOENT ? Small{} : Small{std::nullopt, not_opened(errno)};
-  struct stat is;
-  if (fstat(file.get(), &is) != 0) return {std::nullopt, in_words(errno)};
-  if (!S_ISREG(is.st_mode)) return {std::nullopt, "it is no file"};
-  if (is.st_size > 16 << 20) return {Json(nullptr), ""};
-  std::vector<std::byte> bytes(static_cast<std::size_t>(is.st_size));
-  try {
-    const std::size_t size = read_from(file.get(), bytes);
-    const auto* const text = reinterpret_cast<const char*>(bytes.data());
-    Json out = Json::parse(text, text + size, nullptr, false);
-    return {out.is_object() ? out : Json(nullptr), ""};
-  } catch (const PackError& e) {
-    return {std::nullopt, std::string("it ") + e.what()};
-  }
-}
 /// The same where either is as bad; null too if it could not be read.
 std::optional<Json> json_in(int folder, const std::string& name) {
   const Small said = small_in(folder, name);
   return said.unread.empty() ? said.json : std::optional<Json>(nullptr);
-}
-
-std::string text_of(const Json& json, const char* name) {
-  const auto it = json.find(name);
-  return it != json.end() && it->is_string() ? it->get<std::string>() : "";
 }
 
 std::optional<Sum> sum_of(const Json& json) {
@@ -192,15 +162,37 @@ bool is_unfinished(const std::string& name) {
 
 // The lab's storage ---------------------------------------------------------------------------------------------------
 
-/// The marked folder at or above `path`, and what its mark says.
+constexpr const char* kMakeReadable =
+    "It has to be a file or folder of its own, not a link, that this program may read. Make it so and run this again. Nothing is lost while it waits";
+
+/// Why a file of that name stops the session, and what a person can do; empty if it does not. One that is not there says nothing: that
+/// recording was not begun. `set_aside`: what to do about one that is damaged.
+std::string not_known(const Small& file, const std::string& called, const std::string& format, const std::string& set_aside) {
+  const auto why = unknown(file, called, format);
+  if (!why) return "";
+  switch (why->how) {
+    case Unknown::How::unread: return why->words + ". " + kMakeReadable;
+    case Unknown::How::other: return why->words + ". Copy this session with the xgaze-copy that knows that version. Nothing is lost while it waits";
+    case Unknown::How::damaged: break;
+  }
+  return why->words + ". " + set_aside;
+}
+/// The same for the mark of the lab's storage, which has to have an `id` too. **What goes by it removes originals.**
+std::string mark_not_known(const Small& mark, const fs::path& folder) {
+  const std::string aside = "Nothing is copied there, and nothing removed from here, until a person has put it right";
+  const std::string called = (folder / kMark).string();
+  const std::string why = not_known(mark, called, "xgaze-lab-storage", aside);
+  return why.empty() && mark.json && text_of(*mark.json, "id").empty() ? called + " is damaged: it has no id. " + aside : why;
+}
+
+/// The marked folder at or above `path`, and what its mark says. Throws `CopyError` at a mark that this program does not know.
 std::optional<std::pair<fs::path, std::string>> marked(const fs::path& path) {
   for (fs::path at = path;; at = at.parent_path()) {
     const Descriptor folder(::open(at.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (folder) {
-      const auto mark = json_in(folder.get(), kMark);
-      if (mark && text_of(*mark, "format") == "xgaze-lab-storage" && !text_of(*mark, "id").empty()) {
-        return std::pair{at, text_of(*mark, "id")};
-      }
+      const Small mark = small_in(folder.get(), kMark);
+      if (const std::string why = mark_not_known(mark, at); !why.empty()) throw CopyError(why);
+      if (mark.json) return std::pair{at, text_of(*mark.json, "id")};
     }
     if (at == at.parent_path()) return std::nullopt;
   }
@@ -239,8 +231,9 @@ class Lab {
   void still_there() const {
     const Descriptor now(::open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (!now) throw Over{"the lab's storage is not there any more: " + in_words(errno)};
-    const auto mark = json_in(now.get(), kMark);
-    if (!identity(now.get()).same_file(identity(folder_.get())) || !mark || text_of(*mark, "id") != id_) {
+    const Small mark = small_in(now.get(), kMark);
+    if (const std::string why = mark_not_known(mark, root_); !why.empty()) throw Over{why};
+    if (!identity(now.get()).same_file(identity(folder_.get())) || !mark.json || text_of(*mark.json, "id") != id_) {
       throw Over{"under the lab's storage's name there is another folder now"};
     }
   }
@@ -342,27 +335,6 @@ class Copying {
   // Whether this program knows the version ------------------------------------------------------------------------------
 
   static constexpr std::string_view kAside = "-damaged";
-  static constexpr const char* kMakeReadable =
-      "It has to be a file or folder of its own, not a link, that this program may read. Make it so and run this again. Nothing is lost while it waits";
-  enum class Version { known, other, unsaid };
-  static Version version_of(const Json& said, const std::string& format) {
-    const auto version = said.is_object() ? said.find("version") : said.end();
-    if (version == said.end() || text_of(said, "format").empty()) return Version::unsaid;
-    if (*version == kFilesVersion && text_of(said, "format") == format) return Version::known;
-    return version->is_number_integer() ? Version::other : Version::unsaid;
-  }
-  /// Why a file of that name stops the session, and what a person can do; empty if it does not. One that is not there says nothing: that
-  /// recording was not begun. `set_aside`: what to do about one that is damaged.
-  static std::string not_known(const Small& file, const std::string& called, const std::string& format, const std::string& set_aside) {
-    if (!file.unread.empty()) return called + " could not be read: " + file.unread + ". " + kMakeReadable;
-    const std::optional<Json>& said = file.json;
-    if (!said || version_of(*said, format) == Version::known) return "";
-    if (version_of(*said, format) == Version::other) {
-      return called + " is " + text_of(*said, "format") + " version " + said->at("version").dump() + ", and this program knows " + format +
-             " version " + std::to_string(kFilesVersion) + " only. Copy this session with the xgaze-copy that knows that version. Nothing is lost while it waits";
-    }
-    return called + " is damaged: it makes no sense, or does not say of which version it is. " + set_aside;
-  }
   /// The same for a video's description. A damaged one stops nothing: it keeps its own file here, and nobody goes by it on the lab's storage.
   static std::string description_not_known(const Small& file, const std::string& called) {
     if (file.unread.empty() && file.json && version_of(*file.json, "xgaze-video") != Version::other) return "";
@@ -380,6 +352,16 @@ class Copying {
     if (!r.name.empty()) folder /= r.name;
     return "What was copied there earlier may be nowhere else. Give " + folder.string() +
            " another name, keep it, and run this again. DONE is then not written if a file has gone from here already";
+  }
+
+  /// The same for a file in the session's folder beside its recordings: `session_over.json`, `recordings.json` and the lamp warning's bands.
+  static std::string beside_not_known(int session, const std::string& name) {
+    const std::string format = beside_format(name);
+    if (format.empty()) return "";
+    return not_known(small_in(session, name), name, format,
+                     "Give it another name, as " + fs::path(name).stem().string() + std::string(kAside) + ".json, and keep it. " +
+                         (name == kSessionOver ? "Then have it said again that the session is over (xgaze-track --session-over), and run this again. " : "Then run this again. ") +
+                         "Nothing is lost while it waits");
   }
 
   /// **Another version of the files has rules of its own for what may be removed and when `DONE` is written.** So one file of the session that
@@ -452,6 +434,9 @@ class Copying {
     if (const fs::path given = plain(options_.session); given.filename() != kSessionFolder) {  // a reader would refuse a DONE that was written there
       throw CopyError(given.string() + ": not named " + kSessionFolder + ", so it is not the session's folder. Give it that name and run this again");
     }
+    const Descriptor session(::open(options_.session.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!session) throw CopyError(options_.session + " cannot be opened: " + in_words(errno));
+    for (const std::string& name : names(session.get())) refuse(beside_not_known(session.get(), name));
     same_session(stored, live);
   }
   /// **What is plainly another session's folder is refused before anything goes**: its live.json would vouch for a version it knows nothing of.
@@ -820,10 +805,10 @@ class Copying {
   }
 
   /// The highest-numbered recording that `session_over.json` in the session's folder says is the session's last, or before it; nothing if
-  /// it is not there or is not ours (`write_session_over`).
+  /// it is not there (`write_session_over`). Its version was looked at.
   static std::optional<std::uint32_t> over_after(int session) {
     const auto said = json_in(session, kSessionOver);
-    if (!said || !said->is_object() || text_of(*said, "format") != "xgaze-session-over" || text_of(*said, "event") != "session_over") return std::nullopt;
+    if (!said || !said->is_object() || text_of(*said, "event") != "session_over") return std::nullopt;
     const auto after = said->find("after");
     if (after == said->end() || !after->is_number_unsigned()) return std::nullopt;
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(after->get<std::uint64_t>(), 0xFFFFFFFF));
@@ -926,6 +911,8 @@ class Copying {
     }
     if (!last) return not_done("no recording of the session was begun");
     const Descriptor newest(folder_in(session.get(), std::to_string(*last)));
+    // Again: what lies beside the recordings decides whether DONE is written, and recordings.json is written over.
+    for (const std::string& name : names(session.get())) still_known(beside_not_known(session.get(), name));
     // In its last recording's events, or, where no recording could take it, in the session's own folder for those up to `after`.
     if (const auto after = over_after(session.get()); !(newest && says_over(newest.get())) && !(after && *after >= *last)) {
       return not_done("wl-xcon has not said that the session is over: recording " + std::to_string(*last) + " has no session_over" +
@@ -1304,6 +1291,15 @@ std::string write_beside(const std::string& folder, const std::string& name, con
 }  // namespace
 
 std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept {
+  try {
+    if (plain(folder).filename() != kSessionFolder) return folder + ": the session's folder is named " + kSessionFolder;
+    if (const auto why = unknown_in(folder, "live.json", "xgaze-files")) {
+      return why->words + ". Nothing was written there. " +
+             (why->how == Unknown::How::other ? "Say it with the xgaze-track that knows that version" : "Put that right, and say it again");
+    }
+  } catch (const std::exception& e) {
+    return folder + ": " + e.what();
+  }
   return write_beside(folder, kSessionOver, [&](std::uint32_t after) {
     return Json{{"format", "xgaze-session-over"}, {"version", kFilesVersion}, {"event", "session_over"}, {"who", who}, {"after", after}, {"lab_ns", lab_now()}, {"by", by}};
   });

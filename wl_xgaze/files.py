@@ -116,6 +116,17 @@ class Looked:
     wrong: str  #: why not all of it can be unpacked; empty if it can
 
 
+def _description(path: Path) -> dict:
+    """What the description beside a video file says. Raises `FormatError` for one of another version, or that is damaged."""
+    try:
+        about = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise FormatError(f"{path}: no video file's description: {e}") from e
+    if not isinstance(about, dict) or about.get("format") != "xgaze-video" or about.get("version") != FORMAT_VERSION:
+        raise FormatError(f"{path}: not xgaze-video version {FORMAT_VERSION}")
+    return about
+
+
 def _known_by(pulse: np.ndarray, camera_ns: np.ndarray, arrived_ns: np.ndarray) -> np.ndarray:
     """What an image is known by, a line each: its pulse and its camera's time, for pulses repeat once their count starts over; and
     when it arrived, where its camera gave no time (else 0)."""
@@ -474,7 +485,7 @@ class Session:
                 continue
             about = path.with_suffix(".json")
             out.append(VideoFile(path, Eye(eye), int(number[1]),
-                                 json.loads(about.read_text(encoding="utf-8")) if about.is_file() else None))
+                                 _description(about) if about.is_file() else None))
         return sorted(out, key=lambda file: file.number)
 
     def video(self, eye: Eye, every: bool = False) -> Iterator[Record]:
@@ -616,7 +627,7 @@ class Session:
             wrong.append(f"video of the {side} eye: {len(gone)} files are on the lab's storage, where their copies were checked, and not here")
         for about in (self.storage / "video").glob(f"{side}-*.json"):
             if about.stem not in gone and not any(about.with_suffix(ending).is_file() for ending in (".ximg", PACKED)):
-                if json.loads(about.read_text(encoding="utf-8"))["kept"] != "for now":
+                if _description(about)["kept"] != "for now":
                     wrong.append(f"{about.stem}.ximg: not there")
         if twice:
             wrong.append(f"video of the {side} eye: {twice} images are there twice")
@@ -667,7 +678,7 @@ class Session:
             about = self.storage / "video" / f"{stem}.json"
             if not about.is_file():
                 continue  # the last file of a killed program, which had none
-            about = json.loads(about.read_text(encoding="utf-8"))
+            about = _description(about)
             in_video |= ((rows["restarts"] == about["restarts"]) & (rows["pulse"] >= about["first"]["pulse"]) &
                          (rows["pulse"] <= about["last"]["pulse"]))
         missing = np.flatnonzero(wanted & ~in_video)

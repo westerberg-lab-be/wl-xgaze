@@ -1864,6 +1864,105 @@ def test_a_storage_json_of_another_version_is_refused(copied):
         assert any("not xgaze-storage version 2" in wrong for wrong in opened(copied).check())
 
 
+@pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
+def test_a_video_description_of_another_version_is_refused_by_the_reader(copied, how):
+    """By whoever asks for the video, and by `check`, which says it: also where the video itself is not there, or went to the lab's storage."""
+    storage = copied / "storage" / "one" / "1"
+    path = storage / "video" / "left-0001.json"
+    sessions.of_another_version(path, how)
+    says = "left-0001.json: not xgaze-video version 2"
+    for read in (lambda: opened(copied).video_files(Eye.LEFT), lambda: list(opened(copied).video(Eye.LEFT))):
+        with pytest.raises(files.FormatError, match=says):
+            read()
+    assert len(list(opened(copied).video(Eye.RIGHT))) > 0, "the other eye's is none of it"
+    assert any(says in wrong for wrong in opened(copied).check())
+    path.with_suffix(".ximg").unlink()
+    assert any(says in wrong for wrong in opened(copied).check()), "its video is not there"
+    (storage / "copies.jsonl").write_text(json.dumps({"lab_ns": 1, "event": "checked", "file": "video/left-0001.ximg"}) + "\n")
+    assert any(says in wrong for wrong in opened(copied).check()), "it went to the lab's storage"
+
+
+@pytest.mark.parametrize("text", ["{", "[]", "{}"])
+def test_a_damaged_video_description_is_refused_by_the_reader(copied, text):
+    (copied / "storage" / "one" / "1" / "video" / "left-0001.json").write_text(text)
+    with pytest.raises(files.FormatError, match="left-0001.json: no"):
+        opened(copied).video_files(Eye.LEFT)
+    assert any("left-0001.json: no" in wrong for wrong in opened(copied).check())
+
+
+def everything(folder: Path) -> dict[str, bytes | None]:
+    return {str(p.relative_to(folder)): p.read_bytes() if p.is_file() else None for p in sorted(folder.rglob("*"))}
+
+
+#: Where a recording of another version can lie: in both places, or in one of them alone.
+WHERE = {"session": ("one/xgaze/1/live.json", None), "storage": ("storage/one/1/storage.json", None), "storage alone": ("storage/one/1/storage.json", "one/xgaze"),
+         "session alone": ("one/xgaze/1/live.json", "storage/one")}
+
+
+@pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
+@pytest.mark.parametrize("where", WHERE)
+def test_nothing_is_recorded_beside_another_version(ran, copied, where, how):
+    """`xgaze-copy` would refuse the whole session, the new recording with it. By the command line; the console's `open`: `test_control.py`."""
+    for given in (*ran[0].glob("*.ximg"), *ran[0].glob("*.toml")):
+        shutil.copy(given, copied)
+    file, gone = WHERE[where]
+    record(copied, "one")  # beside its own version, as ever
+    sessions.of_another_version(copied / file, how)  # not the newest: before, that one alone was looked at
+    if gone:
+        shutil.rmtree(copied / gone)
+    was = everything(copied)
+    _, said = record(copied, "one", says=1)
+    kind = "files" if file.endswith("live.json") else "storage"
+    assert f"{copied / file} is x" in said and f"and this program knows xgaze-{kind} version 2 only. Nothing is recorded beside it" in said, said
+    assert everything(copied) == was
+
+
+@pytest.mark.parametrize("how", ["damaged", "a link"])
+@pytest.mark.parametrize("where", ["session", "storage"])
+def test_nothing_is_recorded_beside_what_does_not_say_its_version(ran, copied, where, how):
+    for given in (*ran[0].glob("*.ximg"), *ran[0].glob("*.toml")):
+        shutil.copy(given, copied)
+    path = copied / WHERE[where][0]
+    if how == "damaged":
+        path.write_text("{")
+    else:
+        path.rename(copied / "elsewhere.json")
+        path.symlink_to(copied / "elsewhere.json")
+    was = everything(copied)
+    _, said = record(copied, "one", says=1)
+    assert f"{path} " + {"damaged": "is damaged: ", "a link": "could not be read: it is a link"}[how] in said and "Nothing is recorded beside it" in said, said
+    assert everything(copied) == was
+
+
+def said_over(session: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([program("xgaze-track"), "--session-over", session, "--who", "a tester"], capture_output=True, text=True, timeout=60)
+
+
+@pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
+@pytest.mark.parametrize("file", ["1/live.json", "session_over.json"])
+def test_the_sessions_end_is_not_said_beside_another_version(copied, file, how):
+    """Before, a `session_over.json` of another version was replaced by one of this."""
+    session = copied / "one" / "xgaze"
+    assert said_over(session).returncode == 0 and said_over(session).returncode == 0, "said again, it is written again"
+    path = session / file
+    sessions.of_another_version(path, how)
+    was = everything(copied)
+    run = said_over(session)
+    assert run.returncode == 1 and f"{path} is x" in run.stderr and "Nothing was written there. Say it with the xgaze-track that knows that version" in run.stderr
+    assert everything(copied) == was
+    path.write_text("{")
+    was = everything(copied)
+    run = said_over(session)
+    assert run.returncode == 1 and f"{path} is damaged: " in run.stderr and "Put that right, and say it again" in run.stderr and everything(copied) == was
+
+
+def test_the_sessions_end_is_not_said_in_a_folder_of_another_name(copied):
+    other = shutil.copytree(copied / "one" / "xgaze", copied / "one" / "xeyes")
+    run = said_over(other)
+    assert run.returncode == 1 and f"{other}: the session's folder is named xgaze" in run.stderr and not (other / "session_over.json").exists()
+    assert said_over(f"{copied / 'one' / 'xgaze'}/").returncode == 0, "a / at the end is the same folder"
+
+
 def test_a_folder_not_named_xgaze_is_refused(ran, copied, monkeypatch):
     """By whoever reads it, and by the program that would record there (the design, §6). The console's `open`: `test_control.py`."""
     good = copied / "one" / "xgaze"

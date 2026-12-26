@@ -226,3 +226,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   in another project's build folder, it walks up and names that project's commit, and `GIT_DIR`, which a hook sets, overrules the folder
   altogether. A `git status` that fails prints nothing, which reads as "nothing changed". *We:* `xcore/cmake/commit.cmake` takes an answer
   only from a checkout whose top is ours, with those variables unset, and says "not known" when any of its questions fails (2026-12-26).
+- **P61. A version checked on the large files, and not on the small ones that decide.** `xgaze-copy` looked at the version of every recording, and went by
+  `session_over.json` and the lab's storage's mark by their `format` alone. With `"version": 3` in either, it removed every original (an independent review,
+  2026-12-26). The recorder compared the newest recording's session, and nothing of its version. *We:* one function says whether a stored file is known
+  (`unknown`, `src/record_files.hpp`), and a file that is not known, not readable or damaged is a refusal before anything is written. A new stored file
+  gets its line in `beside_format`, and its tests with originals present, compared byte for byte.

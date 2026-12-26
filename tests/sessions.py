@@ -189,9 +189,9 @@ OTHER_VERSIONS = {"version": {"version": 3}, "earlier": {"version": 1}, "format"
 
 
 def of_another_version(path: Path, how: str) -> None:
-    """`live.json` or `storage.json` of version 2 made one of another version, in one of `OTHER_VERSIONS`' ways."""
+    """A JSON file of version 2, `live.json` say, made one of another version, in one of `OTHER_VERSIONS`' ways."""
     said = json.loads(path.read_text(encoding="utf-8"))
-    kind = {"live.json": "files", "storage.json": "storage"}[path.name]
+    kind = said["format"].removeprefix("xgaze-")
     assert (said["format"], said["version"]) == (f"xgaze-{kind}", 2)
     change = {key: value.format(kind) if isinstance(value, str) else value for key, value in OTHER_VERSIONS[how].items()}
     path.write_text(json.dumps(said | change), encoding="utf-8")

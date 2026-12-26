@@ -9,6 +9,7 @@
 #include <atomic>
 #include <csignal>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -630,6 +631,34 @@ TEST(Sessions, a_band_changed_while_the_lamp_warning_is_on_holds_at_once) {
   }
   EXPECT_EQ(bands, (std::vector<std::pair<double, std::string>>{{0, "a tester"}, {0.15, "a tester"}}));
   EXPECT_EQ(hover.lamp.asked, 0);
+}
+
+/// **An automatic restart is refused nothing for a file of another version** (welfare item 1): the session goes on, in a recording of its own, though
+/// a person's `open` of that folder would be refused. `xgaze-copy` then refuses the session, and nothing is lost.
+TEST(Restarted, the_session_goes_on_beside_another_version) {
+  Kept kept = Kept::made();
+  {
+    Program program(&kept);
+    program.images(3);
+    ASSERT_TRUE(program.open("a")["ok"]);
+    program.images(3);
+  }
+  kept.starting({1, "it was killed", "", 1});
+  Program program(&kept, nullptr, nullptr, nullptr, true);  // it goes on once the drive answers
+  const fs::path session = Json::parse(*kept.text())["session"]["folder"].get<std::string>();
+  fs::create_directories(session / "1");
+  std::ofstream(session / "1" / "live.json") << R"({"format": "xgaze-files", "version": 3, "session": "a"})";
+  program.gone = false;
+  ASSERT_TRUE(comes([&] {
+    program.control->serve(1ms);
+    return !program.state()["recording"].is_null();
+  })) << program.state();
+  EXPECT_EQ(program.state()["recording"]["recording"], 2);
+  program.images(3);
+  EXPECT_TRUE(program.close()["whole"]);
+  const Json answer = program.ask("open", {{"who", "a tester"}, {"session", "a"}, {"animal", "simulated"}, {"folder", session.string()}});
+  EXPECT_FALSE(answer["ok"]);
+  EXPECT_NE(answer["why"].get<std::string>().find("live.json is xgaze-files version 3, and this program knows xgaze-files version 2 only"), std::string::npos) << answer;
 }
 
 /// **A restart holds a lamp warning that was on** (XY-072), also before any image has come to judge it by, and ends it only past the band.

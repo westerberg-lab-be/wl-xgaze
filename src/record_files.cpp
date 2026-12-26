@@ -9,6 +9,9 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <set>
+
+#include "packed.hpp"
 
 namespace xgaze {
 namespace {
@@ -100,6 +103,82 @@ int write_json(const std::filesystem::path& path, const Json& json) {
   if (const int error = write_to(file.get(), std::as_bytes(std::span(text))).second) return error;
   if (::fsync(file.get()) != 0) return errno;
   return std::rename(first.c_str(), path.c_str()) == 0 ? 0 : errno;
+}
+
+// A stored file, and whether this program knows its version --------------------------------------------------------------
+
+std::string not_opened(int error) { return error == ELOOP || error == EMLINK ? "it is a link, and those are not followed" : std::strerror(error); }
+
+Small small_in(int folder, const std::string& name) {
+  const Descriptor file(::openat(folder, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));  // not waiting for what is no file
+  if (!file) return errno == ENOENT ? Small{} : Small{std::nullopt, not_opened(errno)};
+  struct stat is;
+  if (::fstat(file.get(), &is) != 0) return {std::nullopt, std::strerror(errno)};
+  if (!S_ISREG(is.st_mode)) return {std::nullopt, "it is no file"};
+  if (is.st_size > 16 << 20) return {Json(nullptr), ""};
+  std::vector<std::byte> bytes(static_cast<std::size_t>(is.st_size));
+  try {
+    const std::size_t size = read_from(file.get(), bytes);
+    const auto* const text = reinterpret_cast<const char*>(bytes.data());
+    Json out = Json::parse(text, text + size, nullptr, false);
+    return {out.is_object() ? out : Json(nullptr), ""};
+  } catch (const PackError& e) {
+    return {std::nullopt, std::string("it ") + e.what()};
+  }
+}
+
+std::string text_of(const Json& json, const char* name) {
+  const auto it = json.find(name);
+  return it != json.end() && it->is_string() ? it->get<std::string>() : "";
+}
+
+std::uint32_t number_of(const std::string& name) {
+  const bool is = !name.empty() && name.size() <= 9 && name[0] != '0' && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; });
+  return is ? static_cast<std::uint32_t>(std::stoul(name)) : 0;
+}
+
+Version version_of(const Json& said, const std::string& format) {
+  const auto version = said.is_object() ? said.find("version") : said.end();
+  if (version == said.end() || text_of(said, "format").empty()) return Version::unsaid;
+  if (*version == kFilesVersion && text_of(said, "format") == format) return Version::known;
+  return version->is_number_integer() ? Version::other : Version::unsaid;
+}
+
+std::optional<Unknown> unknown(const Small& file, const std::string& called, const std::string& format) {
+  if (!file.unread.empty()) return Unknown{Unknown::How::unread, called + " could not be read: " + file.unread};
+  if (!file.json) return std::nullopt;
+  switch (version_of(*file.json, format)) {
+    case Version::known: return std::nullopt;
+    case Version::other:
+      return Unknown{Unknown::How::other, called + " is " + text_of(*file.json, "format") + " version " + file.json->at("version").dump() +
+                                              ", and this program knows " + format + " version " + std::to_string(kFilesVersion) + " only"};
+    case Version::unsaid: break;
+  }
+  return Unknown{Unknown::How::damaged, called + " is damaged: it makes no sense, or does not say of which version it is"};
+}
+
+std::string beside_format(const std::string& name) {
+  if (name == "session_over.json") return "xgaze-session-over";
+  if (name == "recordings.json") return "xgaze-recordings";
+  constexpr std::string_view kBand = "lamp_dim_band.", kEnd = ".json";  // the time between them
+  if (name.size() <= kBand.size() + kEnd.size() || !name.starts_with(kBand) || !name.ends_with(kEnd)) return "";
+  return name.find_first_not_of("0123456789", kBand.size()) == name.size() - kEnd.size() ? "xgaze-lamp-dim-band" : "";
+}
+
+std::optional<Unknown> unknown_in(const std::filesystem::path& folder, const char* about, const char* format) {
+  if (!std::filesystem::exists(folder)) return std::nullopt;
+  std::set<std::pair<std::uint32_t, std::string>> all;  // the recordings in their order, after what lies beside them
+  for (const auto& one : std::filesystem::directory_iterator(folder)) {
+    const std::string name = one.path().filename().string();
+    all.emplace(number_of(name), name);
+  }
+  for (const auto& [number, name] : all) {
+    const std::string its = number != 0 ? format : beside_format(name);
+    const std::string path = (number != 0 ? folder / name / about : folder / name).string();
+    if (its.empty()) continue;
+    if (auto out = unknown(small_in(AT_FDCWD, path), path, its)) return out;
+  }
+  return std::nullopt;
 }
 
 // A log ---------------------------------------------------------------------------------------------
