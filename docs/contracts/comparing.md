@@ -19,8 +19,8 @@ data are trusted.
 5. `compare report`.
 
 ```sh
-python -m wl_xgaze.compare table  --recording one XEYES STORAGE --recording two XEYES STORAGE ... --out ours.csv
-python -m wl_xgaze.compare images --recording one XEYES STORAGE --recording two XEYES STORAGE ... --out images.csv
+python -m wl_xgaze.compare table  --recording one XGAZE STORAGE --recording two XGAZE STORAGE ... --out ours.csv
+python -m wl_xgaze.compare images --recording one XGAZE STORAGE --recording two XGAZE STORAGE ... --out images.csv
 python -m wl_xgaze.compare report --ours ours.csv --theirs theirs.csv --labels first.csv second.csv --dots dots.csv --out FOLDER
 ```
 
