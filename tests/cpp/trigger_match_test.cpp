@@ -337,6 +337,18 @@ TEST(TriggerMatch, a_hidden_step_that_the_caller_finds_is_still_a_hidden_one) {
   EXPECT_EQ(seen.pulse, 42U);
 }
 
+/// Not where the clock says a trigger there that the count did not see: then it was set at this image, after a miss that may well be a real one.
+TEST(TriggerMatch, a_plain_step_that_the_caller_finds_after_a_real_miss_is_no_hidden_one) {
+  TriggerMatch match = warmed();
+  for (std::uint64_t k = 40; k < 49; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k + 1)).pulse, k + 1);
+  const auto seen = match.take(49, kFrom + 51 * kPeriod, kHere + 50 * kPeriod + kLag, true);
+  EXPECT_EQ(seen.said, Said::clock_set);
+  EXPECT_EQ(seen.set, Set::told);
+  EXPECT_EQ(seen.pulse, 50U);
+  EXPECT_EQ(seen.ahead_pulse, 41U);
+  EXPECT_DOUBLE_EQ(seen.ahead_by, 1);
+}
+
 /// Whatever is found of the clock while a step may be hidden ends the search for it, so there it is said that the eye may stand ahead, from which
 /// image on, and by how much at most. The place is the one it was before that was said.
 TEST(TriggerMatch, what_ends_the_search_for_a_hidden_step_says_from_where_the_eye_may_stand_ahead) {
