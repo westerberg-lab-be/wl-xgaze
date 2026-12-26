@@ -14,6 +14,9 @@ namespace xgaze {
 
 inline constexpr double kNotFound = std::numeric_limits<double>::quiet_NaN();
 
+/// The outline has this many directions: as many as `pupil_rays` has unless it is set otherwise, and then there is no outline.
+inline constexpr int kOutlineRays = 64;
+
 /// Distances in mm at the eye. Starting values, set on simulated eyes; re-set on the bench (XY-008).
 struct Settings {
   int shrink = 4;
@@ -65,6 +68,16 @@ struct Found {
   /// How bright P1 was, `p1_height`, when it was last believed before this picture, however long ago. A spot without full pixels is held to it.
   double p1_was = kNotFound;
   double p4_was = kNotFound;  ///< and P4, in the last such picture that had one to tell by
+  /// The pupil's outline, for the files: how far, in px, the pupil's edge lies from `outline_from` in each direction. Direction k points along
+  /// (cos, sin) of k x 360/64 degrees, x to the right and y down. NaN where no edge was found. Bit k of `outline_used` says that the edge in
+  /// direction k lies on the ellipse above; there are `rays_used` such bits. An edge can be found and not used, as at a lid.
+  std::array<double, 2> outline_from{kNotFound, kNotFound};
+  std::array<double, kOutlineRays> outline_distance = [] {
+    std::array<double, kOutlineRays> none{};
+    none.fill(kNotFound);
+    return none;
+  }();
+  std::uint64_t outline_used = 0;
 };
 
 /// `Settings::p4_model` for one animal; nothing if the pictures are too few or the eye looked to too few

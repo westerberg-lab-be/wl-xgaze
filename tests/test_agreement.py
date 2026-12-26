@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import unchanged
 from pictures import UM, camera, look, p1_at_peak, program, settings_text, sizes, smeared, two_p1s
 
 from wl_xgaze import simeyes, simmotion
@@ -150,6 +151,34 @@ def test_they_agree_with_other_settings_at_another_scale(tmp_path):
         assert all(_same(getattr(f, name), getattr(g, name), 0.002) for name in ("pupil", "p1", "p4"))
     assert len({i.fine_mark for i in theirs[1]}) > 1
     assert look(pictures[:20], "cpp", um=23.0)[0] != theirs[0][:20]
+
+
+def test_both_finders_give_the_same_outline():
+    pictures = list(_everything(camera(440, 400), 4, np.random.default_rng(2)))
+    theirs, ours = look(pictures, "cpp")[0], look(pictures, "numpy")[0]
+    outlines, cut = 0, 0
+    for k, (f, g) in enumerate(zip(theirs, ours, strict=True)):
+        assert f.outline_used == g.outline_used, k
+        assert _same(f.outline_from, g.outline_from, 0.002), k
+        assert _same(f.outline_distance, g.outline_distance, 0.002), k
+        found = np.isfinite(g.outline_distance).sum()
+        outlines, cut = outlines + (found > 0), cut + (found > g.outline_used.bit_count())
+    assert outlines > 100 and cut > 20
+
+
+@pytest.mark.parametrize("rate_hz", unchanged.RATES)
+@pytest.mark.parametrize("engine", ["cpp", "numpy"])
+def test_the_found_positions_have_not_changed(engine, rate_hz):
+    """Every bit of what each finder said before it gave the outline, on the kind of machine that wrote the file; elsewhere, near it."""
+    kind, kept = unchanged.kept()
+    was, now = np.array(kept[engine, rate_hz]), np.array(unchanged.seen(engine, rate_hz))
+    assert was.shape == now.shape == (len(now), len(unchanged.NAMES)) and len(now) > 20
+    if kind == unchanged.KIND:
+        wrong = np.argwhere(~((was == now) | (np.isnan(was) & np.isnan(now))))
+        assert not len(wrong), [(int(k), unchanged.NAMES[n], was[k, n], now[k, n]) for k, n in wrong[:5]]
+        return
+    places = [n for n, name in enumerate(unchanged.NAMES) if name.endswith(("_x", "_y"))]
+    assert _same(now[:, places], was[:, places], 0.02)
 
 
 @pytest.mark.parametrize("text, says", [

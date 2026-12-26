@@ -12,6 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import unchanged
 from pictures import UM, both, camera, count, cpp_defaults, is_nothing, look, p1_at_peak, sizes, smeared, two_p1s
 
 from wl_xgaze import finder, simeyes
@@ -188,6 +189,138 @@ def test_a_lid_out_of_view_is_not_guessed(engine):
     shots, _ = _shots(CLOSE, OPEN, 20, np.random.default_rng(8))  # 3.3 mm each way is in view
     for f in look(shots, engine)[0]:
         assert math.isnan(f.lid_upper_mm) and math.isnan(f.lid_lower_mm)
+
+
+# ------------------------------------------------------------------------------------- the pupil's outline
+
+TURN = np.arange(64) * math.pi / 32
+MISS_PX = Settings().edge_miss_mm * 1000 / UM
+
+
+def _outline(f):
+    """Where the outline's points lie, `(x, y)`, which directions have one, and which of them are used."""
+    away = np.array(f.outline_distance)
+    used = np.array([f.outline_used >> k & 1 for k in range(64)], dtype=bool)
+    return (f.outline_from[0] + away * np.cos(TURN), f.outline_from[1] + away * np.sin(TURN)), np.isfinite(away), used
+
+
+def _off_its_ellipse(f):
+    """How far each edge lies past the ellipse of the same picture, px, along its direction."""
+    c, s = math.cos(f.angle_rad), math.sin(f.angle_rad)
+
+    def unit(x, y):
+        return (c * x + s * y) / (f.axes_px[0] / 2), (c * y - s * x) / (f.axes_px[1] / 2)
+
+    (px, py), (qx, qy) = unit(*np.subtract(f.outline_from, f.pupil)), unit(np.cos(TURN), np.sin(TURN))
+    half, square = px * qx + py * qy, qx**2 + qy**2
+    return np.array(f.outline_distance) - (np.sqrt(half**2 - square * (px**2 + py**2 - 1)) - half) / square
+
+
+@both
+@pytest.mark.parametrize("size", [2.0, 4.0, 7.0])
+@pytest.mark.parametrize("gaze", [(0.0, 0.0), (20.0, 0.0), (-12.0, -14.0)], ids=["ahead", "right", "down"])
+def test_points_lie_on_the_true_edge(engine, size, gaze):
+    """A pupil that looks nearly round, and ones that look oval. One edge is placed less well than the whole ellipse: each lies within what the
+    finder allows an edge to miss the ellipse by, and most far nearer."""
+    cam, state = camera(520, 520), replace(OPEN, az_deg=gaze[0], el_deg=gaze[1], pupil_mm=size)
+    view = simeyes._View(cam, EYE, state)
+    for f in look(_shots(cam, state, 4, np.random.default_rng(60))[0], engine)[0]:
+        (x, y), found, used = _outline(f)
+        assert found.sum() >= 60 and used.sum() >= 58
+        out, slope = view.from_pupil(x[used], y[used])
+        off = np.abs(out - size / 2 * view.px_per_mm) / slope
+        assert off.max() <= MISS_PX + 0.15 and np.median(off) <= 0.25
+        assert math.dist(f.outline_from, view.pupil) < 1.0
+
+
+@both
+@pytest.mark.parametrize("direction, across, down", [(0, 1, 0), (16, 0, 1), (32, -1, 0), (48, 0, -1)], ids=["right", "down", "left", "up"])
+def test_direction_0_is_right_and_16_is_down(engine, direction, across, down):
+    """The pupil cut straight off on one side: the edge comes nearer in that direction, and in no other but those beside it."""
+    truth, radius = simeyes.truth(CLOSE, EYE, OPEN), OPEN.pupil_mm / 2 * 1000 / UM
+    light = simeyes.light(CLOSE, replace(EYE, p1_over_p4=0.0), replace(OPEN, p4_snr=0.0))
+    rows, columns = np.mgrid[: light.shape[0], : light.shape[1]]
+    cut = across * (columns - truth.pupil[0]) + down * (rows - truth.pupil[1])
+    light[(cut > 0.7 * radius) & (cut < 1.3 * radius)] = EYE.iris_level_e
+    f = look([simeyes.expose(CLOSE, light, np.random.default_rng(61))], engine)[0][0]
+    (x, y), found, used = _outline(f)
+    beside = np.abs((np.arange(64) - direction + 32) % 64 - 32)
+    at = across * (x - truth.pupil[0]) + down * (y - truth.pupil[1])
+    assert found[beside <= 5].all() and at[beside <= 5] == pytest.approx(0.7 * radius, abs=1.0)
+    assert not used[beside <= 5].any() and used[beside >= 12].all()
+
+
+@both
+def test_a_lid_makes_found_but_unused(engine):
+    """Where the upper lid cuts the pupil an edge is found, on the lid, and is not used."""
+    state = replace(OPEN, lid_upper_mm=1.0)
+    view = simeyes._View(CLOSE, EYE, state)
+    for f in look(_shots(CLOSE, state, 5, np.random.default_rng(62))[0], engine)[0]:
+        (x, y), found, used = _outline(f)
+        assert f.rays_used < 64 and not (used & ~found).any()
+        cut = found & ~used
+        up = np.abs(np.arange(64) - 48) <= 4  # and down is 16
+        assert not used[up].any() and cut[up].sum() >= 7 and used[4:29].all()
+        assert np.abs(y - view.lid_y(x, state.lid_upper_mm))[up & found].max() < 1.5
+
+
+@both
+@pytest.mark.parametrize("rate_hz", unchanged.RATES)
+def test_used_counts_as_many_as_rays_used(engine, rate_hz):
+    """In every picture, hard ones too: as many bits as rays used, and a bit for just the edges that lie on the ellipse of that picture."""
+    pupils, cut = 0, 0
+    for k, f in enumerate(look(unchanged.pictures(rate_hz), engine, rate_hz=float(rate_hz))[0]):
+        _, found, used = _outline(f)
+        assert used.sum() == f.rays_used == f.outline_used.bit_count(), k
+        if f.rays_used == 0:
+            continue
+        off = np.abs(_off_its_ellipse(f)) / MISS_PX
+        sure = ~(np.abs(off - 1) < 1e-6)  # not a rounding away from the limit
+        assert (used == (off <= 1))[sure].all(), k
+        pupils, cut = pupils + 1, cut + bool((found & ~used).any())
+    assert pupils > 10 and cut > 3
+
+
+@both
+def test_the_outline_is_of_the_pupil_that_was_taken(engine):
+    """Without P1 every dark place is looked at, and the first that gave a pupil is kept: its outline, not that of the last one tried, a
+    dark disc that gives a pupil too."""
+    cam = camera(400, 340)
+    state = replace(OPEN, az_deg=3.0)
+    truth, light = simeyes.truth(cam, EYE, state), simeyes.light(cam, replace(EYE, p1_over_p4=0.0), state)
+    rows, columns = np.mgrid[: cam.height_px, : cam.width_px]
+    light[np.hypot(columns - 330, rows - 270) < 60] = EYE.pupil_level_e + 0.1 * (EYE.iris_level_e - EYE.pupil_level_e)
+    f = look([simeyes.expose(cam, light, np.random.default_rng(63))], engine)[0][0]
+    assert math.dist(f.pupil, truth.pupil) < 0.5 and math.isnan(f.p1[0])
+    assert math.dist(f.outline_from, truth.pupil) < 1.0
+    _, _, used = _outline(f)
+    assert used.sum() == f.rays_used > 55 and np.abs(_off_its_ellipse(f)[used]).max() <= MISS_PX
+
+
+@both
+def test_no_pupil_is_all_nan(engine):
+    """Noise, a black picture, and an eye whose lids are shut, whose dark places have edges all the same; each after a good picture."""
+    rng = np.random.default_rng(64)
+    good, shut = (simeyes.render(CLOSE, EYE, replace(OPEN, lid_upper_mm=lid, lid_lower_mm=-lid), rng)[0] for lid in (5.0, 0.3))
+    shape = good.shape
+    found = look([good, rng.integers(0, 256, shape, dtype=np.uint8), good, np.zeros(shape, np.uint8), good, shut], engine)[0]
+    for f in found[::2]:
+        assert f.outline_used and np.isfinite(f.outline_from).all()
+    for f in found[1::2]:
+        assert math.isnan(f.pupil[0])
+        assert f.outline_used == 0 and np.isnan(f.outline_from).all()
+        assert len(f.outline_distance) == 64 and np.isnan(f.outline_distance).all()
+
+
+@both
+@pytest.mark.parametrize("rays", [48, 65, 128])
+def test_another_count_of_rays_gives_no_outline(engine, rays, tmp_path):
+    """The outline has 64 directions and no others (the files' design, section 18). The pupil is found as before."""
+    shots, truth = _shots(CLOSE, OPEN, 1, np.random.default_rng(65))
+    f = look(shots, engine, settings=Settings(pupil_rays=rays), tmp=tmp_path)[0][0]
+    assert math.dist(f.pupil, truth.pupil) < 0.2 and f.rays_used > 0.8 * rays
+    assert f.outline_used == 0 and np.isnan(f.outline_from).all()
+    assert len(f.outline_distance) == 64 and np.isnan(f.outline_distance).all()
 
 
 # ------------------------------------------------------------------------------------- choosing
