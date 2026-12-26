@@ -262,7 +262,7 @@ struct Tracker::Path {
   Onward middles, sendings;  // the times on the cable
 };
 
-/// What the camera's clock said of images that the files must keep (`docs/contracts/xeyes-files.md`, the events): that it was found
+/// What the camera's clock said of images that the files must keep (`docs/contracts/xgaze-files.md`, the events): that it was found
 /// set, that it gave no time, or that it could not say which trigger an image is. **One line for a run of like images of one eye**,
 /// told when the run ends, so that a clock that cannot be read, or stands still, costs one line and not one an image. Into the
 /// recorder's queue, which never waits or allocates.
@@ -289,6 +289,10 @@ struct ClockNotes {
         if (matched.set == TriggerMatch::Set::forward)
           return {"camera_clock_set", "the clock said triggers the count did not see, and the image came half a period or more sooner after its "
                                       "exposure than this camera's recent quickest: the camera's clock was set forward"};
+        if (matched.set == TriggerMatch::Set::hidden)
+          return {"camera_clock_set", "the image came half a period or more sooner after its exposure than this camera's quickest before the "
+                                      "triggers last counted as missed: the camera's clock was set forward there, a late image hid it, and "
+                                      "the images from there on, this one and this count's after it too, may stand too far ahead"};
         return {"camera_clock_set", "the camera's clock ran backward or stood still while its count rose"};
       case S::no_clock: return {"camera_clock_set", "the camera gave no time of its own with these images: each took its back end's count"};
       case S::unsure:

@@ -43,7 +43,7 @@ target_include_directories(xgaze_zstd SYSTEM PUBLIC ${zstd_SOURCE_DIR}/lib)
 target_compile_definitions(xgaze_zstd PRIVATE ZSTD_DISABLE_ASM=1)  # or one more language, for a little speed on one kind of PC
 set_target_properties(xgaze_zstd PROPERTIES C_VISIBILITY_PRESET hidden)
 
-# The sums in a session's DONE (docs/contracts/xeyes-files.md). Pinned by hash; its reference C implementation, of it only the
+# The sums in a session's DONE (docs/contracts/xgaze-files.md). Pinned by hash; its reference C implementation, of it only the
 # portable code, built here by ourselves: no assembly and no instructions of one kind of PC, so the same on every PC. Its own
 # CMake project (in c/) is not entered. Three licenses are offered, and we take CC0 (docs/dependencies.md).
 FetchContent_Declare(

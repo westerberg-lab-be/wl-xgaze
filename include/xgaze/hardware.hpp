@@ -47,7 +47,7 @@ struct Hardware {
 /// **The id of the optical setup**: the same number while the setup, each eye's optics and the lamp stay as the settings' file
 /// says, another when anything there changes. wl-xcon keeps its calibration maps under it. 0 is "not stated": unless the file
 /// states both eyes' `optics` and the `lamp`, nobody could tell a change. The CRC-32 of the canonical JSON in
-/// `docs/contracts/xeyes-files.md`, and never 0.
+/// `docs/contracts/xgaze-files.md`, and never 0.
 std::uint32_t optical_setup(const Setup& setup);
 /// That canonical JSON: `setup`, `left`, `right` and `lamp`, keys sorted, no spaces.
 std::string optical_setup_text(const Setup& setup);

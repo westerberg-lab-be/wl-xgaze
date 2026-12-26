@@ -152,8 +152,7 @@ publishes:
       once it adopts it (docs/asks/wl-xcon.md); provisional until then.
   - name: xgaze-files
     kind: document
-    # The design, until version 2 has its contract page (the plan's Task 3b).
-    at: docs/superpowers/specs/2026-12-23-files-v2-design.md
+    at: docs/contracts/xgaze-files.md
     stability: provisional
     what: >-
       What a session leaves: one row for every image pulse with both eyes'
@@ -162,7 +161,7 @@ publishes:
       packed on the lab's storage; events and settings. One folder for each
       recording of a session. The files describe their own columns. Format
       version 2, being built: its names are settled, its columns and its video
-      are not. Version 1, which said xeyes and was frozen 2026-12-21, is neither
+      are not, and the page says which. Version 1, which said xeyes and was frozen 2026-12-21, is neither
       written nor read any more; its page, docs/contracts/xeyes-files.md, and
       its golden sessions, tests/golden/files-v1/, stay as they were.
   - name: xgaze-improved

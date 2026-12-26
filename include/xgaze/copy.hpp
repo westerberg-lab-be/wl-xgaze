@@ -7,7 +7,7 @@
 
 /// After a session: each video file made smaller without loss, copied to the lab's storage, read back from there and
 /// compared with the sum that was taken while it was recorded, **and only then removed here**. `xgaze-copy` is this
-/// with a command line; `docs/contracts/xeyes-files.md` says what it leaves in both places.
+/// with a command line; `docs/contracts/xgaze-files.md` says what it leaves in both places.
 ///
 /// **At every moment there is the original, whole, or a copy that was checked**, however this program ends and whatever
 /// becomes of the lab's storage. What is in doubt stays, and it is said.
@@ -24,7 +24,7 @@ struct CopyOptions {
   bool keep = false;  ///< copy and check, and remove nothing
   int threads = 0;    ///< that pack and unpack; 0: half of what this PC has, 8 at most
   /// The session's `xgaze/` folder on this PC, whose recordings these are: then `DONE` is written there once the session is over and
-  /// every recording of it is whole on the lab's storage (`docs/contracts/xeyes-files.md`, "DONE"). Empty: no DONE.
+  /// every recording of it is whole on the lab's storage (`docs/contracts/xgaze-files.md`, "DONE"). Empty: no DONE.
   std::string session = {};
   std::function<void(const std::string&)> say = nullptr;  ///< a line for a person
 };
@@ -53,7 +53,7 @@ CopyCounts copy_recordings(const CopyOptions& options);
 std::uint64_t waiting_to_be_copied(const std::string& root, const std::string& recorded, const std::function<void()>& between);
 
 /// **wl-xcon's word that a session is over, where no recording takes it**: `session_over.json` in the session's `xgaze/` folder, `folder`
-/// (`docs/contracts/xeyes-files.md`). For `close` with `over` while nothing records the session: after a restart that has not recorded it
+/// (`docs/contracts/xgaze-files.md`). For `close` with `over` while nothing records the session: after a restart that has not recorded it
 /// again, while no tracker runs (`xgaze-track --session-over`, which `xgaze-run` starts), or when the recorder had no room for the line.
 /// The copy takes it as it takes a `session_over` line, for the recordings up to `after`: the highest-numbered folder in `folder` as it is
 /// written. Whole or not at all, and on the drive before this returns. Empty if it was written; otherwise why not.

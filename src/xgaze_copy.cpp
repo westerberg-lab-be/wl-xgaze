@@ -25,7 +25,7 @@ constexpr const char* kUsage =
     "\n"
     "Each file is made smaller without loss and copied, read back from there, unpacked, and compared with the sum that was\n"
     "taken while it was recorded. Only then is the original removed. It may be stopped or killed at any time, and run again:\n"
-    "docs/contracts/xeyes-files.md. While a session is being recorded on the same drive it does nothing.\n"
+    "docs/contracts/xgaze-files.md. While a session is being recorded on the same drive it does nothing.\n"
     "\n"
     "If one file of the session is of another version of the files, or damaged, or a folder or file of it cannot be read, here\n"
     "or on the lab's storage, nothing of the session is copied or removed, and it says which and what to do. So it is if\n"

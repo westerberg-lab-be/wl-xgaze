@@ -22,7 +22,7 @@
 #include "xgaze/setup.hpp"
 #include "xgaze/space.hpp"
 
-/// The files a session leaves, by `docs/contracts/xeyes-files.md`: one row for every image pulse, what was
+/// The files a session leaves, by `docs/contracts/xgaze-files.md`: one row for every image pulse, what was
 /// refused and why, small patches around P1 and P4, and the video. `wl_xgaze/files.py` reads them.
 namespace xgaze {
 

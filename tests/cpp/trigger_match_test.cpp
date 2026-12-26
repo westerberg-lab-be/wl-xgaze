@@ -300,7 +300,7 @@ TEST(TriggerMatch, the_clock_set_with_an_image_half_a_period_late) {
 }
 
 /// The same, late by so much that it hides the step: this image came no sooner than any other, and is read as one after a missed trigger.
-/// The first on time after it shows that the clock was set, and it is said there, once. The place cannot go back.
+/// The first on time after it shows that the clock was set, and it is said there, once and as what it is (`Set::hidden`). The place cannot go back.
 TEST(TriggerMatch, a_step_that_a_late_image_hides_is_said_at_the_first_on_time) {
   for (const int late_ones : {1, 2, 5, 20, 32}) {
     TriggerMatch match = warmed();
@@ -312,7 +312,7 @@ TEST(TriggerMatch, a_step_that_a_late_image_hides_is_said_at_the_first_on_time) 
     const auto from = 40 + static_cast<std::uint64_t>(late_ones);
     const auto seen = image(match, from, static_cast<double>(from), kPeriod);
     EXPECT_EQ(seen.said, Said::clock_set) << late_ones;
-    EXPECT_EQ(seen.set, Set::forward) << late_ones;
+    EXPECT_EQ(seen.set, Set::hidden) << late_ones;
     EXPECT_EQ(seen.pulse, from + 1) << late_ones << ": the count's step from the image before";
     for (std::uint64_t k = from + 1; k < 400; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k), kPeriod).said, Said::matched) << late_ones << " " << k;
   }
@@ -402,7 +402,7 @@ TEST(TriggerMatch, more_misses_than_the_images_were_late_read_as_a_clock_set_whe
     for (const auto& [late, missed] : {std::pair{1, 2}, std::pair{1, 3}, std::pair{2, 3}, std::pair{2, 4}}) {
       TriggerMatch match = since == 0 ? TriggerMatch(500) : warmed();
       const std::int64_t off = since == 0 ? 0 : since == 1 ? -kPeriod * 6 / 10 : -7 * kPeriod;
-      if (since > 0) EXPECT_EQ(image(match, 40, 40, off, late * kPeriod).said, since == 1 ? Said::unsure : Said::clock_set);
+      if (since > 0) { EXPECT_EQ(image(match, 40, 40, off, late * kPeriod).said, since == 1 ? Said::unsure : Said::clock_set); }
       const std::uint64_t from = since == 0 ? 0 : 41, end = from + 50;
       for (std::uint64_t k = from; k < end; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k), off, late * kPeriod).pulse, k);
       const auto out = image(match, end, static_cast<double>(end) + missed, off);
@@ -500,7 +500,7 @@ TEST(TriggerMatch, a_step_hidden_soon_after_a_miss_is_said_too) {
   EXPECT_EQ(image(match, 41, 42, 2 * kPeriod, kPeriod * 17 / 10).pulse, 44U) << "read as two triggers missed";
   const auto seen = image(match, 42, 43, 2 * kPeriod);
   EXPECT_EQ(seen.said, Said::clock_set);
-  EXPECT_EQ(seen.set, Set::forward);
+  EXPECT_EQ(seen.set, Set::hidden);
   // Each miss has 32 images of its own.
   TriggerMatch longer = warmed();
   EXPECT_EQ(image(longer, 40, 41).pulse, 41U);
@@ -549,7 +549,7 @@ TEST(TriggerMatch, how_much_later_is_counted_from_the_usual_time_to_the_soonest_
     const bool last = k == 140 + TriggerMatch::kForGood - 1;
     const auto out = image(match, k, static_cast<double>(k), 0, kPeriod * (last ? 18 : 14) / 10);
     ASSERT_EQ(out.later_pulse, last ? 140U : 0U) << k;
-    if (last) EXPECT_NEAR(out.later_periods, 1.0, 0.01);
+    if (last) { EXPECT_NEAR(out.later_periods, 1.0, 0.01); }
   }
 }
 
@@ -588,7 +588,7 @@ TEST(TriggerMatch, what_ends_a_delay_ends_the_count_of_late_images) {
     if (what == 1) image(match, 240, 240 + 400, 0, kPeriod);
     if (what == 2) match.take(240, kCameraTimeUnknown, kHere);
     if (what == 3) match.start_over();
-    if (what == 4) EXPECT_EQ(match.take(640, kFrom + 640 * kPeriod, kHere + 641 * kPeriod + kLag).said, Said::matched) << "a silence the count agrees with";
+    if (what == 4) { EXPECT_EQ(match.take(640, kFrom + 640 * kPeriod, kHere + 641 * kPeriod + kLag).said, Said::matched) << "a silence the count agrees with"; }
     const double from = what == 1 ? 400 : 0;
     const std::int64_t off = what == 0 ? -290 * kPeriod : 0;
     for (std::uint64_t k = what == 4 ? 641 : 241; k < 1'000; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k) + from, off, kPeriod).later_pulse, 0U) << what << " " << k;

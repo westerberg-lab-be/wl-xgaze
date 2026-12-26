@@ -1,7 +1,8 @@
 # What wl-xgaze asks of wl-xsavefile, and what it answered
 
 **wl-xsavefile was called wl-xpreproc until December 2026.** This file keeps its old name, because the frozen contract of version 1 and
-the dated documents point to it.
+the dated documents point to it. **What it says of `xeyes-files` is version 1.** Version 2, which our programs write since 2026-12-26, has a page of its own,
+`docs/contracts/xgaze-files.md`: being built, and it says what is settled.
 
 Asked and answered 2026-12-12, on the design's §4.4 and §5. Nothing is built or scheduled there; its
 side starts with the PI's go-ahead when the plan's Task 6 comes. **Task 6's builder reads this first.**

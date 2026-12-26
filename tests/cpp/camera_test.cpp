@@ -951,7 +951,7 @@ TEST(FileCamera, ATimeThatIsNotKnownSaysNothingOfWhen) {
 TEST(CameraTime, IsKnownWithin73YearsAnd0IsATime) {
   static_assert(knows_time(0) && knows_time(-1) && knows_time(kNoCameraTimeFrom - 1) && knows_time(1 - kNoCameraTimeFrom));
   static_assert(!knows_time(kNoCameraTimeFrom) && !knows_time(-kNoCameraTimeFrom) && !knows_time(kCameraTimeUnknown));
-  static_assert(kNoCameraTimeFrom == std::int64_t{1} << 61, "docs/contracts/xeyes-files.md has it so, and is frozen");
+  static_assert(kNoCameraTimeFrom == std::int64_t{1} << 61, "docs/contracts/xgaze-files.md has it so");
   const std::array<std::int64_t, 3> known{0, kNoCameraTimeFrom - 1, 1 - kNoCameraTimeFrom};
   EXPECT_TRUE(std::all_of(known.begin(), known.end(), knows_time));
 }

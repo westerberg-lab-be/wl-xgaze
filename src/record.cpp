@@ -632,7 +632,7 @@ Json program_of(const Program& p) {
           {"libraries", libraries}, {"system", text_or_null(p.system)}};
 }
 
-/// What a camera said of itself, as `docs/contracts/xeyes-files.md` lists it.
+/// What a camera said of itself, as `docs/contracts/xgaze-files.md` lists it.
 Json camera_read(const CameraReport& r) {
   Json repaired = nullptr;
   if (r.repaired_pixels) {

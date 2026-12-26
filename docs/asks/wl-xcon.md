@@ -174,7 +174,7 @@ The rule: **no trial starts without an eye signal, the session waits by itself a
 
 ## 6. What only wl-xcon can write down, and one id for the optics (the completeness review of 2026-12-13)
 
-Rests on [the live sample](../contracts/live-sample.md), [the files](../contracts/xeyes-files.md) and [the commands](../contracts/control.md).
+Rests on [the live sample](../contracts/live-sample.md), [the files](../contracts/xgaze-files.md) and [the commands](../contracts/control.md).
 
 1. **Keep your calibration maps under our `optical_setup`.** Every live sample now carries it, a u32 at byte 36 of the header (it was reserved, and
    0 there means "not stated", so a reader that ignored it is still right). It is the same number while the setup, both eyes' optics and the lamp stay

@@ -1,4 +1,4 @@
-"""Reads what a session left: `docs/contracts/xeyes-files.md` is the format, `include/xgaze/record.hpp` writes it.
+"""Reads what a session left: `docs/contracts/xgaze-files.md` is the format, `include/xgaze/record.hpp` writes it.
 
     storage = "/where/the/storage/root/is/here"
     one = files.open("SESSION/xgaze/1", storage)                      # one recording
@@ -740,7 +740,7 @@ def _differs(name: str, size: int, crc: int, said: dict) -> list[str]:
 
 def done(session: str | Path) -> dict | None:
     """What `<session>/xgaze/DONE` says, or None while there is none: wl-xsavefile's DoneMarker, version 1, YAML, which `xgaze-copy --session`
-    writes last, once the session is over and each recording is whole on the lab's storage (`docs/contracts/xeyes-files.md`, "DONE")."""
+    writes last, once the session is over and each recording is whole on the lab's storage (`docs/contracts/xgaze-files.md`, "DONE")."""
     import yaml  # tests and tools only: nothing in a session reads DONE
 
     path = _named(session) / "DONE"

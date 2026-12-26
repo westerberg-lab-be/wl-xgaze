@@ -341,5 +341,5 @@ def page(about: dict) -> str:
                        for eye, one in test["eyes"].items())
         out.append(f'<section><h2>{NAMES[name]}</h2><p>{_passes(name, about)}</p><p class="quiet">{HOW[name]}</p><div class="eyes">{eyes}</div></section>')
     out += [_coarse(about), _matching(about), _people(about), _inputs(about)]
-    return (f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<title>wl-xeyes against OpenIris: {title.lower()}</title>\n'
+    return (f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<title>wl-xgaze against OpenIris: {title.lower()}</title>\n'
             f"<style>{_fonts()}{STYLE}</style>\n</head>\n<body>\n<main>\n" + "\n".join(out) + "\n</main>\n</body>\n</html>\n")

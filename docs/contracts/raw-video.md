@@ -87,7 +87,7 @@ so that a camera's bytes can be stored as they came: UNVERIFIED, for nothing her
 yet (XY-002).
 
 **The tracker finds in 8 bits.** Each pixel's highest 8 bits are what the finder sees (`to_eight`), and its settings are in
-those levels. Patches keep every bit (`docs/contracts/xeyes-files.md`, "patches.bin").
+those levels. Patches keep every bit (`docs/contracts/xgaze-files.md`, "patches.bin").
 
 ## A file
 

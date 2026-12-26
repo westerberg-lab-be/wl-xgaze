@@ -1,11 +1,12 @@
 """What a session leaves, read by `wl_xgaze.files`: every image has its row, a refused number is kept and marked,
-and what is cut or missing is named. The format is `docs/contracts/xeyes-files.md`.
+and what is cut or missing is named. The format is `docs/contracts/xgaze-files.md`.
 
 The sessions here are the C++ recorder's own: `xgaze-track` on small videos, or `xgaze_record_tool`, which plays the
 path's part to a recorder pulse by pulse where a session must be long. Build them first (README)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import random
@@ -30,7 +31,7 @@ from wl_xgaze.rawvideo import Eye, Record
 
 IMAGES = 240
 ROW, PATCH = 440, 2344  #: bytes
-CONTRACT = ROOT / "docs" / "contracts" / "xeyes-files.md"
+CONTRACT = ROOT / "docs" / "contracts" / "xgaze-files.md"
 #: The clock C++ has; on a Mac, Python's own is another.
 OURS = getattr(time, "CLOCK_MONOTONIC_RAW", time.CLOCK_MONOTONIC) if sys.platform == "darwin" else time.CLOCK_MONOTONIC
 EYES = (("left", Eye.LEFT), ("right", Eye.RIGHT))
@@ -232,6 +233,24 @@ def test_a_camera_clock_set_forward_at_a_missed_trigger_is_said(tmp_path):
     both = (rows.left_came == 1) & (rows.right_came == 1)
     apart = rows.right_frame[both].astype(int) - rows.left_frame[both].astype(int)
     assert rows.pulse[both].tolist() == list(range(799)) and (apart == 0).all(), "both by their counts, which one missed trigger parts"
+
+
+HID = ("the image came half a period or more sooner after its exposure than this camera's quickest before the triggers last counted as missed: the "
+       "camera's clock was set forward there, a late image hid it, and the images from there on, this one and this count's after it too, may stand too "
+       "far ahead")
+
+
+def test_a_step_that_a_late_image_hid_says_so_in_its_own_words(tmp_path):
+    """The right camera's clock is set forward by a period at trigger 300, whose image comes 0.7 of a period late: it is read as one after a missed
+    trigger, a row without an image. The next, on time, shows the step. The clock says no trigger there that the count did not see, so the words of
+    the plain step would be untrue; and the eye stands a trigger ahead from 301 on, which its line says."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: 1_000_000 if t >= 300 else 0}, late={Eye.RIGHT: {300: 700_000}}, triggers=450)
+    rows = session.rows
+    assert np.flatnonzero(rows.right_came[:450] == 0).tolist() == [300]
+    assert clock_lines(session) == [("right", 302, 1, HID)]
+    assert told(session, "trigger_unsure") == []
+    after = slice(301, 450)
+    assert (rows.left_frame[after].astype(int) - rows.right_frame[after].astype(int) == 1).all(), "the image of the trigger before"
 
 
 LATER = ("this camera's images have come a whole number of periods later after their exposures than before, 256 of them on end: if it missed a "
@@ -963,17 +982,228 @@ def as_described(columns, base=0, strip="") -> list[tuple]:
              c["unit"] or "", c["clock"] or "", c["means"]) for c in columns]
 
 
-def test_the_document_lists_the_same_columns(ran):
-    session = opened(ran[0])
-    rows, patches, met = session.about["rows"], session._stored["patches"], session.about["exchanges"]
-    eyes = {side: [c for c in rows["columns"] if c["name"].startswith(side)] for side in ("left_", "right_")}
-    shared, eye = in_the_document(f"`live.bin`, {rows['bytes']} bytes a row")
-    assert shared == as_described([c for c in rows["columns"] if not c["name"].startswith(("left_", "right_"))])
-    for side, columns in eyes.items():
-        assert eye == as_described(columns, columns[0]["offset"], side)
-    # The table is of 8 bits a pixel; the heading names the other size too.
-    assert in_the_document(f"`patches.bin`, {patches['bytes']} or {patches['bytes'] + 4 * 24 * 24} bytes a record") == [as_described(patches["columns"])]
-    assert in_the_document(f"`exchanges.bin`, {met['bytes']} bytes a record") == [as_described(met["columns"])]
+def names_in(cell: str) -> list[str]:
+    """`a.b`, `.c` in a cell: a.b and a.c."""
+    out = []
+    for name in re.findall(r"`([^`]+)`", cell):
+        out.append(out[0].rpartition(".")[0] + name if name.startswith(".") else name)
+    return out
+
+
+def rows_in_the_document(heading: str, first: str) -> list[list[str]]:
+    """The cells of each row of the tables under that heading whose first column is called so."""
+    level = heading.split(" ")[0]
+    end = r"\n#{2,%d} " % len(level)
+    part = re.split(end, CONTRACT.read_text(encoding="utf-8").split(f"\n{heading}\n")[1])[0]
+    tables = re.findall(rf"^\| {first} \|.*\n\|[-|]+\|\n((?:\|.*\n)+)", part, re.M)
+    assert tables, f"no table of that kind under {heading}"
+    return [[cell.strip() for cell in line.strip("|").split(" | ")] for table in tables for line in table.splitlines()]
+
+
+def keys_in_the_document(heading: str) -> set[str]:
+    keys = [key for row in rows_in_the_document(heading, "Key") for key in names_in(row[0])]
+    assert len(keys) == len(set(keys)), sorted(key for key in keys if keys.count(key) > 1)
+    return leaves(keys)
+
+
+def leaves(keys) -> set[str]:
+    """Without a key that only holds others: it is null where they are not there."""
+    return {key for key in keys if not any(other.startswith((f"{key}.", f"{key}[]")) for other in keys)}
+
+
+#: What stands for any name at its place, on the page.
+ANY = [(r"^eyes\.(left|right)\.settings\.\w+$", "eyes.<eye>.settings.<setting>"), (r"^eyes\.(left|right)\.", "eyes.<eye>."),
+       (r"^(closed\.images|closed\.images_lost|patches\.bits)\.(left|right)$", r"\1.<eye>"),
+       (r"^(recordings\[\]\.(?:session_files|stored\.files))\..+\.(bytes|blake3)$", r"\1.<file>.\2")]
+
+
+def keys_of(said, at="") -> set[str]:
+    if isinstance(said, dict) and said:
+        return {key for name, value in said.items() for key in keys_of(value, f"{at}.{name}" if at else name)}
+    if isinstance(said, list) and said and isinstance(said[0], dict):
+        return {key for value in said for key in keys_of(value, f"{at}[]")}
+    for pattern, name in ANY:
+        at = re.sub(pattern, name, at)
+    return {at}
+
+
+#: Fields of every line of `events.jsonl`, and of none in particular.
+EVERY = {"lab_ns", "run", "pulse", "event"}
+#: The lines that `Recorder::Work::take` writes of a note that is no `Recorder::event`: what it adds, and what `mind_the_space` gives.
+NOTED = {"condensed": {"who", "why", "value"}, "refused": {"who", "why"}, "space_low": {"who", "why", "value"},
+         "video_stopped": {"who", "why", "value", "left_from", "right_from"}, "patches_stopped": {"who", "why", "value", "from_row"}}
+
+
+def outermost_keys(braces: str) -> set[str]:
+    """Of `{{"a", …}, {"b", {{"c", …}}}}`: a and b."""
+    out, depth, at = set(), 0, 0
+    while at < len(braces):
+        if depth == 1 and (key := re.match(r'\{"(\w+)",', braces[at:])):
+            out.add(key[1])
+        depth += {"{": 1, "}": -1}.get(braces[at], 0)
+        at += 1
+        if depth == 0:
+            break
+    return out
+
+
+def events_in_the_source() -> dict[str, set[str]]:
+    """Each event that a program of ours can write, with its own fields: read from the source, since some are written only when something breaks."""
+    out: dict[str, set[str]] = {}
+
+    def add(name, fields):
+        out.setdefault(name, set()).update(set(fields) - EVERY - {"at_ns", "start"})
+
+    for file in ("record.cpp", "control.cpp", "track.cpp"):
+        text = (ROOT / "src" / file).read_text(encoding="utf-8")
+        for there in re.finditer(r'\{\{"event", "(\w+)"\}', text):
+            add(there[1], outermost_keys(text[there.start():]))
+        for there in re.finditer(r'\{\.event = "(\w+)"(.*?)\}\)', text, re.S):
+            add(there[1], re.findall(r"[ ,]\.(\w+) = ", there[2]))
+        for name in re.findall(r'out\.push_back\(\{"(\w+)", (?:side|Eye::not_stated), ', text):  # `Wrong`: each warning shown is recorded
+            add(name, {"why"} if name == "cameras_apart" else {"eye", "why"})
+        for name, eye in re.findall(r'^ +count\(\d, .*?"(\w+)"(, "\w+")?\);$', text, re.M):
+            add(name, {"count", "eye"} if eye else {"count"})
+        for name in re.findall(r'return \{"(\w+)", "', text) if file == "track.cpp" else ():  # `ClockNotes`
+            add(name, {"eye", "why", "count"} | ({"value"} if name == "trigger_unsure" else set()))
+        for name in re.findall(r'(?:name\.set\(|NoteWord::Kind::\w+, |kSpaceLow = )"(\w+)"', text):
+            add(name, NOTED[name])
+    return out
+
+
+def whys_in_the_source(event: str) -> list[str]:
+    text = (ROOT / "src" / "track.cpp").read_text(encoding="utf-8")
+    found = re.findall(rf'"{event}", (?:\.why = )?((?:"[^"]*"\s*)+)', text)
+    return ["".join(re.findall(r'"([^"]*)"', one)) for one in found]
+
+
+@pytest.fixture(scope="module")
+def left(tmp_path_factory):
+    """Every kind of file that a session leaves, on the recording PC and on the lab's storage, by its kind: from a whole session with the simulated
+    cameras and everything stated, one with condensed video, and one whose program was killed."""
+    folder = tmp_path_factory.mktemp("left")
+    facts = (ROOT / "include" / "xgaze" / "setup.hpp").read_text(encoding="utf-8")
+    optics, lamp = (part.split("};")[0] for part in (facts.split("kOpticsFacts{")[1], facts.split("kLampFacts{")[1]))
+
+    def stated(part):
+        value = {"text": '"told"', "number": "1.5", "yes_no": "false"}
+        return "".join(f"{name} = {value[kind]}\n" for name, kind in re.findall(r'FactName\{"(\w+)", FactName::Kind::(\w+)', part))
+
+    sessions.two_eyes(folder, 60)
+    sessions.settings_file(folder, sessions.camera_file(folder), "barcode_read_at_ns = 250\nbarcode_read_at_error_ns = 40\n"
+                           f"[left.optics]\n{stated(optics)}[right.optics]\n{stated(optics)}[lamp]\n{stated(lamp)}")
+    record(folder, "one", "--session", "s", "--animal", "a")
+    simulated = subprocess.Popen([
+        program("xgaze-track"), "--left", f"sim:{folder / 'left.ximg'}", "--right", f"sim:{folder / 'right.ximg'}", "--settings", folder / "settings.toml",
+        "--to", "127.0.0.1:9", "--record", folder / "killed" / "xgaze", "--storage", f"eyes={folder / 'storage'}", "--under", "killed", "--video", "full"],
+        stderr=subprocess.DEVNULL)
+    try:
+        until = time.monotonic() + 60
+        images = folder / "storage" / "killed" / "1" / "video" / "left-0001.ximg"
+        while not images.is_file() or images.stat().st_size == 0:
+            assert simulated.poll() is None and time.monotonic() < until
+            time.sleep(0.01)
+    finally:
+        simulated.kill()
+        simulated.wait()
+    more = folder / "condensed"
+    more.mkdir()
+    Fed(more, video="condensed", start_s=0.1, end_s=0.1, around_s=0.02, for_now_s=0.2, every_ms=50, audit_s=0).pulses(range(1000)).say(
+        "setting p1_full_mm [1,2]", "over console").end()
+    (folder / "lab").mkdir()
+    for command in ([program("xgaze-track"), "--session-over", folder / "one" / "xgaze", "--who", "a tester"], [program("xgaze-copy"), "--mark", folder / "lab"],
+                    [program("xgaze-copy"), "--from", folder / "storage" / "one", "--to", folder / "lab" / "one", "--session", folder / "one" / "xgaze"],
+                    [program("xgaze-copy"), "--from", folder / "storage" / "killed", "--to", folder / "lab" / "killed"]):
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stdout + done.stderr
+    return folder
+
+
+#: Where each file's keys are on the page, and which files it speaks of.
+SAID = [("### The keys of `live.json`", "live.json"), ("### `storage.json`", "storage.json"), ("### The description beside a video file", "video/*.json"),
+        ("### `recordings.json`", "recordings.json"), ("### `session_over.json`", "session_over.json"),
+        ("### `xgaze-lab-storage.json`", "xgaze-lab-storage.json"), ("### `DONE`", "DONE")]
+
+
+@pytest.mark.parametrize("what", ["columns", "events", "whys", *(file for _, file in SAID), "settings.jsonl", "copies.jsonl", "lamp_dim_band"])
+def test_the_page_names_every_column_event_and_key_that_is_written(ran, left, what):
+    """Both ways: nothing is written that `docs/contracts/xgaze-files.md` does not list, and it lists nothing that is not written."""
+    if what == "columns":
+        session = opened(ran[0])
+        rows, patches, met = session.about["rows"], session._stored["patches"], session.about["exchanges"]
+        eyes = {side: [c for c in rows["columns"] if c["name"].startswith(side)] for side in ("left_", "right_")}
+        shared, eye = in_the_document(f"`live.bin`, {rows['bytes']} bytes a row")
+        assert shared == as_described([c for c in rows["columns"] if not c["name"].startswith(("left_", "right_"))])
+        for side, columns in eyes.items():
+            assert eye == as_described(columns, columns[0]["offset"], side)
+        # The table is of 8 bits a pixel; the heading names the other size too.
+        assert in_the_document(f"`patches.bin`, {patches['bytes']} or {patches['bytes'] + 4 * 24 * 24} bytes a record") == [as_described(patches["columns"])]
+        assert in_the_document(f"`exchanges.bin`, {met['bytes']} bytes a record") == [as_described(met["columns"])]
+    elif what == "events":
+        listed = {}
+        for names, fields, _ in rows_in_the_document("### `events.jsonl`", "`event`"):
+            for name in names_in(names):
+                assert name not in listed, f"{name}: twice on the page"
+                listed[name] = set(names_in(fields))
+        written = events_in_the_source()
+        assert len(written) > 40 and listed.keys() == written.keys()
+        for name in written:
+            assert listed[name] == written[name], name
+        for file in sorted(left.rglob("events.jsonl")):  # and what these sessions wrote is what the source was read to say
+            for line in files._lines(file)[0]:
+                assert line.keys() - EVERY - {"restarts"} <= written[line["event"]], line
+    elif what == "whys":
+        for event, count in (("camera_clock_set", 8), ("trigger_unsure", 5)):
+            (row,) = [row for row in rows_in_the_document("### `events.jsonl`", "`event`") if names_in(row[0]) == [event]]
+            whys = whys_in_the_source(event)
+            assert len(set(whys)) == len(whys) == count
+            assert sorted(re.findall(r'"([^"]+)"', row[2])) == sorted(whys)
+    elif what == "settings.jsonl":  # `number` is a console's to give
+        text = (ROOT / "src" / "record.cpp").read_text(encoding="utf-8").split("if (note.kind == NoteWord::Kind::setting) {")[1].split("return;")[0]
+        listed = keys_in_the_document("### `settings.jsonl`")
+        assert listed == set(re.findall(r'line\["(\w+)"\]', text)) | {"lab_ns", "run", "pulse"}
+        (line,) = [line for file in left.rglob(what) for line in files._lines(file)[0]]
+        assert line.keys() == listed - {"number"}
+    elif what == "copies.jsonl":
+        text = (ROOT / "src" / "copy.cpp").read_text(encoding="utf-8")
+        written = {there[1]: outermost_keys(text[there.start():]) - {"event"} for there in re.finditer(r'\{\{"event", "(\w+)"\}', text)}
+        assert {names_in(name)[0]: set(names_in(fields)) for name, fields, _ in rows_in_the_document("### `copies.jsonl`", "`event`")} == written
+    elif what == "lamp_dim_band":  # written only where no recording could take the change
+        text = (ROOT / "src" / "copy.cpp").read_text(encoding="utf-8")
+        there = text.index('Json said{{"format", "xgaze-lamp-dim-band"}')
+        rest = re.search(r"for \(const char\* const key : \{(.*?)\}\)", text[there:])[1]
+        assert keys_in_the_document("### `lamp_dim_band.<lab_ns>.json`") == outermost_keys(text[there + len("Json said"):]) | set(re.findall(r'"(\w+)"', rest))
+    else:
+        (heading,) = [heading for heading, file in SAID if file == what]
+        found = sorted(left.rglob(what))
+        assert found
+        said = [files.done(path.parent) if what == "DONE" else json.loads(path.read_text(encoding="utf-8")) for path in found]
+        written = {key for one in said for key in keys_of(one)}
+        assert keys_in_the_document(heading) == leaves(written)
+
+
+def test_version_1s_page_is_unchanged():
+    """It is frozen, and other projects have built readers from it."""
+    page = (ROOT / "docs" / "contracts" / "xeyes-files.md").read_bytes()
+    assert hashlib.sha256(page).hexdigest() == "a3968ec02e5a6b327696d256637bcef1412685dc40a0b78b222f3004063cb59f"
+
+
+def test_the_pages_that_point_into_the_files_page_find_their_place():
+    """A heading that is worded anew takes the links with it."""
+    page = CONTRACT.read_text(encoding="utf-8")
+    places = {re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-") for heading in re.findall(r"^#+ (.*)$", page, re.M)}
+    links = [("the page itself", place) for place in re.findall(r"\]\(#([^)]+)\)", page)]
+    for path in (ROOT / "docs" / "backlog.md", *(ROOT / "docs" / "contracts" / f"{name}.md" for name in ("control", "faults", "improved"))):
+        links += [(path.name, place) for place in re.findall(r"xgaze-files\.md#([^)\s]+)", path.read_text(encoding="utf-8"))]
+    assert len(links) > 10
+    for where, place in links:
+        assert place in places, f"{where}: #{place}"
+
+
+def test_what_is_under_video_is_said_not_to_be_settled():
+    page = CONTRACT.read_text(encoding="utf-8")
+    for heading in ("`video/`", "Packed video, `.ximz`"):
+        assert page.split(f"\n## {heading}\n\n")[1].startswith("**Not settled until Task 29"), heading
 
 
 # Patches ------------------------------------------------------------------------------------------------
@@ -1672,8 +1902,8 @@ def test_no_old_name_is_left_in_a_session(copied):
                        "xgaze-improved": 0}
 
 
-#: Where the old name stays in the programs' source: version 1's page until Task 3b writes version 2's, and names that are gone when a program ends.
-STAYS = re.compile(r"docs/contracts/xeyes-files\.md|\"/xeyes-\"|\"xeyes-k1\"|\"xeyes-camera-%016llx\"")
+#: Where the old name stays in the programs' source: names that are gone when a program ends.
+STAYS = re.compile(r"\"/xeyes-\"|\"xeyes-k1\"|\"xeyes-camera-%016llx\"")
 
 
 def test_no_old_name_is_left_in_a_program():

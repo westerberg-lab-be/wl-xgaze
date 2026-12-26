@@ -1,7 +1,7 @@
 """Ours against OpenIris, the program it is to replace: four tests on the same images (the design's §8), and their report.
 
-    python -m wl_xgaze.compare images --recording NAME XEYES STORAGE ... --out images.csv   # for whoever runs OpenIris
-    python -m wl_xgaze.compare table  --recording NAME XEYES STORAGE ... --out ours.csv     # ours, from `xgaze-retrack`
+    python -m wl_xgaze.compare images --recording NAME XGAZE STORAGE ... --out images.csv   # for whoever runs OpenIris
+    python -m wl_xgaze.compare table  --recording NAME XGAZE STORAGE ... --out ours.csv     # ours, from `xgaze-retrack`
     python -m wl_xgaze.compare report --ours ours.csv --theirs theirs.csv --labels one.csv two.csv --dots dots.csv --out FOLDER
 
 **Until every test passes in both eyes, no data of ours is analyzed.** So a test has three answers, and "not enough" is the one for
@@ -279,11 +279,11 @@ def read_dots(path: str | Path) -> dict[str, list[Dot]]:
 
 
 def our_table(recordings: list[tuple[str, str, str]]) -> Trace:
-    """Ours, from the newest re-read of each recording (a name for the session, its `xeyes` folder, its storage folder). **Only images
+    """Ours, from the newest re-read of each recording (a name for the session, its `xgaze` folder, its storage folder). **Only images
     read again from the video:** what came from patches was never the same image to both programs."""
     tracks, rates, said = {}, set(), []
-    for name, xeyes, storage in recordings:
-        session, again = files.Session(Path(xeyes), files.open(xeyes).about), improved.open(storage)
+    for name, xgaze, storage in recordings:
+        session, again = files.Session(Path(xgaze), files.open(xgaze).about), improved.open(storage)
         if wrong := again.check(session):
             raise TableError(f"{name}: its re-read is not whole, or not of this recording: {wrong[0]}")
         rates.add(float(session.about["rate_hz"]))
@@ -303,17 +303,17 @@ def our_table(recordings: list[tuple[str, str, str]]) -> Trace:
     if len(rates) != 1:
         raise TableError(f"recordings at {sorted(rates)} images a second do not go in one table")
     header = {"filter": "none", "usable": "its own mark is good: docs/contracts/live-sample.md", "re-reads": ", ".join(said)}
-    return Trace(f"wl-xeyes {__version__}", rates.pop(), header, tracks)
+    return Trace(f"wl-xgaze {__version__}", rates.pop(), header, tracks)
 
 
 def image_numbers(recordings: list[tuple[str, str, str]]) -> list[str]:
     """`images.csv`: for each image of each eye's video, in the video's order, its number. -1 for one that belongs to no row: leave it out."""
     out = ["session,eye,place,image,file"]
-    for name, xeyes, storage in recordings:
-        session = files.open(xeyes)
+    for name, xgaze, storage in recordings:
+        session = files.open(xgaze)
         stored = Path(storage)
         root = stored.parents[len(Path(session.about["storage"]["path"]).parts) - 1]
-        session = files.open(xeyes, root)
+        session = files.open(xgaze, root)
         if session.storage.resolve() != stored.resolve():
             raise TableError(f"{name}: {stored.name} is not where this recording's live.json has its video")
         rows, place = session.rows, session.position()
@@ -1020,7 +1020,7 @@ def report(ours: Trace, theirs: Trace, hand_labels: list[Labels], dots: dict[str
         raise TableError("no labels: only people say when an eye was open")
     labels_wrong = _labels_wrong(labels)
     about: dict = {
-        "format": "xeyes-compare", "version": 0, "made": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"), "made_by": f"wl-xeyes {__version__}", "rate_hz": ours.rate_hz,
+        "format": "xgaze-compare", "version": 1, "made": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"), "made_by": f"wl-xgaze {__version__}", "rate_hz": ours.rate_hz,
         "programs": {"ours": {"program": ours.program, **ours.header}, "theirs": {"program": theirs.program, **theirs.header}},
         "inputs": [{"is": what, "file": h["file"], "sha256": h["sha256"]} for what, h in
                    (("ours", ours.header), ("OpenIris’s", theirs.header), *((f"labels of person {n}", one.header) for n, one in enumerate(labels, 1))) if "file" in h],
@@ -1083,7 +1083,7 @@ def main(args: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="do", required=True)
     for name, says in (("images", "which image of the video has which number"), ("table", "our results as a table, from the newest re-read")):
         one = commands.add_parser(name, help=says)
-        one.add_argument("--recording", nargs=3, action="append", required=True, metavar=("NAME", "XEYES", "STORAGE"), help="a name for the session, and the recording's two folders")
+        one.add_argument("--recording", nargs=3, action="append", required=True, metavar=("NAME", "XGAZE", "STORAGE"), help="a name for the session, and the recording's two folders")
         one.add_argument("--out", required=True)
     one = commands.add_parser("report", help="the four tests")
     for name in ("ours", "theirs", "dots", "out"):

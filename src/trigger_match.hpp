@@ -16,8 +16,8 @@
 /// missed leaves a gap in that eye only, and the two eyes stay on the same triggers. A clock set forward would read as triggers
 /// missed, so where the clock says more triggers than the count, the image's arrival must agree: one that came half a period
 /// or more sooner after its exposure than this camera's recent quickest was stamped by a clock that was set. Where nothing can
-/// say, the count is taken and that is said: never a guess. `docs/contracts/xeyes-files.md` ("Which pulse an image is") has the
-/// rules of version 1 of the files. Since 2026-12-25 (XY-121) two things are more than it says, both ours, with no paper behind them:
+/// say, the count is taken and that is said: never a guess. `docs/contracts/xgaze-files.md` ("Which pulse an image is") has the
+/// rules, as a reader of the files needs them. Two of them are ours, of 2026-12-25 (XY-121), with no paper behind them:
 /// that sign of a clock set forward also counts where the image came later than the count says, as it does if its camera missed a
 /// trigger at that moment (`forward`); and images that come a whole period later for good are said (`Usual`). One thread, the
 /// camera's receiving one; nothing allocates, every call is a few sums.
@@ -50,15 +50,17 @@ class TriggerMatch {
     unsure,     ///< the clock could not say which trigger (`trigger_unsure` in the files): the back end's step, but see `long_gap`
     no_clock,   ///< the image has no time of its camera's: it takes the back end's step
   };
-  /// Why a `clock_set`.
   /// After a long silence (`take`): the whole periods between this PC's two arrivals, which both eyes share; the camera's clock
   /// alone, while its drift cannot reach a quarter of a period; or the back end's count.
   enum class Long : std::uint8_t { count, arrivals, clock };
+  /// Why a `clock_set`.
   enum class Set : std::uint8_t {
     none,
     told,     ///< the caller said so (`CameraClock::Forgot`)
     back,     ///< the camera's time ran backward or stood still while its count rose
     forward,  ///< the clock said more triggers than the count, and the image came too soon after its exposure for that
+    hidden,   ///< the first image on time after a late one that hid a clock set forward (`Miss`): the clock and the count agree here,
+              ///< and the images from that late one on may stand too far ahead
   };
   struct Out {
     std::uint64_t pulse = 0;
@@ -129,7 +131,7 @@ class TriggerMatch {
           if (forward(camera_ns, arrived_ns, counted)) out.said = Said::clock_set, out.set = Set::forward;
           else if (whole && floor_.known() && last_->placed) out = {last_->pulse + static_cast<std::uint64_t>(k), Said::matched, x};
         } else if (hidden(camera_ns, arrived_ns)) {
-          out.said = Said::clock_set, out.set = Set::forward;
+          out.said = Said::clock_set, out.set = Set::hidden;
         } else if (whole) {
           out = {last_->pulse + static_cast<std::uint64_t>(k), Said::matched, x};
         }
