@@ -11,7 +11,7 @@ import pytest
 import unchanged
 from pictures import UM, camera, look, p1_at_peak, program, settings_text, sizes, smeared, two_p1s
 
-from wl_xgaze import simeyes, simmotion
+from wl_xgaze import finder, simeyes, simmotion
 from wl_xgaze.finder import Settings
 from wl_xgaze.live import Mark
 from wl_xgaze.simeyes import Eye, Lashes, LidGlint, State, Tear
@@ -169,16 +169,36 @@ def test_both_finders_give_the_same_outline():
 @pytest.mark.parametrize("rate_hz", unchanged.RATES)
 @pytest.mark.parametrize("engine", ["cpp", "numpy"])
 def test_the_found_positions_have_not_changed(engine, rate_hz):
-    """Every bit of what each finder said before it gave the outline, on the kind of machine that wrote the file; elsewhere, near it."""
-    kind, kept = unchanged.kept()
-    was, now = np.array(kept[engine, rate_hz]), np.array(unchanged.seen(engine, rate_hz))
-    assert was.shape == now.shape == (len(now), len(unchanged.NAMES)) and len(now) > 20
-    if kind == unchanged.KIND:
-        wrong = np.argwhere(~((was == now) | (np.isnan(was) & np.isnan(now))))
-        assert not len(wrong), [(int(k), unchanged.NAMES[n], was[k, n], now[k, n]) for k, n in wrong[:5]]
-        return
-    places = [n for n, name in enumerate(unchanged.NAMES) if name.endswith(("_x", "_y"))]
-    assert _same(now[:, places], was[:, places], 0.02)
+    """Every bit of what each finder said before it gave the outline, on the kind of machine that wrote the file; elsewhere, near it (`unchanged`)."""
+    kept = unchanged.kept()
+    assert unchanged.checksums(rate_hz) == kept.pictures[engine, rate_hz], "the simulated pictures are not those of the file: no word on the finder"
+    was, now = kept.rows[engine, rate_hz], unchanged.seen(engine, rate_hz)
+    far = unchanged.changed(was, now, unchanged.NEAR)
+    assert not far, (len(far), far[:5])
+    if unchanged.KIND == kept.kind:
+        bits = unchanged.changed(was, now)
+        assert not bits, (f"near, and not to the bit; the file is of {kept.versions}, this is {unchanged.VERSIONS}", len(bits), bits[:5])
+
+
+@pytest.mark.parametrize("refits", [2, 4])
+@pytest.mark.parametrize("rate_hz", unchanged.RATES)
+def test_the_kept_pictures_notice_one_refit_more_or_less(monkeypatch, rate_hz, refits):
+    """Most pupils are at rest before the last refit, and say nothing about how many there are. Some here are not, by far more than `NEAR`."""
+    monkeypatch.setattr(finder, "REFITS", refits)
+    was, now = np.array(unchanged.kept().rows["numpy", rate_hz]), np.array(unchanged.seen("numpy", rate_hz))
+    moved = np.hypot(*(now - was)[:, :2].T) > 1e-3
+    assert moved.sum() >= 3
+
+
+@pytest.mark.parametrize("name, by, near, far", [("p1_x", 0.9e-6, 0, 1), ("p1_x", 1.1e-6, 1, 1), ("p1_x", math.nan, 1, 1),
+                                                 ("p4_y", 0.0, 0, 0), ("p1_height", 1e-3, 0, 1), ("p1_height", 0.1, 1, 1), ("rays_used", 1.0, 1, 1), ("p1_two", 1.0, 1, 1), ("fine_mark", 1.0, 1, 1)])
+def test_what_counts_as_changed(name, by, near, far):
+    """One value of one picture; a count, a flag, a mark and a missing value are never near."""
+    was = unchanged.kept().rows["cpp", 1000][:3]
+    now = [list(values) for values in was]
+    now[1][unchanged.NAMES.index(name)] += by
+    assert len(unchanged.changed(was, now, unchanged.NEAR)) == near
+    assert [line.split()[:3] for line in unchanged.changed(was, now)] == [["picture", "1:", name]] * far
 
 
 @pytest.mark.parametrize("text, says", [

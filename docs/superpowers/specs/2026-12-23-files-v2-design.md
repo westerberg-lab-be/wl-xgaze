@@ -893,10 +893,12 @@ A file of its own beside `live.bin`, one record for each row in which a pupil wa
 |---|---|---|---|---|
 | 0 | u64 | `row` | – | Which row of `live.bin` |
 | 8 / 152 | f32 x 2 | `from` | px | The point in the image from which the distances are measured. NaN: no outline of this eye |
-| 16 / 160 | u64 | `used` | bits | Bit k: the final ellipse was fitted to direction k |
-| 24 / 168 | u16 x 64 | `distance` | 1/64 px | From `from` to the edge in direction k. 65535: no edge found |
+| 16 / 160 | u64 | `used` | bits | **[changed 2026-12-26]** Bit k: the edge in direction k lies on this row's ellipse, within the setting `edge_miss_mm`. As many bits as the row's count of rays |
+| 24 / 168 | u16 x 64 | `distance` | 1/64 px | From `from` to the edge in direction k. 65535: no edge found, **[changed 2026-12-26]** or one that was found and dropped, because it is far from those beside it |
 
 296 bytes, 1.07 GB an hour at most. The storage design has 0.9, for the distances alone.
+
+**[changed 2026-12-26]** The finder's last fit also left out each used edge beside one that is not used, since a lid leaves the pupil's edge gradually. Whoever fits the ellipse again does the same.
 
 - **Direction k** points along (cos, sin) of k x 360/64 degrees, with x to the right and y **down** in the image.
 - `from` is the center the finder started from. It is not the ellipse's center in the row, which is found afterward. Without it the distances could not be placed.

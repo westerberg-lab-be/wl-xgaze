@@ -69,8 +69,9 @@ struct Found {
   double p1_was = kNotFound;
   double p4_was = kNotFound;  ///< and P4, in the last such picture that had one to tell by
   /// The pupil's outline, for the files: how far, in px, the pupil's edge lies from `outline_from` in each direction. Direction k points along
-  /// (cos, sin) of k x 360/64 degrees, x to the right and y down. NaN where no edge was found. Bit k of `outline_used` says that the edge in
-  /// direction k lies on the ellipse above; there are `rays_used` such bits. An edge can be found and not used, as at a lid.
+  /// (cos, sin) of k x 360/64 degrees, x to the right and y down. NaN where no edge was found, or where one was found and dropped, because it
+  /// is far from those beside it. Bit k of `outline_used` says that the edge in direction k lies on the ellipse above; there are `rays_used`
+  /// such bits. An edge can be there and not be used, as at a lid.
   std::array<double, 2> outline_from{kNotFound, kNotFound};
   std::array<double, kOutlineRays> outline_distance = [] {
     std::array<double, kOutlineRays> none{};

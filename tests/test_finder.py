@@ -298,6 +298,40 @@ def test_the_outline_is_of_the_pupil_that_was_taken(engine):
 
 
 @both
+def test_an_edge_far_from_those_beside_it_is_none(engine):
+    """A bar as bright as the iris reaches into the pupil from the right. If it is wide enough for three directions to end on it, its edge is one like
+    any other. If only one does, that edge is far from those beside it: the finder drops it, and the outline has none there."""
+    truth, radius = simeyes.truth(CLOSE, EYE, OPEN), OPEN.pupil_mm / 2 * 1000 / UM
+    rows, columns = np.mgrid[: CLOSE.height_px, : CLOSE.width_px]
+    pictures = []
+    for half_width in (4, 8):
+        light = simeyes.light(CLOSE, replace(EYE, p1_over_p4=0.0), replace(OPEN, p4_snr=0.0))
+        along = columns - truth.pupil[0]
+        light[(along > 0.6 * radius) & (along < 1.3 * radius) & (np.abs(rows - truth.pupil[1]) < half_width)] = EYE.iris_level_e
+        pictures.append(simeyes.expose(CLOSE, light, np.random.default_rng(66)))
+    narrow, wide = look(pictures, engine, alone=True)[0]
+    (x, _), found, _ = _outline(wide)
+    assert found[0] and x[0] - truth.pupil[0] == pytest.approx(0.6 * radius, abs=1.0)
+    _, found, used = _outline(narrow)
+    assert not found[0] and not used[0] and used[3:62].all()
+
+
+@both
+@pytest.mark.parametrize("size", [2.5, 4.0, 6.0])
+def test_the_rows_ellipse_comes_back_from_the_outline(engine, size):
+    """An open eye's edges, fitted again by the finder's last rule: without the edges that are not used, and without each beside one of those."""
+    cam = camera(400, 400)
+    for az, el in ((0.0, 0.0), (12.0, 0.0), (-8.0, 10.0)):
+        for f in look(_shots(cam, replace(OPEN, az_deg=az, el_deg=el, pupil_mm=size), 3, np.random.default_rng(67))[0], engine)[0]:
+            (x, y), _, used = _outline(f)
+            use = used & np.roll(used, 1) & np.roll(used, -1)
+            again = finder._fit_ellipse(x[use], y[use])
+            assert (again.x, again.y) == pytest.approx(f.pupil, abs=1e-6)
+            assert (2 * again.long, 2 * again.short) == pytest.approx(f.axes_px, abs=1e-6)
+            assert abs(math.remainder(again.angle - f.angle_rad, math.pi)) < 1e-6
+
+
+@both
 def test_no_pupil_is_all_nan(engine):
     """Noise, a black picture, and an eye whose lids are shut, whose dark places have edges all the same; each after a good picture."""
     rng = np.random.default_rng(64)
