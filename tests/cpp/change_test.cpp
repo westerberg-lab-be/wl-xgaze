@@ -185,6 +185,36 @@ TEST_F(Changing, a_recording_begins_and_ends_between_two_images) {
   EXPECT_EQ(a.counts().not_noted + b.counts().not_noted + a.counts().rows_lost, 0U);
 }
 
+/// Both cameras' images come a period later from pulse 41 on, which is said 256 images later. The recording there is then began at 200: its
+/// line names its own first image, for the one at 41 is in no file of it. One in which the change itself lies names that.
+TEST_F(Changing, images_later_for_good_are_said_at_an_image_of_the_recording) {
+  for (const std::uint64_t from : {std::uint64_t{20}, std::uint64_t{200}}) {
+    const Folder folder;
+    rig = std::make_unique<Rig>(Tracker::Options{.in_step = true, .clock = clock});
+    at += kMs;
+    Recorder recorder(folder.places(), two_eyes(), Keep::full, {}, clock);
+    for (std::uint64_t pulse = 1; pulse <= 310; ++pulse) {
+      if (pulse == from) {
+        ASSERT_EQ(rig->tracker->record(&recorder), from);
+      }
+      if (pulse == 41) at += kMs;
+      one(pulse);
+    }
+    rig->end();
+    recorder.close();
+    ASSERT_TRUE(recorder.wait(30s));
+    const std::string events = text(folder.session() / "events.jsonl");
+    std::size_t lines = 0;
+    for (std::size_t to = 0, end = 0; (end = events.find('\n', to)) != std::string::npos; to = end + 1) {
+      const std::string line = events.substr(to, end - to);
+      if (line.find("a whole number of periods later") == std::string::npos) continue;
+      ++lines;
+      EXPECT_NE(line.find("\"pulse\":" + std::to_string(from == 20 ? 41 : 200) + ","), std::string::npos) << line;
+    }
+    EXPECT_EQ(lines, 2U) << "one an eye, recorded from " << from << ": " << events;
+  }
+}
+
 TEST_F(Changing, the_rows_carry_the_number_from_the_same_pulse) {
   const Folder folder;
   Recorder recorder(folder.places(), two_eyes(), Keep::full, {}, clock);

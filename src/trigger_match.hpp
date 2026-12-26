@@ -75,7 +75,7 @@ class TriggerMatch {
     /// This camera's images have come a whole number of periods later after their exposures than before, `later_periods`, `kForGood` of
     /// them on end, the first at pulse `later_pulse`. If it missed a trigger as its clock was set back by a period, that is all there is to see
     /// of it, and this count's images from that pulse on stand a trigger early. If its images only take longer now, nothing is off. Once
-    /// for each such change; 0 otherwise.
+    /// for each such change; 0 otherwise. The recording may have begun since that pulse: the caller names an image of its own.
     std::uint64_t later_pulse = 0;
     double later_periods = 0;
   };
@@ -209,7 +209,8 @@ class TriggerMatch {
     std::int64_t quickest() const noexcept { return std::min(before, floor.known() ? floor.least() : kNone); }
     void add(std::int64_t lag, double period_ns, Out& out) noexcept {
       if (!floor.known() || period_ns <= 0 || static_cast<double>(lag - floor.least()) < period_ns / 2) {
-        if (before != kNone && static_cast<double>(floor.least() - lag) > period_ns / 2) before = kNone;  // they come sooner again
+        // As soon as before again: what is remembered has done its work. Only sooner than of late is not enough, for a backlog may empty in steps.
+        if (before != kNone && static_cast<double>(lag - before) < period_ns / 2) before = kNone;
         late = 0, floor.add(lag);
         return;
       }
@@ -238,6 +239,8 @@ class TriggerMatch {
   /// That is as many periods after the image before as the count rose (`came_after`), or later: the camera missed a trigger at that moment
   /// too, or this image or the one before was late (XY-121). Later is not enough by itself, for so comes the first image on time after a run
   /// of late ones, if its camera missed two triggers or more just then. So it must also have come sooner than its camera's images usually do.
+  /// Where they were late from the first one known on (a count's first, or the first after an unsure one or a clock that was set), nothing tells the
+  /// two apart, and it is taken for a clock set forward: said, where the other would be silent if wrong (XY-154).
   /// One that came sooner than the count says is that same end of a run of late ones, whatever its clock did.
   bool forward(std::int64_t camera_ns, std::int64_t arrived_ns, std::uint64_t counted) const noexcept {
     if (!floor_.known() || !sooner(floor_.least(), camera_ns, arrived_ns)) return false;

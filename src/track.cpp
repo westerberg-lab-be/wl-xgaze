@@ -325,6 +325,8 @@ void Tracker::Path::receive(Side& side) noexcept {
   while (!armed.load(std::memory_order_acquire) && !stopping.load(std::memory_order_relaxed)) side.for_receiver.wait();
   TriggerMatch match(side.camera->facts().rate_hz);
   ClockNotes notes;
+  std::uint16_t in_recording = 0;   // the recording this eye's last image was for
+  std::uint64_t recorded_from = 0;   // and the pulse of its first image for it in this count
   std::uint64_t unwrap = 0;  // added to the back end's count, for each time it went round a counter of 16 or 32 bits
   std::optional<std::int64_t> broken_since;     // the first of a run of broken images with nothing else between them
   std::int64_t broken_at = 0;                   // in step: when the last answer came, if that was one
@@ -393,7 +395,7 @@ void Tracker::Path::receive(Side& side) noexcept {
         unwrap += modulus;
       } else {
         notes.tell(recorder(notes.recording), side.eye);
-        ++starts, unwrap = 0, match.start_over();  // its first image says nothing of the clock, even one armed again with it
+        ++starts, unwrap = 0, recorded_from = 0, match.start_over();  // its first image says nothing of the clock, even one armed again with it
       }
     }
     last = header.pulse;
@@ -410,6 +412,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     const AtOnePulse::Place at = AtOnePulse::place(starts + side.ahead.load(std::memory_order_relaxed), header.pulse);
     const std::uint16_t settings = settings_change.pass(at), recording = recording_change.pass(at);
     if (!same) {
+      if (recording != in_recording) in_recording = recording, recorded_from = pulse;
       const std::int64_t now = in_step() ? header.arrived_ns : options.clock.now();  // as the pairing thread is told it came
       const std::uint32_t of = starts + side.ahead.load(std::memory_order_relaxed);  // as the pairing thread tells the recorder
       if (forgot == CameraClock::Forgot::silent) {  // once in 2 s at most: no run to wait for
@@ -423,12 +426,14 @@ void Tracker::Path::receive(Side& side) noexcept {
                                                       "later than this camera's quickest since: it, and this count's images after it, may stand a trigger late",
                      .value = matched.late_periods, .eye = side.eye, .pulse = matched.late_pulse, .count = 1, .at_ns = now, .start = of});
       }
-      if (matched.later_pulse != 0) {  // once in 256 images at most: no run to wait for
+      if (matched.later_pulse != 0) {  // once in 256 images at most: no run to wait for. It holds for each image since, so where the recording
+                                       // began later than the first of them, for this eye's first image in it.
         if (Recorder* const to = recorder(recording))
           to->event({.event = "trigger_unsure", .why = "this camera's images have come a whole number of periods later after their exposures than "
                                                       "before, 256 of them on end: if it missed a trigger as its clock was set back, this image and "
                                                       "this count's after it stand a trigger early",
-                     .value = matched.later_periods, .eye = side.eye, .pulse = matched.later_pulse, .count = 1, .at_ns = now, .start = of});
+                     .value = matched.later_periods, .eye = side.eye, .pulse = std::max(matched.later_pulse, recorded_from), .count = 1,
+                     .at_ns = now, .start = of});
       }
       const auto said = ClockNotes::of(forgot, matched);
       if (notes.count > 0 && !notes.same(said, recording)) notes.tell(recorder(notes.recording), side.eye);
