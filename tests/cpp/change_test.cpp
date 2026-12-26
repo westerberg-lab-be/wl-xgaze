@@ -215,6 +215,39 @@ TEST_F(Changing, images_later_for_good_are_said_at_an_image_of_the_recording) {
   }
 }
 
+/// Both cameras miss trigger 41, and 9 images later an image comes 0.4 of a period off, which nobody can place. That the eyes may stand ahead since the miss is
+/// said at the first image after it, 42; or, where the recording began since, at the recording's own first image.
+TEST_F(Changing, that_an_eye_may_stand_ahead_is_said_at_an_image_of_the_recording) {
+  for (const std::uint64_t from : {std::uint64_t{36}, std::uint64_t{46}}) {
+    const Folder folder;
+    rig = std::make_unique<Rig>(Tracker::Options{.in_step = true, .clock = clock});
+    at += kMs;
+    Recorder recorder(folder.places(), two_eyes(), Keep::full, {}, clock);
+    for (std::uint64_t count = 1; count <= 60; ++count) {
+      if (count + (count > 40) == from) {
+        ASSERT_TRUE(rig->tracker->record(&recorder));
+      }
+      if (count == 41) at += kMs;
+      at += kMs;
+      const std::int64_t camera_ns = static_cast<std::int64_t>(count + (count > 40)) * kMs + (count >= 50 ? kMs * 4 / 10 : 0);
+      for (HandCamera* const camera : {rig->left, rig->right}) camera->give(count, at, picture, live::Barcode::unknown, camera_ns);
+      read();
+    }
+    rig->end();
+    recorder.close();
+    ASSERT_TRUE(recorder.wait(30s));
+    const std::string events = text(folder.session() / "events.jsonl");
+    std::size_t lines = 0;
+    for (std::size_t to = 0, end = 0; (end = events.find('\n', to)) != std::string::npos; to = end + 1) {
+      const std::string line = events.substr(to, end - to);
+      if (line.find("before that could be borne out") == std::string::npos) continue;
+      ++lines;
+      EXPECT_NE(line.find("\"pulse\":" + std::to_string(from == 36 ? 42 : 46) + ","), std::string::npos) << line;
+    }
+    EXPECT_EQ(lines, 2U) << "one an eye, recorded from " << from << ": " << events;
+  }
+}
+
 TEST_F(Changing, the_rows_carry_the_number_from_the_same_pulse) {
   const Folder folder;
   Recorder recorder(folder.places(), two_eyes(), Keep::full, {}, clock);

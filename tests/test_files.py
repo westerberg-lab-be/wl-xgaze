@@ -253,6 +253,48 @@ def test_a_step_that_a_late_image_hid_says_so_in_its_own_words(tmp_path):
     assert (rows.left_frame[after].astype(int) - rows.right_frame[after].astype(int) == 1).all(), "the image of the trigger before"
 
 
+MAY_BE_AHEAD = ("triggers were counted as missed, and soon after, before that could be borne out, the camera's clock was found set, could not say which trigger "
+                "an image is, or went long without one: if what was counted was the clock set forward, which a late image hides, this image and this count's "
+                "after it stand too far ahead")
+EARLY = "an image came sooner than any image can: the camera's clock was set"
+
+
+def test_a_hidden_step_that_the_clock_s_own_check_finds_says_so_too(tmp_path):
+    """The same at trigger 1100, where the camera's clock is known and `CameraClock` finds the step before the match does. The sentence of its own
+    must win: with "sooner than any image can" alone, nothing said that the eye stands a trigger ahead for good."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: 1_000_000 if t >= 1100 else 0}, late={Eye.RIGHT: {1100: 1_200_000, 1101: 300_000}},
+                        triggers=1300)
+    assert clock_lines(session) == [("right", 1102, 1, HID)]
+    assert told(session, "trigger_unsure") == []
+    assert (session.rows.left_frame[1101:1300].astype(int) - session.rows.right_frame[1101:1300].astype(int) == 1).all()
+
+
+@pytest.mark.parametrize("more, line", [(1_000_000, ("camera_clock_set", FORWARD)), (-3_000_000, ("camera_clock_set", "the camera's clock ran backward")),
+                                        (-600_000, ("trigger_unsure", "the camera's clock could not say which trigger these images are: each took its "
+                                                    "back end's count"))])
+def test_a_step_or_a_doubt_while_another_step_may_be_hidden_says_that_the_eye_may_stand_ahead(tmp_path, more, line):
+    """The right camera's clock is set forward by a period at trigger 200, hidden by late images, and set again at 205, or by so little that nobody can
+    place the image. What is found there ends the search for the first step, and its own sentence says nothing of the images before it."""
+    session = triggered(tmp_path, clock={Eye.RIGHT: lambda t: (1_000_000 if t >= 200 else 0) + (more if t >= 205 else 0)},
+                        late={Eye.RIGHT: dict.fromkeys(range(200, 206), 700_000)}, triggers=300)
+    rows = session.rows
+    assert np.flatnonzero(rows.right_came[:300] == 0).tolist() == [200]
+    assert (rows.left_frame[201:300].astype(int) - rows.right_frame[201:300].astype(int) == 1).all(), "ahead for good, as before it was said"
+    lines = [(e["event"], e["eye"], e["pulse"], e["count"], e["why"]) for e in session.events if e["event"] in ("camera_clock_set", "trigger_unsure")]
+    assert sorted(lines) == sorted([(line[0], "right", 206, 1, line[1]), ("trigger_unsure", "right", 201, 1, MAY_BE_AHEAD)])
+    (ahead,) = [e for e in session.events if e.get("why") == MAY_BE_AHEAD]
+    assert ahead["value"] == 1.0, "so many triggers at most"
+
+
+def test_a_plain_step_that_the_clock_s_own_check_finds_soon_after_a_miss_says_both(tmp_path):
+    """The right camera truly misses trigger 1100, and at 1110 its clock is set forward by 0.3 of a period: too little to be what was counted as
+    missed, so it is no hidden step; but the search for one ends there, and the files say so, with an "if"."""
+    session = triggered(tmp_path, missed={Eye.RIGHT: {1100}}, clock={Eye.RIGHT: lambda t: 300_000 if t >= 1110 else 0}, triggers=1300)
+    assert clock_lines(session) == [("right", 1110, 1, EARLY)]
+    assert [(e["pulse"], e["why"]) for e in session.events if e["event"] == "trigger_unsure"] == [(1101, MAY_BE_AHEAD)]
+    assert (session.rows.left_frame[1101:1300].astype(int) - session.rows.right_frame[1101:1300].astype(int) == 1).all(), "the true miss"
+
+
 LATER = ("this camera's images have come a whole number of periods later after their exposures than before, 256 of them on end: if it missed a "
          "trigger as its clock was set back, this image and this count's after it stand a trigger early")
 
@@ -264,6 +306,27 @@ def test_a_camera_whose_images_come_a_period_later_for_good_is_said(tmp_path):
     lines = [(e["eye"], e["pulse"], e["count"], round(e["value"], 3), e["why"]) for e in session.events if e["event"] == "trigger_unsure"]
     assert lines == [("right", 100, 1, 1.0, LATER)]
     assert told(session, "camera_clock_set") == []
+
+
+LONG_LATE = ("its images came later than its clock allows, for half a second together: it was set, or ran off. If it was set back while images of this "
+             "camera were missing, this count's images from there on, this one too, may stand early")
+
+
+@pytest.mark.parametrize("rate, triggers, lines", [(1000, 1700, [LATER, LONG_LATE]), (500, 1300, [LONG_LATE]), (1000, 1050, [])])
+def test_what_is_said_of_a_clock_set_back_while_images_are_missing(tmp_path, rate, triggers, lines):
+    """As the page has it: the right camera misses trigger 850 and its clock is set back a period at the next image, its delay known. At 1000/s its
+    images have come later 256 times on end before half a second is over, and both are said; at 500/s only the second is, 250 images on; and
+    nothing where the recording ends sooner. What a reader can look at is there from the first image on: flag bit 0 is off, the eye's images arrive a
+    period later against the other's, and the sample that went out had no number of that eye (mark 5)."""
+    period = 1_000_000_000 // rate
+    session = triggered(tmp_path, missed={Eye.RIGHT: {850}}, clock={Eye.RIGHT: lambda t: -period if t > 850 else 0}, rate=rate, triggers=triggers)
+    rows = session.rows
+    assert [e["why"] for e in session.events if e["event"] in ("camera_clock_set", "trigger_unsure")] == lines
+    both = (rows.left_came == 1) & (rows.right_came == 1)
+    apart = rows.right_arrived_ns[both].astype(np.int64) - rows.left_arrived_ns[both].astype(np.int64)
+    assert (apart[:850] == 0).all() and (apart[850:] == period).all()
+    assert ((rows.sample_flags[both] & 1)[600:850] == 1).all() and ((rows.sample_flags[both] & 1)[850:] == 0).all()
+    assert (rows.right_fine_mark[both][850:] == 5).all() and (rows.left_fine_mark[both][850:] != 5).all()
 
 
 @pytest.mark.parametrize("step_ns", [300_000, 2_000_000])
@@ -1153,7 +1216,7 @@ def test_the_page_names_every_column_event_and_key_that_is_written(ran, left, wh
             for line in files._lines(file)[0]:
                 assert line.keys() - EVERY - {"restarts"} <= written[line["event"]], line
     elif what == "whys":
-        for event, count in (("camera_clock_set", 8), ("trigger_unsure", 5)):
+        for event, count in (("camera_clock_set", 8), ("trigger_unsure", 6)):
             (row,) = [row for row in rows_in_the_document("### `events.jsonl`", "`event`") if names_in(row[0]) == [event]]
             whys = whys_in_the_source(event)
             assert len(set(whys)) == len(whys) == count

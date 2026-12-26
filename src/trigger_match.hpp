@@ -80,6 +80,13 @@ class TriggerMatch {
     /// for each such change; 0 otherwise. The recording may have begun since that pulse: the caller names an image of its own.
     std::uint64_t later_pulse = 0;
     double later_periods = 0;
+    /// Triggers were counted as missed, the image at pulse `ahead_pulse` the first after one, and within 32 images of the last of them came this
+    /// image: its clock was set, it could not be placed, it had no time, or it came after a long silence. So whether a late image had hidden a clock
+    /// set forward there (`Set::hidden`) can no longer be seen. If one had, this count's images from that pulse on stand too far ahead, by
+    /// `ahead_by` triggers at most, all that were counted. Once for such a run of misses; 0 otherwise, and where `hidden` itself says it. As with `later_pulse`,
+    /// the recording may have begun since. Ours, 2026-12-26.
+    std::uint64_t ahead_pulse = 0;
+    double ahead_by = 0;
   };
 
   explicit TriggerMatch(double rate_hz) noexcept : period_ns_(rate_hz > 0 ? 1e9 / rate_hz : 0) {}
@@ -90,6 +97,7 @@ class TriggerMatch {
     floor_.reset();
     usual_.reset();
     watch_.reset();
+    miss_.left = 0;
   }
 
   /// The back end's count went from `was` down to `is`: the modulus it wrapped at, where it went round a counter of 16 or 32 bits
@@ -110,8 +118,8 @@ class TriggerMatch {
   Out take(std::uint64_t count, std::int64_t camera_ns, std::int64_t arrived_ns = 0, bool clock_set = false) noexcept {
     if (last_ && count <= last_->count) return {last_->pulse, Said::matched};  // not for this class: the caller sees a count that stood still or went back
     if (no_time(camera_ns) || (last_ && last_->no_time)) {  // no time, or the first with one after none: the count
-      const Out out{last_ ? last_->pulse + (count - last_->count) : count, no_time(camera_ns) ? Said::no_clock : Said::first};
-      floor_.reset(), usual_.reset(), miss_.left = 0;
+      Out out{last_ ? last_->pulse + (count - last_->count) : count, no_time(camera_ns) ? Said::no_clock : Said::first};
+      floor_.reset(), usual_.reset(), search_over(out);
       if (!no_time(camera_ns)) lag(camera_ns, arrived_ns);
       last_ = Last{count, camera_ns, arrived_ns, out.pulse, no_time(camera_ns)};
       return out;
@@ -124,6 +132,7 @@ class TriggerMatch {
       out = {last_->pulse + counted, Said::unsure, x};
       if (clock_set || camera_ns <= last_->camera_ns) {
         out.said = Said::clock_set, out.set = clock_set ? Set::told : Set::back;
+        if (camera_ns > last_->camera_ns && hidden(camera_ns, arrived_ns)) out.set = Set::hidden;  // the caller found the same step first
       } else if (x <= kMostPeriods) {
         const double k = std::round(x);
         const bool whole = k >= 1 && std::abs(x - k) <= kWithin;
@@ -155,9 +164,13 @@ class TriggerMatch {
         }
       }
     }
-    if (miss_.left > 0) --miss_.left;
-    if (out.said != Said::matched || long_gap) miss_.left = 0;
-    else if (last_ && out.pulse - last_->pulse > count - last_->count) missed(static_cast<double>(out.pulse - last_->pulse - (count - last_->count)));
+    if (out.said != Said::matched || long_gap) {
+      search_over(out);
+    } else {
+      if (miss_.left > 0) --miss_.left;
+      if (last_ && out.pulse - last_->pulse > count - last_->count)
+        missed(static_cast<double>(out.pulse - last_->pulse - (count - last_->count)), out.pulse);
+    }
     if (out.said == Said::clock_set || long_gap) floor_.reset();
     if (out.said == Said::clock_set) watch_.reset();  // its clock moved: that image's lateness can no longer be measured
     if (out.said == Said::clock_set || out.said == Said::unsure || long_gap) usual_.reset();  // its clock moved, or may have
@@ -282,14 +295,21 @@ class TriggerMatch {
     std::uint32_t left = 0;     // so many images yet; 0: none
     std::int64_t quickest = 0;  // `quickest_known` then
     double by = 0;              // so many triggers were missed
+    std::uint64_t first = 0;    // the pulse of the image after the first of them
   };
-  /// The clock said that the camera missed `by` triggers just before this image. Another miss within those images adds to it.
-  void missed(double by) noexcept {
+  /// The clock said that the camera missed `by` triggers just before this image, at `pulse`. Another miss within those images adds to it.
+  void missed(double by, std::uint64_t pulse) noexcept {
     if (miss_.left > 0) {
       miss_.by += by, miss_.left = Miss::kImages;
       return;
     }
-    miss_ = Miss{Miss::kImages, quickest_known(), by};
+    miss_ = Miss{Miss::kImages, quickest_known(), by, pulse};
+  }
+  /// From here on no image can show that a miss was a hidden step: what `Miss` knows of the clock no longer holds. What this image says of itself is
+  /// untouched, and so are the places.
+  void search_over(Out& out) noexcept {
+    if (miss_.left > 0 && out.set != Set::hidden) out.ahead_pulse = miss_.first, out.ahead_by = miss_.by;
+    miss_.left = 0;
   }
   /// A clock set forward by a period reads as a missed trigger where its image was late by half a period or more, for then it came no sooner
   /// than any. The first image on time after it does, and it is said there: sooner by no more periods than triggers were counted missed (some

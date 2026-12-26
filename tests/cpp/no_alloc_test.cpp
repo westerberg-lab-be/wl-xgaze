@@ -20,13 +20,33 @@ namespace {
 
 using namespace std::chrono_literals;
 
+/// A simulated camera whose clock is set once more: `by` ns from frame `at` on.
+class SetAgain final : public Camera {
+ public:
+  SetAgain(std::unique_ptr<SimCamera> camera, std::uint64_t at, std::int64_t by) : Camera(camera->facts()), camera_(std::move(camera)), at_(at), by_(by) {}
+
+ private:
+  void do_open() override { camera_->open(); }
+  void do_arm() override { camera_->arm(); }
+  void do_stop() noexcept override { camera_->stop(); }
+  Next do_next(std::chrono::nanoseconds wait) noexcept override {
+    Next next = camera_->next(wait);
+    if (Image* const image = std::get_if<Image>(&next); image && image->header.frame >= at_) image->header.camera_ns += by_;
+    return next;
+  }
+  const std::unique_ptr<SimCamera> camera_;
+  const std::uint64_t at_;
+  const std::int64_t by_;
+};
+
 /// Both eyes' images from the simulated camera, through every thread to a socket. In step, so all 10,000 of
 /// each are found; some hold no eye, some an eye elsewhere, one in 50 never comes and one in 70 comes late. `stepped`: from
 /// image 700 the left camera's clock is 0.6 of a period early, which its clock cannot place (`trigger_unsure`), and the right's
 /// 3 periods, back (`camera_clock_set`). `broken_every`: one image in so many comes incomplete. `later`: from the first image after 700 that
-/// never comes, both clocks are a period early, so the images come a period later for good.
+/// never comes, both clocks are a period early, so the images come a period later for good. `hidden`: from the first image after 700 that comes
+/// late on, each camera's clock is a period ahead, which that image hides; and the right's is set back 3 periods at the next.
 void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock& clock, bool stepped = false, std::uint64_t broken_every = 0,
-                          bool later = false) {
+                          bool later = false, bool hidden = false) {
   const CameraFacts facts{"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25};
   const std::vector<Picture> pictures{eye(), eye(), eye(203, 168), eye(), Picture(kWide * kHigh, 20), eye(), eye(260, 120)};
   std::array<std::uint64_t, 2> broken{};
@@ -39,7 +59,13 @@ void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock
       while (!faults.drops(at)) ++at;
       faults.clock_step_at = at, faults.clock_step_ns = -1'000'000;
     }
-    return std::make_unique<SimCamera>(facts, pictures, 1000, faults, clock);
+    if (hidden) {
+      std::uint64_t at = 700;
+      while (!faults.delays(at) || faults.drops(at) || faults.drops(at + 1)) ++at;
+      faults.clock_step_at = at, faults.clock_step_ns = 1'000'000;
+      if (seed == 2) return std::unique_ptr<Camera>(std::make_unique<SetAgain>(std::make_unique<SimCamera>(facts, pictures, 1000, faults, clock), at + 1, -3'000'000));
+    }
+    return std::unique_ptr<Camera>(std::make_unique<SimCamera>(facts, pictures, 1000, faults, clock));
   };
   UdpEnd listener;
   std::atomic<std::size_t> at_first{0};
@@ -119,6 +145,23 @@ TEST(NoAlloc, NorWhenImagesComeLaterForGood) {
   }
   const std::string events = text(folder.session() / "events.jsonl");
   EXPECT_NE(events.find("a whole number of periods later"), std::string::npos);
+}
+
+/// Nor for the line of a step that a late image hid, nor for the one that says that such a step can no longer be seen.
+TEST(NoAlloc, NorWhenALateImageHidesAStepOfTheClock) {
+  const Folder folder;
+  SteppedClock clock(1'000'000'000);
+  RecordLimits limits = roomy();
+  limits.at_thread_start = [] { leave_this_thread_out(); };
+  Recorder recorder(folder.places(), small_setup(), Keep::full, limits, clock);
+  recorder.stop_video("a test");
+  through_every_thread(2'000, &recorder, clock, false, 0, false, true);
+  recorder.close();
+  while (!recorder.wait(1s)) {
+  }
+  const std::string events = text(folder.session() / "events.jsonl");
+  EXPECT_NE(events.find("a late image hid it"), std::string::npos);
+  EXPECT_NE(events.find("before that could be borne out"), std::string::npos);
 }
 
 /// The same with the rig asked the time and every sample put on its clock: the asking thread is one of the path's.

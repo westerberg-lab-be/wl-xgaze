@@ -280,19 +280,21 @@ struct ClockNotes {
     using S = TriggerMatch::Said;
     switch (matched.said) {
       case S::clock_set:
+        if (matched.set == TriggerMatch::Set::hidden)  // first: that the eye may stand ahead is said nowhere else, whoever found the step
+          return {"camera_clock_set", "the image came half a period or more sooner after its exposure than this camera's quickest before the "
+                                      "triggers last counted as missed: the camera's clock was set forward there, a late image hid it, and "
+                                      "the images from there on, this one and this count's after it too, may stand too far ahead"};
         switch (forgot) {
           case F::went_back: return {"camera_clock_set", "the camera's clock ran backward"};
           case F::early: return {"camera_clock_set", "an image came sooner than any image can: the camera's clock was set"};
-          case F::late: return {"camera_clock_set", "its images came later than its clock allows, for half a second together: it was set, or ran off"};
+          case F::late: return {"camera_clock_set", "its images came later than its clock allows, for half a second together: it was set, or ran off. If it "
+                                                      "was set back while images of this camera were missing, this count's images from there on, this one too, "
+                                                      "may stand early"};
           default: break;
         }
         if (matched.set == TriggerMatch::Set::forward)
           return {"camera_clock_set", "the clock said triggers the count did not see, and the image came half a period or more sooner after its "
                                       "exposure than this camera's recent quickest: the camera's clock was set forward"};
-        if (matched.set == TriggerMatch::Set::hidden)
-          return {"camera_clock_set", "the image came half a period or more sooner after its exposure than this camera's quickest before the "
-                                      "triggers last counted as missed: the camera's clock was set forward there, a late image hid it, and "
-                                      "the images from there on, this one and this count's after it too, may stand too far ahead"};
         return {"camera_clock_set", "the camera's clock ran backward or stood still while its count rose"};
       case S::no_clock: return {"camera_clock_set", "the camera gave no time of its own with these images: each took its back end's count"};
       case S::unsure:
@@ -430,8 +432,18 @@ void Tracker::Path::receive(Side& side) noexcept {
                                                       "later than this camera's quickest since: it, and this count's images after it, may stand a trigger late",
                      .value = matched.late_periods, .eye = side.eye, .pulse = matched.late_pulse, .count = 1, .at_ns = now, .start = of});
       }
+      if (matched.ahead_pulse != 0) {  // once a run of misses at most: no run to wait for. As the next, it holds for each image since.
+        if (Recorder* const to = recorder(recording))
+          to->event({.event = "trigger_unsure", .why = "triggers were counted as missed, and soon after, before that could be borne out, the camera's "
+                                                      "clock was found set, could not say which trigger an image is, or went long without one: if what "
+                                                      "was counted was the clock set forward, which a late image hides, this image and this count's after "
+                                                      "it stand too far ahead",
+                     .value = matched.ahead_by, .eye = side.eye, .pulse = std::max(matched.ahead_pulse, recorded_from), .count = 1,
+                     .at_ns = now, .start = of});
+      }
       if (matched.later_pulse != 0) {  // once in 256 images at most: no run to wait for. It holds for each image since, so where the recording
                                        // began later than the first of them, for this eye's first image in it.
+        static_assert(TriggerMatch::kForGood == 256, "the sentence below, the page and the comments say 256");
         if (Recorder* const to = recorder(recording))
           to->event({.event = "trigger_unsure", .why = "this camera's images have come a whole number of periods later after their exposures than "
                                                       "before, 256 of them on end: if it missed a trigger as its clock was set back, this image and "

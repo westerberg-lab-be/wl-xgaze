@@ -16,7 +16,8 @@ restart, and the console's link. It is a CMake project of its own, `wl_xcore`, w
   commits share a version, so a simulated camera's `firmware` has both: `0.0.1, commit ` and that. Its `maker` is `wl-xgaze`, and its `model` stays `simulated`, by which others know it.
   `xcore/cmake/commit.cmake` asks git at every build, in our own checkout only, and compiles one small file again when the answer differs. **Your project's commit is never
   named, nor its changes**, also where our files lie inside your checkout. Without git, without a checkout of ours (an archive, a copy), or where git refuses the folder, it
-  is `not known`, and the build goes on.
+  is `not known`, and the build goes on. **One case is not caught, and accepted** (2026-12-26): if our whole tree is exported to the very top of another git
+  project (`xcore/` and our own `CMakeLists.txt` at that project's top) and committed there, it looks like a checkout of ours, and the commit named is that project's. Keep our files in a folder of their own.
 
 **Welfare item 1.** The rules of the restart are now `xcore/include/xcore/restarter.hpp` and `xcore/src/restarter.cpp`, moved unchanged (the
 PI, 2026-12-19). `src/xgaze_run.cpp`, which uses them, was not touched. The review is still the PI's, and still to come, before any animal.

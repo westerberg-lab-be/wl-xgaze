@@ -325,6 +325,108 @@ TEST(TriggerMatch, a_step_hidden_for_more_than_32_images_is_not_said) {
   EXPECT_EQ(image(match, 73, 73, kPeriod).said, Said::matched);
 }
 
+/// The same where the caller finds the step before the match looks (`CameraClock`, for a camera whose delay is known): it is still the hidden one.
+/// Before 2026-12-26 that image said only that the clock was set, and nothing that the eye stood ahead.
+TEST(TriggerMatch, a_hidden_step_that_the_caller_finds_is_still_a_hidden_one) {
+  TriggerMatch match = warmed();
+  ASSERT_EQ(image(match, 40, 40, kPeriod, kPeriod * 12 / 10).pulse, 41U);
+  const auto seen = match.take(41, kFrom + 42 * kPeriod, kHere + 41 * kPeriod + kLag, true);
+  EXPECT_EQ(seen.said, Said::clock_set);
+  EXPECT_EQ(seen.set, Set::hidden);
+  EXPECT_EQ(seen.ahead_pulse, 0U) << "said already";
+  EXPECT_EQ(seen.pulse, 42U);
+}
+
+/// Whatever is found of the clock while a step may be hidden ends the search for it, so there it is said that the eye may stand ahead, from which
+/// image on, and by how much at most. The place is the one it was before that was said.
+TEST(TriggerMatch, what_ends_the_search_for_a_hidden_step_says_from_where_the_eye_may_stand_ahead) {
+  const std::int64_t late = kPeriod * 7 / 10;
+  const auto hiding = [&](std::uint64_t ones) {  // set forward by a period at trigger 40, and all of its images late since
+    TriggerMatch match = warmed();
+    for (std::uint64_t k = 40; k < 40 + ones; ++k) EXPECT_EQ(image(match, k, static_cast<double>(k), kPeriod, late).ahead_pulse, 0U);
+    return match;
+  };
+  const auto expect = [](const TriggerMatch::Out& out, Said said, Set set, std::uint64_t pulse, const char* what) {
+    EXPECT_EQ(out.said, said) << what;
+    EXPECT_EQ(out.set, set) << what;
+    EXPECT_EQ(out.pulse, pulse) << what;
+    EXPECT_EQ(out.ahead_pulse, 41U) << what;
+    EXPECT_DOUBLE_EQ(out.ahead_by, 1) << what;
+  };
+  for (const std::uint64_t ones : {1U, 5U, 32U}) {
+    const std::uint64_t k = 40 + ones;
+    const auto t = static_cast<double>(k);
+    TriggerMatch plain = hiding(ones), told = hiding(ones), back = hiding(ones), unsure = hiding(ones), none = hiding(ones), silent = hiding(ones), agrees = hiding(ones);
+    expect(image(plain, k, t, 2 * kPeriod, late), Said::clock_set, Set::forward, k + 1, "set forward again");
+    EXPECT_EQ(image(plain, k + 1, t + 1, 2 * kPeriod, late).ahead_pulse, 0U) << "once";
+    expect(told.take(k, kFrom + static_cast<std::int64_t>((t + 1.1) * kPeriod), kHere + static_cast<std::int64_t>(t * kPeriod) + kLag + late, true), Said::clock_set,
+           Set::told, k + 1, "the caller says so, and it came too late to show the hidden step");
+    expect(image(back, k, t, -2 * kPeriod, late), Said::clock_set, Set::back, k + 1, "set back");
+    expect(image(unsure, k, t, kPeriod * 4 / 10, late), Said::unsure, Set::none, k + 1, "not to be placed");
+    expect(none.take(k, TriggerMatch::kNoTime, kHere), Said::no_clock, Set::none, k + 1, "no time");
+    expect(image(silent, k, t + 300, kPeriod, late), Said::unsure, Set::none, k + 301, "a long silence that the count did not see");
+    expect(image(agrees, k + 300, t + 300, kPeriod, late), Said::matched, Set::none, k + 301, "a long silence that the count saw");
+  }
+}
+
+/// Many ways to end it: a step of 1 to 3 periods that a late image hides, images late for a while, then another step, one more missed trigger, or neither.
+/// The first image that is said anything of says that the eye may stand ahead, from the image that hid the step or one before it.
+TEST(TriggerMatch, no_hidden_step_is_passed_over_by_what_is_found_first) {
+  int by_itself = 0, by_the_way = 0;
+  for (std::uint64_t session = 0; session < 3'000; ++session) {
+    std::mt19937_64 rng(session + 1);
+    const auto one = [&] { return static_cast<double>(rng() >> 11) * 0x1p-53; };
+    TriggerMatch match = warmed();
+    const double step = 1 + std::floor(one() * 3), late = step - 0.4 + 0.3 * one(), more = one() < 0.3 ? 0 : one() * 8 - 4;
+    const auto ones = 1 + static_cast<std::uint64_t>(one() * 30), again = 1 + static_cast<std::uint64_t>(one() * static_cast<double>(ones));
+    const bool misses = one() < 0.3;
+    bool said = false;
+    for (std::uint64_t k = 0; k < 40 && !said; ++k) {
+      const double off = step + (k >= again ? more : 0);
+      const auto t = static_cast<double>(40 + k) + (misses && k >= again ? 1 : 0);
+      const auto out = image(match, 40 + k, t, static_cast<std::int64_t>(off * kPeriod), k < ones ? static_cast<std::int64_t>(late * kPeriod) : 0);
+      if (k == 0) {
+        ASSERT_EQ(out.said, Said::matched) << session;
+        ASSERT_EQ(out.pulse, 40 + static_cast<std::uint64_t>(step)) << session;
+      } else if (out.said != Said::matched) {
+        said = true;
+        ASSERT_TRUE(out.set == Set::hidden || out.ahead_pulse == 40 + static_cast<std::uint64_t>(step)) << session << ", image " << k;
+        ++(out.set == Set::hidden ? by_itself : by_the_way);
+      }
+    }
+    EXPECT_TRUE(said || (misses && more != 0) || more < 0) << session;
+  }
+  EXPECT_GT(by_itself, 500);
+  EXPECT_GT(by_the_way, 500);
+}
+
+/// More than one miss: from the first image after the first of them on, and by all of them at most.
+TEST(TriggerMatch, the_eye_may_stand_ahead_from_the_first_miss_of_a_run_on) {
+  TriggerMatch match = warmed();
+  ASSERT_EQ(image(match, 40, 41).pulse, 41U);
+  for (std::uint64_t k = 41; k < 70; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k + 1)).pulse, k + 1);
+  ASSERT_EQ(image(match, 70, 73).pulse, 73U);
+  for (std::uint64_t k = 71; k < 100; ++k) ASSERT_EQ(image(match, k, static_cast<double>(k + 3)).ahead_pulse, 0U);
+  const auto out = image(match, 100, 103, kPeriod * 4 / 10);
+  EXPECT_EQ(out.said, Said::unsure);
+  EXPECT_EQ(out.ahead_pulse, 41U);
+  EXPECT_DOUBLE_EQ(out.ahead_by, 3);
+}
+
+/// Nothing is pending: no miss, a miss borne out by 32 images since, or a new count, whose places owe nothing to the last one's.
+TEST(TriggerMatch, a_doubt_with_no_miss_before_it_says_nothing_of_the_images_before) {
+  TriggerMatch none = warmed(), old = warmed(), over = warmed();
+  EXPECT_EQ(image(none, 40, 40, kPeriod * 4 / 10).ahead_pulse, 0U);
+  for (std::uint64_t k = 40; k < 73; ++k) ASSERT_EQ(image(old, k, static_cast<double>(k + 1)).pulse, k + 1);
+  const auto out = image(old, 73, 74, kPeriod * 4 / 10);
+  EXPECT_EQ(out.said, Said::unsure);
+  EXPECT_EQ(out.ahead_pulse, 0U);
+  ASSERT_EQ(image(over, 40, 41).pulse, 41U);
+  over.start_over();
+  EXPECT_EQ(image(over, 0, 60).ahead_pulse, 0U);
+  EXPECT_EQ(image(over, 1, 61, kPeriod * 4 / 10).ahead_pulse, 0U);
+}
+
 /// The third: the clock was set back 0.6 of a period, which cannot be placed (`unsure`), and forward by 1.2 a few images later.
 TEST(TriggerMatch, the_clock_set_soon_after_another_set) {
   TriggerMatch match = warmed();
@@ -609,6 +711,7 @@ TEST(TriggerMatch, the_heavy_mix_slips_only_by_pattern_2) {
     double off = 0, was = 0, unseen = 0;  // the clock's, in periods; and how much of it was set back with no clock set or unsure image since
     std::uint64_t count = 0;
     std::int64_t place = 0, came = 0;
+    std::uint64_t last_hidden = 0;
     int waiting = 0;  // so many images since a step forward that was not said
     bool missed = false;
     for (int t = 0; t < 1'500; ++t) {
@@ -626,6 +729,10 @@ TEST(TriggerMatch, the_heavy_mix_slips_only_by_pattern_2) {
       const std::int64_t now = static_cast<std::int64_t>(out.pulse) - t;
       forward_at_a_miss += missed && step >= 0.75 && out.said == Said::clock_set;
       if (out.said != Said::matched) unseen = 0;
+      if (waiting > 0 && out.said != Said::matched) {
+        ASSERT_TRUE(out.set == Set::hidden || (out.ahead_pulse != 0 && out.ahead_pulse <= last_hidden))
+            << "session " << session << ", trigger " << t << ": what was found does not say that the eye may stand ahead since pulse " << last_hidden;
+      }
       if (waiting > 0) waiting = out.said != Said::matched ? 0 : waiting + 1;
       ASSERT_LE(waiting, 20) << "session " << session << ", trigger " << t << ": a clock set forward is not said";
       if (now != place && out.said == Said::matched) {
@@ -634,7 +741,7 @@ TEST(TriggerMatch, the_heavy_mix_slips_only_by_pattern_2) {
         } else if (step > 0 && unseen > 0) {
           ++undone, unseen = std::max(0.0, unseen - step);
         } else if (step > 0 && late - step > -0.5) {
-          ++hidden, waiting = 1;
+          ++hidden, waiting = 1, last_hidden = out.pulse;
         } else {
           FAIL() << "session " << session << ", trigger " << t << ": a slip of " << now - place << " with a step of " << step
                  << ", missed " << missed << ", late " << late;
