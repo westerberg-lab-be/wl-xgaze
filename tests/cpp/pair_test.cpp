@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -68,6 +69,38 @@ TEST(Pair, both_in_time) {
   EXPECT_EQ(next->mid_ns, kT);
   is(next->left, 3);
   is(next->right, 4);
+}
+
+/// Of the sample just given: the eye whose time it carries, for the files (`time_of`). The sample itself does not say.
+TEST(Pair, says_whose_time_the_last_sample_carries) {
+  Pair pair;
+  EXPECT_EQ(pair.timed_by(), Eye::not_stated) << "none was given yet";
+  std::uint64_t pulse = 10;
+  for (const auto& [left, right, is] : {std::tuple{kT + 5, kT + 3, Eye::right}, {kT + 3, kT + 5, Eye::left}, {kT, kT, Eye::left}}) {
+    for (const bool left_first : {true, false}) {  // whichever was measured first
+      ++pulse;
+      const auto offer = [&](bool is_left) { return pair.offer(is_left ? Eye::left : Eye::right, pulse, is_left ? left : right, seen(1), kT); };
+      EXPECT_FALSE(offer(left_first));
+      ASSERT_TRUE(offer(!left_first));
+      EXPECT_EQ(pair.timed_by(), is) << left - kT << " " << right - kT << " " << left_first;
+    }
+  }
+  // An image that arrived first and is measured too late gives the sample no time.
+  for (const Eye in_time : {Eye::left, Eye::right}) {
+    const Eye late = in_time == Eye::left ? Eye::right : Eye::left;
+    pair.arrived(late, ++pulse);
+    EXPECT_FALSE(pair.offer(in_time, pulse, kT + 7, seen(1), kT));
+    const auto sample = pair.offer(late, pulse, kT, seen(2), kT + kWait);
+    ASSERT_TRUE(sample);
+    EXPECT_EQ(sample->mid_ns, kT + 7);
+    EXPECT_EQ(pair.timed_by(), in_time);
+    // And the other way round: this one was ready long before the one that waits.
+    pair.offer(late, ++pulse, kT, seen(2), kT + kWait);
+    const auto mine = pair.offer(in_time, pulse, kT + 7, seen(1), kT);
+    ASSERT_TRUE(mine);
+    EXPECT_EQ(mine->mid_ns, kT + 7);
+    EXPECT_EQ(pair.timed_by(), in_time);
+  }
 }
 
 TEST(Pair, a_late_eye_is_marked_late_after_500_us) {

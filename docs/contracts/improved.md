@@ -59,6 +59,9 @@ the meaning of a copied column begins with "as in live.bin". Then:
   within 0.002 pixel of it.
 - **A P4 from patches is judged with the pupil and the lids as they were found live**, and so is a blink (mark 1), since the patches show
   neither. Settings for the pupil or the lids change nothing there.
+- **`found_flags` says why this reading gave no P1, so it is read from video only.** From patches, and where nothing was read, it is 0. Nothing is lost by
+  that: an image that gave no P1 has no patches, and `live.bin` has the bits as they were live.
+- `time_of`, `left_in_doubt` and `right_in_doubt` are as in `live.bin`: reading an image again changes neither its time nor its pulse.
 - `judged_fine_mark` and `judged_coarse_mark` are the same as the marks: nothing comes late here.
 - `blink_padded` is made again from these marks, with the recording's `blink_pad`.
 - `settings` is as in `live.bin`, or the given file's number in every row.

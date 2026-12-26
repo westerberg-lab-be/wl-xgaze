@@ -660,6 +660,8 @@ def test_a_refused_number_is_kept_and_marked(ran):
         there = rows[gone.start : gone.stop]
         assert (there[f"{name}_fine_mark"] == Mark.P4_LOST).all() and (there[f"{name}_coarse_mark"] == Mark.GOOD).all()
         assert np.isnan(there[f"{name}_fine_x"]).all() and np.isfinite(there[f"{name}_coarse_x"]).all()
+    for name, _ in EYES:  # P1 was there, or hidden by the lid: no spot was refused for being like another or too dim
+        assert not rows[f"{name}_found_flags"].any()
     found = 0
     for name, signal in SIGNALS:
         good = rows[f"{name}_{signal}_mark"] == Mark.GOOD
@@ -1194,9 +1196,10 @@ def test_the_page_names_every_column_event_and_key_that_is_written(ran, left, wh
     if what == "columns":
         session = opened(ran[0])
         rows, patches, met = session.about["rows"], session._stored["patches"], session.about["exchanges"]
-        eyes = {side: [c for c in rows["columns"] if c["name"].startswith(side)] for side in ("left_", "right_")}
+        (each,) = [c["offset"] for c in rows["columns"] if c["name"] == "left_frame"]  # where each eye's own columns begin; `left_in_doubt` is before them
+        eyes = {side: [c for c in rows["columns"] if c["offset"] >= each and c["name"].startswith(side)] for side in ("left_", "right_")}
         shared, eye = in_the_document(f"`live.bin`, {rows['bytes']} bytes a row")
-        assert shared == as_described([c for c in rows["columns"] if not c["name"].startswith(("left_", "right_"))])
+        assert shared == as_described([c for c in rows["columns"] if c["offset"] < each])
         for side, columns in eyes.items():
             assert eye == as_described(columns, columns[0]["offset"], side)
         # The table is of 8 bits a pixel; the heading names the other size too.
@@ -1611,6 +1614,63 @@ def test_damage_is_found(copied):
     assert opened(copied).check() == ["video of the left eye: 239 images are there twice"]
     (folder / "settings.jsonl").write_bytes(b"{}\nno json\n")
     assert "settings.jsonl: line 2 is damaged" in opened(copied).check()
+
+
+def rows_with(copied, change) -> list[str]:
+    """What `check` says of the recording with that change to its rows."""
+    rows = np.array(opened(copied).rows)
+    change(rows)
+    return changed(copied, rows=rows.tobytes()).check()
+
+
+@pytest.mark.parametrize("field, value, says", [
+    ("left_came", 0, "time_of names an eye whose image did not come"), ("time_of", 3, "time_of is above 2"), ("time_of", 255, "time_of is above 2"),
+    ("time_of", 0, "time_of is 0, and an image came")])
+def test_check_refuses_time_of_an_eye_that_did_not_come(copied, field, value, says):
+    """And one that is no eye, or none where an image came: the design's §6."""
+    def change(rows):
+        rows["time_of"][20] = 1
+        rows[field][20] = value
+        if field == "left_came":
+            rows["left_in_doubt"][20] = 254
+
+    assert f"live.bin: {says}, in 1 rows, first in row 20" in rows_with(copied, change)
+
+
+def test_time_of_is_0_only_where_neither_eye_s_image_came(copied):
+    def neither(rows, of):
+        for eye in ("left", "right"):
+            rows[f"{eye}_came"][20], rows[f"{eye}_in_doubt"][20] = 0, 254
+        rows["time_of"][20] = of
+
+    named = "live.bin: time_of names an eye whose image did not come, in 1 rows, first in row 20"
+    assert not any("time_of" in one or "in_doubt" in one for one in rows_with(copied, lambda rows: neither(rows, 0)))
+    assert named in rows_with(copied, lambda rows: neither(rows, 1))
+    assert named in rows_with(copied, lambda rows: neither(rows, 2))
+
+
+def test_in_doubt_without_a_box_is_255_or_254(ran, copied):
+    """254 where no image of the eye came, else 255: nobody checks it. A row that says more is of no program of ours."""
+    session = opened(ran[0])
+    assert session.about["pulse_from"] == "camera"
+    for name, _ in EYES:
+        came = session.rows[f"{name}_came"] == 1
+        assert not came.all() and (session.rows[f"{name}_in_doubt"] == np.where(came, 255, 254)).all()
+    missing = int(np.flatnonzero(session.rows.right_came == 0)[0])
+
+    def says(row, value, pulse_from="camera"):
+        rows = np.array(session.rows)
+        rows["right_in_doubt"][row] = value
+        return changed(copied, {"pulse_from": pulse_from}, rows=rows.tobytes()).check()
+
+    came = "live.bin: right_in_doubt and right_came disagree on whether an image came, in 1 rows, first in row {}"
+    proved = "live.bin: right_in_doubt says how sure a pulse is, and nothing here could check it, in 1 rows, first in row 20"
+    for pulse_from in ("camera", "box"):
+        assert says(20, 255, pulse_from) == [] and says(missing, 254, pulse_from) == []
+        assert came.format(20) in says(20, 254, pulse_from) and came.format(missing) in says(missing, 255, pulse_from)
+        assert came.format(missing) in says(missing, 0, pulse_from)
+        for value in (0, 1, 253):
+            assert says(20, value, pulse_from) == ([proved] if pulse_from == "camera" else [])
 
 
 def test_what_the_recorder_lost_is_said(copied):

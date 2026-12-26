@@ -17,6 +17,7 @@ Pair::Held Pair::held(std::size_t eye, std::uint64_t pulse, std::int64_t mid_ns,
   held.sample.barcode = barcode;
   side(held.sample, eye) = sample;
   held.has[eye] = true;
+  held.timed_by = eye == 1 ? Eye::right : Eye::left;
   held.since = now_ns;
   return held;
 }
@@ -33,6 +34,7 @@ live::Sample Pair::finished(const Held& held) noexcept {
   if (held.has[0] && held.has[1]) sample.flags |= live::kInStep;
   if (last_) sample.gap = static_cast<std::uint16_t>(std::min<std::uint64_t>(sample.pulse - *last_ - 1, live::kGapMax));
   last_ = sample.pulse;
+  timed_by_ = held.timed_by;
   return sample;
 }
 
@@ -58,7 +60,7 @@ std::optional<live::Sample> Pair::offer(Eye eye, std::uint64_t pulse, std::int64
     }
     now.has[at] = true;
     side(now.sample, at) = sample;
-    now.sample.mid_ns = std::min(now.sample.mid_ns, mid_ns);
+    if (mid_ns < now.sample.mid_ns || (mid_ns == now.sample.mid_ns && at == 0)) now.sample.mid_ns = mid_ns, now.timed_by = at == 1 ? Eye::right : Eye::left;
     live::Barcode& line = now.sample.barcode;
     if (line == live::Barcode::unknown) {
       line = barcode;

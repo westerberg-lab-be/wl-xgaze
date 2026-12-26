@@ -222,7 +222,7 @@ struct Tracker::Path {
   void take(Side& side, const Measured& measured) noexcept;
   void start_over(std::uint32_t start) noexcept;
   void send(std::optional<live::Sample> sample) noexcept;
-  std::optional<CameraClock::Middle> middle(std::uint64_t pulse, bool& together) noexcept;
+  std::optional<CameraClock::Middle> middle(std::uint64_t pulse, bool& together, Eye& of) noexcept;
   static constexpr std::int64_t kNotApart = -1;
   std::int64_t seen_apart = kNotApart;  // the sending thread's: how unsure the two times were at most, when seen apart
   void time_the_start(Side& side, const ImageHeader& header, std::int64_t at_ns) noexcept;
@@ -735,8 +735,8 @@ void Tracker::Path::time_the_start(Side& side, const ImageHeader& header, std::i
 }
 
 /// The middle of that pulse's exposure, ours, by the camera that knows it better. Nothing if neither does, or if they
-/// put one exposure at two times: then the two eyes are not `together` either.
-std::optional<CameraClock::Middle> Tracker::Path::middle(std::uint64_t pulse, bool& together) noexcept {
+/// put one exposure at two times: then the two eyes are not `together` either. `of`: that camera's eye, the left where they know it alike.
+std::optional<CameraClock::Middle> Tracker::Path::middle(std::uint64_t pulse, bool& together, Eye& of) noexcept {
   if (started_apart) {  // one pulse's number, two triggers: neither camera's time is that pulse's
     apart.fetch_add(1, std::memory_order_relaxed);
     together = false;
@@ -756,7 +756,7 @@ std::optional<CameraClock::Middle> Tracker::Path::middle(std::uint64_t pulse, bo
       }
       if (unsure <= seen_apart) seen_apart = kNotApart;
     }
-    if (!best || exposed.middle->error_ns < best->error_ns) best = exposed.middle;
+    if (!best || exposed.middle->error_ns < best->error_ns) best = exposed.middle, of = side.eye;
   }
   // Once seen apart, until they are seen together as sharply as that: a clock that is known less well for a while, or
   // has to be learned anew, takes nothing back.
@@ -769,7 +769,8 @@ void Tracker::Path::send(std::optional<live::Sample> sample) noexcept {
   static constexpr TimeMap kNothing;
   const TimeMap& map = options.rig_time ? options.rig_time->take() : kNothing;
   bool together = true;
-  const std::optional<CameraClock::Middle> ours = middle(sample->pulse, together), exposed = map.known() ? ours : std::nullopt;
+  Eye sure = Eye::not_stated;
+  const std::optional<CameraClock::Middle> ours = middle(sample->pulse, together, sure), exposed = map.known() ? ours : std::nullopt;
   if (!together) sample->flags &= static_cast<std::uint8_t>(~live::kInStep);  // one pulse's number, and two moments
   const std::int64_t arrived = std::clamp<std::int64_t>(sample->mid_ns, 0, kNoClock);
   const std::int64_t now = in_step() ? std::max(now_ns, arrived) : options.clock.now();
@@ -806,7 +807,8 @@ void Tracker::Path::send(std::optional<live::Sample> sample) noexcept {
   if (!to) return;
   const Sent became = went ? Sent::sent : sender->counts().refused > refused ? Sent::refused : Sent::not_taken;
   to->sample(*sample, {start, run}, sender->header().settings,
-                     {.sent_ns = at, .at_ns = exposed ? exposed->ns : arrived, .sent_pc_ns = now, .middle = ours}, became);
+                     {.sent_ns = at, .at_ns = exposed ? exposed->ns : arrived, .sent_pc_ns = now, .middle = ours,
+                      .time_of = exposed ? sure : pairs.timed_by()}, became);
 }
 
 /// For whoever asks how it goes.

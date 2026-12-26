@@ -10,7 +10,10 @@
 #include <thread>
 #include <vector>
 
+#include "folder.hpp"
 #include "plain_eye.hpp"
+#include "roomy.hpp"
+#include "rows.hpp"
 #include "socket_pair.hpp"
 #include "xgaze/track.hpp"
 
@@ -47,6 +50,7 @@ struct Asked {
   double late_ms = 0;                  // every image comes so long after its exposure ends: the camera's delay
   std::uint64_t right_missed_first = 0;  // triggers the right camera missed before its first image
   double right_slower_ms = 0;            // and how much later than the left's each of its images comes
+  const Folder* folder = nullptr;        // recorded there, without video
 };
 
 /// Every sample of a run of the tracker, at 200 images a second unless asked, the rig answering every 0.1 s.
@@ -65,6 +69,13 @@ std::pair<std::vector<Got>, Tracker::Counts> played(const Asked& asked) {
                                                   faults, clock),
                       {}, {}};
   };
+  std::unique_ptr<Recorder> recorder;
+  if (asked.folder) {
+    Setup setup;
+    for (auto& eye : setup.eyes) eye.camera = {"test", kWide, kHigh, 9, kUm, static_cast<double>(asked.rate), static_cast<double>(asked.exposure) / kMs, 8, 4.7, 19557, 0.1, 0.2, 35, 25};
+    recorder = std::make_unique<Recorder>(asked.folder->places(), setup, Keep::full, roomy(), clock);
+    recorder->stop_video("a test");
+  }
   NewestMap map;
   ClockPair clocks;
   std::atomic<std::uint64_t> read{0};
@@ -75,7 +86,7 @@ std::pair<std::vector<Got>, Tracker::Counts> played(const Asked& asked) {
                      if (eye != Eye::left || pulse % (asked.rate / 10) != 0 || !asked.answers(now)) return;
                      clocks.offer(now - 200'000, asked.rig(now - 100'000), asked.rig(now - 90'000), now);
                      map.give(clocks.map());
-                   }});
+                   }, .recorder = recorder.get()});
   tracker.start();
   std::vector<Got> got;
   while (got.size() < images) {
@@ -85,6 +96,12 @@ std::pair<std::vector<Got>, Tracker::Counts> played(const Asked& asked) {
     read = got.back().pulse;
   }
   while (!tracker.wait(10s)) {
+  }
+  if (recorder) {
+    recorder->close();
+    while (!recorder->wait(1s)) {
+    }
+    EXPECT_TRUE(recorder->closed());
   }
   EXPECT_EQ(got.size(), images);
   return {got, tracker.counts()};
@@ -261,6 +278,70 @@ TEST(TrackerTime, a_pulse_the_sure_camera_missed_has_its_arrival) {
     arrivals += one.arrival();
   }
   EXPECT_EQ(arrivals, 20U);
+}
+
+/// The design's §4.4, whole: with the exposure's middle the eye whose camera's clock is surer, though both images came; else the eye whose
+/// image arrived first. Both arrive at one moment here, so an arrival is the left's (`track_test.cpp` has the others).
+TEST(TrackerTime, time_of_names_the_eye_whose_time_it_is) {
+  const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
+  const ImageDelay sure{0, 0}, vague{0, kMs + 500'000}, other{kMs, kMs};
+  struct Case {
+    std::array<std::optional<ImageDelay>, 2> delays;
+    bool answers;
+    unsigned is;          // once the cameras' clocks are known
+    bool middle, middle_pc;  // whether the samples then carry a middle, and whether the row has one of this PC's
+  };
+  const std::vector<Case> cases{{{sure, vague}, true, 1, true, true}, {{vague, sure}, true, 2, true, true}, {{std::nullopt, sure}, true, 2, true, true},
+                                {{sure, std::nullopt}, true, 1, true, true}, {{sure, sure}, true, 1, true, true},
+                                {{std::nullopt, std::nullopt}, true, 1, false, false},
+                                {{sure, other}, true, 1, false, false},      // the two clocks disagree: neither is believed
+                                {{vague, sure}, false, 1, false, true}};     // no rig: an arrival is sent, the left's, and the middle is the right's
+  for (std::size_t n = 0; n < cases.size(); ++n) {
+    const Folder folder;
+    const Case& now = cases[n];
+    const auto [got, counts] = played({.rig = rig, .answers = [&](std::int64_t) { return now.answers; }, .delays = now.delays, .seconds = 1.5, .folder = &folder});
+    const RowsOnDisk rows(folder.session());
+    ASSERT_EQ(rows.size(), got.size());
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+      const bool known = k >= 150;
+      const auto of = rows.at<std::uint8_t>(k, "time_of");
+      const bool arrival = rows.at<std::uint8_t>(k, "sample_flags") & live::kArrivalTime;
+      if (arrival) {
+        EXPECT_EQ(of, 1) << n << " " << k;
+      }
+      if (known || k < 90) {
+        EXPECT_EQ(arrival, !(known && now.middle)) << n << " " << k;
+        EXPECT_EQ(rows.at<std::int64_t>(k, "mid_pc_ns") != 0, known && now.middle_pc) << n << " " << k;
+      }
+      if (!known) continue;
+      EXPECT_EQ(of, now.is) << n << " " << k;
+      if (now.middle_pc) {  // it is the surer clock's: the other's guess is 0.75 ms off, and says so
+        EXPECT_LT(rows.at<std::uint32_t>(k, "mid_pc_error_ns"), 500'000U) << n << " " << k;
+        EXPECT_LE(std::abs(rows.at<std::int64_t>(k, "mid_pc_ns") - (got[k].start() + kExposure / 2)), 300'000) << n << " " << k;
+      }
+    }
+  }
+}
+
+/// The left camera's clock is the surer, and one of its images in ten is missing: there the time is the right eye's, and back again.
+TEST(TrackerTime, time_of_changes_from_row_to_row_when_one_eye_misses) {
+  const auto rig = [](std::int64_t ours) { return ours + 37 * kSecond; };
+  for (const std::optional<ImageDelay> right : {std::optional(ImageDelay{0, kMs}), std::optional<ImageDelay>()}) {  // its middle, or only its arrival
+    const Folder folder;
+    const auto [got, counts] = played({.rig = rig, .delays = {ImageDelay{0, 0}, right}, .left_drops_every = 10, .folder = &folder});
+    const RowsOnDisk rows(folder.session());
+    ASSERT_EQ(rows.size(), got.size());
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+      const bool missed = k % 10 == 9;
+      ASSERT_EQ(rows.at<std::uint8_t>(k, "left_came"), !missed) << k;
+      EXPECT_EQ(rows.at<std::uint8_t>(k, "time_of"), missed ? 2 : 1) << k;
+      EXPECT_EQ(rows.at<std::uint8_t>(k, "left_in_doubt"), missed ? 254 : 255) << k;
+      EXPECT_EQ(rows.at<std::uint8_t>(k, "right_in_doubt"), 255) << k;
+      if (k >= 300) {
+        EXPECT_EQ((rows.at<std::uint8_t>(k, "sample_flags") & live::kArrivalTime) != 0, missed && !right) << k;
+      }
+    }
+  }
 }
 
 /// At 1000/s with a camera that takes 1.2 ms to bring an image, the rig answering from the start: for the half second the cameras'

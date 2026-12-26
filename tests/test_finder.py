@@ -650,6 +650,34 @@ def test_the_one_seen_first_is_not_kept_where_two_share_a_p4(engine, apart):
 
 
 @both
+@pytest.mark.parametrize("apart", [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0])
+def test_no_fine_value_beside_a_p1_that_could_have_been_the_other_spot(engine, apart):
+    """XY-122: a P1 taken by a guess put fine off too, its mark good. Whichever of the two was seen first, or both at once, and with P4 bright, faint,
+    hidden and back: a fine value is that of the true P1, and where nothing tells the two apart there is none, and `p1_two` says why."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(31), State(0.0, 0.0, 5.0, 3.6, -4.0)
+    truth = simeyes.truth(cam, EYE, state)
+    fine = np.subtract(truth.p1, truth.p4)
+    given = 0
+    for turn in (0.0, math.pi / 2, math.pi, -math.pi / 2):
+        for first in ("both", "true", "wrong"):
+            for snrs in ([45.0] * 3, [0.0, 45.0, 0.0], [0.0, 12.0, 45.0]):
+                dark, bright = replace(state, p4_snr=snrs[0]), [replace(state, p4_snr=snr) for snr in snrs]
+                alone = {"both": [], "true": [simeyes.light(cam, EYE, dark)] * 3, "wrong": [two_p1s(cam, EYE, dark, apart, turn, both=False)] * 3}[first]
+                lights = alone + [two_p1s(cam, EYE, now, apart, turn) for now in bright for _ in range(3)]
+                found, judged = look([simeyes.expose(cam, light, rng) for light in lights], engine)
+                for f, j in list(zip(found, judged, strict=True))[len(alone):]:
+                    what = (turn, first, snrs)
+                    assert not (f.p1_two and math.isfinite(f.p1[0])), what
+                    if j.fine_mark != Mark.GOOD:
+                        assert not np.isfinite(j.fine).any(), what
+                        continue
+                    given += 1
+                    assert math.dist(f.p1, truth.p1) < 0.2 and math.dist(j.fine, fine) < 0.5, what
+                    assert apart > 0.5, f"{what}: P4 is in the same place for both"
+    assert given > 100 if apart > 0.5 else given == 0
+
+
+@both
 def test_p1_is_followed_when_a_second_spot_comes(engine):
     """By where it was in the image before, as long as it was there in each; once lost, it is not picked up again beside the other."""
     cam, rng, state = camera(300, 280), np.random.default_rng(20), State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0)

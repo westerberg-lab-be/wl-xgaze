@@ -43,8 +43,8 @@ class Feed {
   void another_clock(std::uint32_t run) { counting.run = run; }
 
   /// What the sample of a pulse says of time, and what this PC knew: each a number of its own.
-  static Recorder::SampleTimes times(std::int64_t at) {
-    return {.sent_ns = at + 100, .at_ns = at, .sent_pc_ns = at + 50, .middle = CameraClock::Middle{at - 475'000, 1234}};
+  static Recorder::SampleTimes times(std::int64_t at, Eye of = Eye::left) {
+    return {.sent_ns = at + 100, .at_ns = at, .sent_pc_ns = at + 50, .middle = CameraClock::Middle{at - 475'000, 1234}, .time_of = of};
   }
 
   void pulse(std::uint64_t pulse, char left, char right) {
@@ -67,7 +67,8 @@ class Feed {
       any = true;
     }
     if (any) {
-      recorder_.sample(sample, counting, 14, times(at), Sent::sent);
+      const bool by_right = left == 'd' || left == 'p' || left == 'l';  // the left's image comes first, where it is measured in time
+      recorder_.sample(sample, counting, 14, times(at, by_right ? Eye::right : Eye::left), Sent::sent);
       last_ = pulse;
     }
     for (std::size_t k = 0; k < 2; ++k) {

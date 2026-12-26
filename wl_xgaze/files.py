@@ -561,6 +561,7 @@ class Session:
         late = (came[0][0] | came[1][0]) & (rows["mid_pc_ns"] != 0) & (rows["mid_pc_ns"].astype(np.int64) > last)
         if late.any():
             wrong.append(f"live.bin: the middle of the exposure after its images came, in {int(late.sum())} rows, first in row {int(late.argmax())}")
+        wrong += self._check_time_of(came[0][0], came[1][0])
         for eye in ("left", "right"):
             for signal in ("fine", "coarse"):
                 good = rows[f"{eye}_{signal}_mark"] == Mark.GOOD
@@ -571,6 +572,18 @@ class Session:
                     if bad.any():
                         wrong.append(f"live.bin: {eye} {signal}: {what}, first in row {int(bad.argmax())}")
         return wrong
+
+    def _check_time_of(self, left: np.ndarray, right: np.ndarray) -> list[str]:
+        """Whose time each row carries, and how sure each image's pulse is, against whose image came."""
+        rows, of = self.rows, self.rows["time_of"]
+        bad = [(of > 2, "time_of is above 2"), ((of == 1) & ~left | (of == 2) & ~right, "time_of names an eye whose image did not come"),
+               ((of == 0) & (left | right), "time_of is 0, and an image came")]
+        for eye, came in (("left", left), ("right", right)):
+            doubt = rows[f"{eye}_in_doubt"]
+            bad.append(((doubt == 254) == came, f"{eye}_in_doubt and {eye}_came disagree on whether an image came"))
+            if self.about["pulse_from"] == "camera":
+                bad.append((came & (doubt < 254), f"{eye}_in_doubt says how sure a pulse is, and nothing here could check it"))
+        return [f"live.bin: {what}, in {int(where.sum())} rows, first in row {int(where.argmax())}" for where, what in bad if where.any()]
 
     def _check_losses(self) -> list[str]:
         """What the recorder itself said it could not write."""

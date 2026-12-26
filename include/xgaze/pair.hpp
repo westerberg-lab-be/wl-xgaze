@@ -38,6 +38,9 @@ class Pair {
   /// No more will come from that eye: nothing waits for it again.
   void gone(Eye eye) noexcept { gone_[index(eye)] = true; }
 
+  /// Whose `mid_ns` the last sample given carries: the earlier one's of those in it, the left's where they are equal. Not stated before the first.
+  Eye timed_by() const noexcept { return timed_by_; }
+
   /// When `tick` has something to give; nothing while nothing waits.
   std::optional<std::int64_t> due() const noexcept;
   /// Whether a measurement of that eye's waits here for the other's.
@@ -50,6 +53,7 @@ class Pair {
     live::Sample sample;
     std::array<bool, 2> has{};
     std::int64_t since = 0;  // when the first eye's measurement was ready
+    Eye timed_by = Eye::not_stated;  // whose `mid_ns` it is
   };
   static std::size_t index(Eye eye) noexcept { return eye == Eye::right ? 1 : 0; }
   static live::EyeSample& side(live::Sample& sample, std::size_t eye) noexcept {
@@ -68,6 +72,7 @@ class Pair {
   std::array<std::array<std::optional<std::uint64_t>, kRemembered>, 2> came_{};
   std::array<bool, 2> gone_{};
   std::array<std::uint64_t, 2> late_{};
+  Eye timed_by_ = Eye::not_stated;
 };
 
 }  // namespace xgaze

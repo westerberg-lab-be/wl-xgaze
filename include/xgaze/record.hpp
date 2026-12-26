@@ -170,6 +170,7 @@ class Recorder {
     std::int64_t at_ns = 0;       ///< the moment of its `mid_ns`
     std::int64_t sent_pc_ns = 0;
     std::optional<CameraClock::Middle> middle = std::nullopt;  ///< of the exposure, if this PC can tell it
+    Eye time_of = Eye::not_stated;  ///< whose image `at_ns` is of. Not of `middle`, which may be the other eye's where `at_ns` is an arrival
   };
   /// A sample as it was sent.
   void sample(const live::Sample& sample, Counting counting, std::uint32_t settings, const SampleTimes& times,

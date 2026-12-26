@@ -162,6 +162,185 @@ TEST(Tracker, p1_s_place_is_not_carried_over_a_missed_image) {
   EXPECT_EQ(rig.tracker->counts().eyes[1].p1_two, 0U);
 }
 
+/// A recorder for two cameras of the test's own, its video stopped at once: each image is 136 kB.
+struct Recorded {
+  Folder folder;
+  SteppedClock clock;
+  Recorder recorder{folder.places(), setup(), Keep::full, roomy(), clock};
+  static Setup setup() {
+    Setup out;
+    for (auto& eye : out.eyes) eye.camera = at_rate();
+    return out;
+  }
+  /// Each row's run and pulse, and whether either eye's image came.
+  struct Row {
+    std::uint32_t run;
+    std::uint64_t pulse;
+    bool left, right;
+    Sent sent;
+  };
+  void end() {
+    recorder.close();
+    while (!recorder.wait(1s)) {
+    }
+    EXPECT_TRUE(recorder.closed());
+  }
+  std::vector<Row> rows() {
+    end();
+    const RowsOnDisk there(folder.session());
+    std::vector<Row> out;
+    for (std::size_t k = 0; k < there.size(); ++k) {
+      out.push_back({there.at<std::uint32_t>(k, "run"), there.at(k, "pulse"), there.at(k, "left_came") == 1,
+                     there.at(k, "right_came") == 1, there.at<Sent>(k, "sent")});
+    }
+    return out;
+  }
+};
+
+/// The design's §4.4, where samples carry arrivals: which eye's image `mid_ns` and `lab_ns` are of, in every row.
+TEST(Tracker, time_of_names_the_eye_whose_arrival_it_is) {
+  Recorded to;
+  Rig rig({.in_step = true, .clock = to.clock, .recorder = &to.recorder});
+  const Picture picture = eye();
+  constexpr std::int64_t kNone = -1, kLate = kMs / 2;  // so late is too late for the sample
+  struct Case {
+    std::int64_t left, right;  // how long after the pulse each arrives
+    unsigned is;
+  };
+  const std::vector<Case> cases{{0, 0, 1}, {0, 100'000, 1}, {100'000, 0, 2}, {0, kNone, 1}, {kNone, 0, 2}, {0, kLate, 1}, {kLate, 0, 2}, {kNone, kNone, 0}, {0, 0, 1}};
+  for (std::size_t k = 0; k < cases.size(); ++k) {
+    const std::uint64_t pulse = k + 1;
+    const std::int64_t at = static_cast<std::int64_t>(pulse) * kMs;
+    if (cases[k].left != kNone) rig.left->give(pulse, at + cases[k].left, picture);
+    if (cases[k].right != kNone) rig.right->give(pulse, at + cases[k].right, picture);
+  }
+  rig.end();
+  to.end();
+  const RowsOnDisk rows(to.folder.session());
+  ASSERT_EQ(rows.size(), cases.size());
+  for (std::size_t k = 0; k < cases.size(); ++k) {
+    const auto of = rows.at<std::uint8_t>(k, "time_of");
+    EXPECT_EQ(of, cases[k].is) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "sent") != 0, cases[k].is != 0) << k;
+    EXPECT_EQ(rows.at<std::int64_t>(k, "mid_ns"), of == 0 ? 0 : rows.at<std::int64_t>(k, of == 1 ? "left_arrived_ns" : "right_arrived_ns")) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "left_in_doubt"), cases[k].left == kNone ? 254 : 255) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "right_in_doubt"), cases[k].right == kNone ? 254 : 255) << k;
+  }
+}
+
+/// And where the right eye's images arrive first and are measured too late, or neither eye's are measured at all.
+TEST(Tracker, time_of_does_not_name_an_image_that_was_measured_too_late_for_its_sample) {
+  Recorded to;
+  Gate gate;
+  std::atomic<int> held{0};
+  std::atomic<std::uint64_t> left_at{0};
+  Rig rig({.clock = to.clock, .before_finding = [&](Eye eye, std::uint64_t pulse) {
+             if (eye == Eye::left) left_at = pulse;
+             if (eye == Eye::right && pulse == 1) ++held, gate.pass();
+           }, .recorder = &to.recorder});
+  const AtTheEnd opened{gate};
+  const Picture picture = eye();
+  rig.right->give(1, kMs, picture);
+  ASSERT_TRUE(comes([&] { return held >= 1; }));
+  for (std::uint64_t pulse = 2; pulse <= 6; ++pulse) rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
+  ASSERT_TRUE(comes([&] { return rig.images(Eye::right) >= 6; }));
+  for (std::uint64_t pulse = 1; pulse <= 3; ++pulse) {
+    rig.left->give(pulse, static_cast<std::int64_t>(pulse) * kMs + 100'000, picture);
+    ASSERT_TRUE(comes([&] { return left_at == pulse; }));
+    if (pulse > 1) {
+      ASSERT_TRUE(rig.message());  // the one before is let go as this one comes
+    }
+  }
+  rig.left->give(6, 6 * kMs + 100'000, picture);  // 4 and 5 were the right's alone, and passed over: no sample
+  ASSERT_TRUE(comes([&] { return left_at == 6; }));
+  gate.open();
+  rig.end();
+  to.end();
+  const RowsOnDisk rows(to.folder.session());
+  ASSERT_EQ(rows.size(), 6U);
+  for (std::size_t k = 0; k < 3; ++k) {
+    ASSERT_EQ(rows.at<std::uint8_t>(k, "right_came"), 1) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "right_fine_mark"), static_cast<std::uint8_t>(Mark::late)) << k;
+    EXPECT_LT(rows.at<std::int64_t>(k, "right_arrived_ns"), rows.at<std::int64_t>(k, "left_arrived_ns")) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "time_of"), 1) << k;
+    EXPECT_EQ(rows.at<std::int64_t>(k, "mid_ns"), rows.at<std::int64_t>(k, "left_arrived_ns")) << k;
+  }
+  for (std::size_t k = 3; k < 5; ++k) {
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "sent"), 0) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "time_of"), 2) << k;
+    EXPECT_EQ(rows.at<std::int64_t>(k, "mid_ns"), 0) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "right_found_flags"), 0) << "nobody looked";
+  }
+}
+
+/// The right eye sees one P1; the left has two spots alike from the first image on. With P4 hidden nothing tells them apart, and to 0.5 mm P4
+/// tells nothing when it is in view either (the numpy finder's own test, and XY-122's, is in tests/test_finder.py).
+TEST(Tracker, two_spots_alike_set_bit_0_and_give_no_signal) {
+  Recorded to;
+  Rig rig({.in_step = true, .clock = to.clock, .recorder = &to.recorder});
+  const Picture one = eye();
+  struct Case {
+    double mm;
+    bool p4;
+  };
+  std::vector<Case> cases;
+  for (const double way : {1.0, -1.0}) {
+    for (const double mm : {0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0}) {
+      cases.push_back({way * mm, false});
+      if (mm <= 0.5) cases.push_back({way * mm, true});
+    }
+  }
+  const Picture nothing(kWide * kHigh, 20);
+  std::uint64_t pulse = 0;
+  for (const Case& now : cases) {
+    // A picture without an eye between them, so that no spot is followed from the one before.
+    for (const bool there : {false, true}) {
+      ++pulse;
+      const std::int64_t at = static_cast<std::int64_t>(pulse) * kMs;
+      const bool late = there && pulse % 4 == 0;  // what an image that comes too late showed is said too
+      rig.left->give(pulse, at + (late ? kMs / 2 : 0), there ? eye(200, 170, 7000, now.p4 ? 90 : 0, now.mm * 1000 / kUm) : nothing);
+      rig.right->give(pulse, at, one);
+    }
+  }
+  rig.end();
+  to.end();
+  const RowsOnDisk rows(to.folder.session());
+  ASSERT_EQ(rows.size(), 2 * cases.size());
+  for (std::size_t k = 0; k < rows.size(); ++k) {
+    const Case& now = cases[k / 2];
+    const bool there = k % 2 == 1;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "left_found_flags"), there ? 1 : 0) << now.mm << " " << now.p4;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "right_found_flags"), 0) << k;
+    if (!there) continue;
+    for (const char* const mark : {"left_fine_mark", "left_coarse_mark", "left_judged_fine_mark", "left_judged_coarse_mark"}) {
+      EXPECT_NE(rows.at<std::uint8_t>(k, mark), static_cast<std::uint8_t>(Mark::good)) << mark << " " << now.mm << " " << now.p4;
+    }
+    for (const char* const none : {"left_fine_x", "left_coarse_x", "left_refused_fine_x", "left_refused_coarse_x", "left_found_p1_x", "left_found_p4_x"}) {
+      EXPECT_TRUE(std::isnan(rows.at<float>(k, none))) << none << " " << now.mm << " " << now.p4;
+    }
+  }
+}
+
+/// P1 hidden at once, and a spot at its place that fills no pixel, with P4 as bright as before.
+TEST(Tracker, a_dim_spot_sets_bit_1) {
+  Recorded to;
+  Rig rig({.in_step = true, .clock = to.clock, .recorder = &to.recorder});
+  const Picture seen = eye(), dim = eye(200, 170, 140);
+  for (std::uint64_t pulse = 1; pulse <= 10; ++pulse) {
+    rig.left->give(pulse, static_cast<std::int64_t>(pulse) * kMs, seen);
+    rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs, pulse <= 4 ? seen : dim);
+  }
+  rig.end();
+  to.end();
+  const RowsOnDisk rows(to.folder.session());
+  ASSERT_EQ(rows.size(), 10U);
+  for (std::size_t k = 0; k < rows.size(); ++k) {
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "left_found_flags"), 0) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "right_found_flags"), k < 4 ? 0 : 2) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "right_judged_coarse_mark"), static_cast<std::uint8_t>(k < 4 ? Mark::good : Mark::p1_lost)) << k;
+  }
+}
+
 TEST(Tracker, a_pulse_count_that_starts_over_is_a_new_run) {
   SteppedClock clock;
   Rig rig({.in_step = true, .clock = clock});
@@ -189,38 +368,6 @@ TEST(Tracker, a_pulse_count_that_starts_over_is_a_new_run) {
   EXPECT_EQ(rig.tracker->counts().new_runs, 2U);
   EXPECT_EQ(rig.tracker->counts().send.refused, 0U);
 }
-
-/// A recorder for two cameras of the test's own, its video stopped at once: each image is 136 kB.
-struct Recorded {
-  Folder folder;
-  SteppedClock clock;
-  Recorder recorder{folder.places(), setup(), Keep::full, roomy(), clock};
-  static Setup setup() {
-    Setup out;
-    for (auto& eye : out.eyes) eye.camera = at_rate();
-    return out;
-  }
-  /// Each row's run and pulse, and whether either eye's image came.
-  struct Row {
-    std::uint32_t run;
-    std::uint64_t pulse;
-    bool left, right;
-    Sent sent;
-  };
-  std::vector<Row> rows() {
-    recorder.close();
-    while (!recorder.wait(1s)) {
-    }
-    EXPECT_TRUE(recorder.closed());
-    const RowsOnDisk there(folder.session());
-    std::vector<Row> out;
-    for (std::size_t k = 0; k < there.size(); ++k) {
-      out.push_back({there.at<std::uint32_t>(k, "run"), there.at(k, "pulse"), there.at(k, "left_came") == 1,
-                     there.at(k, "right_came") == 1, there.at<Sent>(k, "sent")});
-    }
-    return out;
-  }
-};
 
 TEST(Tracker, the_rows_start_over_with_the_run_and_no_image_goes_untold) {
   Recorded to;

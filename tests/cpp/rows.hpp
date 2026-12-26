@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -22,6 +23,17 @@ class RowsOnDisk {
   T at(std::size_t row, std::string_view name) const {
     T out{};
     copy(row, name, &out, sizeof out);
+    return out;
+  }
+
+  /// Where that column begins in a row; nothing if there is none of that name.
+  static std::optional<std::size_t> offset(std::string_view name) {
+    std::optional<std::size_t> out;
+    std::size_t at = 0;
+    columns([&](std::string_view eye, const Column& column, const auto& value) {
+      if (name == std::string(eye) + std::string(column.name)) out = at;
+      at += sizeof value;
+    }, Row{});
     return out;
   }
 

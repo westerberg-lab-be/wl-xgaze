@@ -30,7 +30,8 @@ programs write today, and nothing that is still to come. Each step of the plan w
 
 - a recording whose `live.json` has another `format` than `xgaze-files` or another `version` than 2; and, for what it holds, each other JSON file whose keys are listed here
   and whose `format` is not the one given for it, or whose `version` is not 2. They all have one version, and go up together;
-- a session whose folder is not named `xgaze`, or whose `DONE` does not have `system` `xgaze`.
+- a session whose folder is not named `xgaze`, or whose `DONE` does not have `system` `xgaze`;
+- the piece of a recording in which a row's `time_of` is above 2, names an eye whose `came` is 0, or is 0 though an image came ([whose time a row carries](#whose-time-a-row-carries)).
 
 **What a program that writes, copies or removes must refuse is more.** One that meets such a file in a version it does not know, or one that is damaged or could not be read, stops
 before it changes anything, and says why. Nothing is lost while a session waits. So:
@@ -124,6 +125,19 @@ the subject's right moves everything to the image's left. `docs/contracts/live-s
 a blink, in that eye (`blink_pad` in `live.json`). Use it or pads of your own, not both. Our blink begins when the lid
 starts down, earlier than the loss of the pupil that those two numbers were measured from.
 
+**Why there is no P1: `found_flags`.** The eye's mark says already that the image gave nothing to use; these bits say why, and there is nothing to mark by them. They are what the
+finder said of the image itself, so an image that was found too late for its sample has them too:
+
+| Bit | P1 is not given for this image, because |
+|---|---|
+| 0 (value 1) | Two or more spots could each be it, and nothing told which. Also where there are more such spots than the finder looks at. No guess is made between them |
+| 1 (value 2) | A spot that would be it, by the P4 it has, is less than half as bright as P1 was when it was last believed |
+
+- Where either bit is on, `found_p1_*` and `found_p4_*` are NaN, there is no fine and no coarse number, sent or refused, and the judged marks are 2, or 1 in a blink. Both can be on.
+- **Both off does not say that P1 was there.** A P1 that is hidden, or whose spot has not P1's shape or width, sets neither: mark 2 says that it was lost.
+- 0 where `came` is 0 or nobody looked (judged mark 5). Bits 2 to 7 are 0 today; pass over one that you do not know.
+- **What no bit tells:** P1 is hidden and another spot stands alone in its place. The finder then takes that one, and it can be good and wrong (XY-123).
+
 **A lid at rest over part of the pupil** is no blink while P1 and P4 are clearly seen under it: fine is 0 (good) and coarse is
 4 (pupil lost), though `found_*` still has the pupil as far as it was traced. When both are 1, the lid was moving down, or
 over the pupil's middle, or near P4, within the last 10 ms.
@@ -189,6 +203,7 @@ Temperatures, the eye box's counts and the slides' moves change during a session
 | `settings_number` | the settings number at the opening; each row has its own, `settings`; 0 not stated |
 | `viewing` | above |
 | `byte_order` | `"little"` |
+| `pulse_from` | what the rows' `pulse` was counted by: `"camera"`, each camera's own clock and count ([which pulse an image is](#words-that-sound-alike)). It is always that today, with the simulated eye box too. `"box"`, the eye box's own number, comes with the box (XY-003) |
 | `rows.file`, `.bytes`, `.columns[].name`, `.columns[].type`, `.columns[].shape`, `.columns[].offset`, `.columns[].unit`, `.columns[].clock`, `.columns[].means` | `live.bin`: how many bytes a row has, and its columns. `type` is `u`, `i` or `f` and the bits; `shape` is there only where a column holds more than one number; `offset` is in bytes from the row's beginning; `unit` and `clock` are null where there is none |
 | `exchanges.file`, `.bytes`, `.columns[].name`, `.columns[].type`, `.columns[].shape`, `.columns[].offset`, `.columns[].unit`, `.columns[].clock`, `.columns[].means` | the same of `exchanges.bin` |
 | `marks` | the eight marks in words, from 0 |
@@ -374,7 +389,10 @@ pulses go on then, no row is missing or double, and the event `run` says which o
 | 80 | u8 | `sent` |  |  | 0 no sample, 1 sent, 2 not taken by the network (the next messages repeat it), 3 refused by the format |
 | 81 | u8 | `sample_flags` |  |  | as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time |
 | 82 | u8 | `barcode` |  |  | the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ |
-| 83 | u8 × 5 | `reserved` |  |  | 0 |
+| 83 | u8 | `time_of` |  |  | whose image mid_ns and lab_ns are of: 1 left, 2 right; 0 neither eye's image came |
+| 84 | u8 | `left_in_doubt` |  |  | by how many pulses the left image's pulse may be wrong: 0 proved, 1 to 252 so many, 253 that or more, or no bound known; 254 no image of this eye came; 255 nobody checks it (pulse_from) |
+| 85 | u8 | `right_in_doubt` |  |  | by how many pulses the right image's pulse may be wrong: 0 proved, 1 to 252 so many, 253 that or more, or no bound known; 254 no image of this eye came; 255 nobody checks it (pulse_from) |
+| 86 | u8 × 2 | `reserved` |  |  | 0 |
 
 Then each eye, 176 bytes, the left from byte 88 and the right from byte 264. The names below carry `left_` or `right_` in the file:
 
@@ -428,11 +446,49 @@ Then each eye, 176 bytes, the left from byte 88 and the right from byte 264. The
 | 172 | u8 | `lamp` |  |  | lamp number |
 | 173 | u8 | `barcode` |  |  | the barcode line as this camera read it: 0 low, 1 high, 2 unknown |
 | 174 | u8 | `blink_padded` |  |  | 1 from blink_pad.before_ms before a judged blink to blink_pad.after_ms after it |
-| 175 | u8 × 1 | `reserved` |  |  | 0 |
+| 175 | u8 | `found_flags` |  |  | why this image gave no P1. Bit 0: two spots could each be it; bit 1: the spot that would be it is too dim beside what P1 was; 0 where nobody looked |
 
 **The two widths, `found_p1_sigma_px` and `found_p4_sigma_px`,** are the SD across of the shape that fitted: for P4 a round bell, for P1 the better of a
 round bell and a blurred square (the square's own spread and its blur together). Where the eye turned during the exposure they have the spread of the streak in them too. The
 judge takes the streak out before it holds a width to its limit, and no file has the streak's length: so its test of the width cannot be made again from a row (XY-111).
+
+### Whose time a row carries
+
+A row has two images at most and one time. `time_of` says whose image `mid_ns` and `lab_ns` are of. It says what was done when the row was made, and nothing of how the two eyes stand to
+each other, so it stays right whatever is found out later. (Ours, 2026-12-23, and what is said here of an image measured late, of equal times and of `mid_pc_ns`, 2026-12-27.)
+
+| The row | `time_of` | `mid_ns` | `mid_pc_ns` | `lab_ns` |
+|---|---|---|---|---|
+| A sample (`sent` not 0) with the exposure's middle: `sample_flags` bit 2 off | the eye whose camera's clock gave that middle with the smaller error. It is the one eye whose clock gave any, where only one did, though both images came. Left where the errors are equal | that middle, on the rig's clock | the same middle, on this PC's | the same middle, on the lab's |
+| A sample with an arrival: bit 2 on | of the eyes whose measurement is in the sample (live mark neither 5 nor 7), the one whose image arrived first; left where both arrived at the same ns. **An image that was measured too late for the sample does not count, though it may have arrived before the other** | that arrival, on the rig's clock | 0, or a middle that may be **the other eye's** (below) | that arrival |
+| No sample (`sent` 0), and an image came | the eye whose image arrived first (`arrived_ns`); left where both arrived at the same ns | 0 | 0 | that arrival |
+| No image came | 0 | 0 | 0 | 0 |
+
+- **`time_of` can change from row to row.** Where one eye's image did not come, the time is the other's, and so it is where one camera's clock became the surer.
+- **`mid_pc_ns` beside bit 2.** While the rig's clock is not known yet, or in a session without a rig, the sample carries an arrival though this PC knows the exposure's middle. `mid_pc_ns` has that middle,
+  chosen by the first line of the table, and `time_of` speaks of the arrival. The row does not say whose the middle is. Where both cameras' clocks gave one, the two lay within the sum of their errors and
+  0.02 ms of each other, or `mid_pc_ns` would be 0.
+- **0 is exactly where `came` is 0 in both eyes.** An image whose `arrived_ns` is 0, not known, is still named if no other came. The row then has no time: `lab_ns` is 0.
+- Where the recorder lost a word on the way (`not_noted`), a row can name an eye whose `came` is 0 though the image came. Then its `came` is what is wrong; the piece is refused all the same.
+- The value 1 or 2 is not the video's number of an eye, which is 0 or 1.
+- **For the barcode, take one eye's column, `left_barcode` or `right_barcode`, through a whole stretch,** and never follow `time_of` from row to row. Where the two eyes are not on one trigger, that would join
+  two readings that are triggers apart.
+
+### Whether an image's pulse is proved
+
+`left_in_doubt` and `right_in_doubt` say it for each eye's image, as it stood when the row was written:
+
+| Value | Meaning |
+|---|---|
+| 0 | Proved |
+| 1 to 252 | The pulse may be wrong by so many |
+| 253 | By that or more, or nobody knows by how many |
+| 254 | No image of this eye came: exactly where its `came` is 0 |
+| 255 | Nobody checks it |
+
+**Only an eye box can prove a pulse, and none is built. So today every row has 255 where the eye's image came and 254 where it did not**, and `live.json` says `pulse_from: "camera"`. **255 is not "certain".** What
+the tracker itself doubts is in the events `trigger_unsure` and `camera_clock_set`, and the bytes do not repeat it. 0 to 253 come with the box (Task 32 of the plan). In a recording whose `pulse_from` is `"box"`, take 255 in a row that has
+the image as unproved, with no bound.
 
 ## The rig's time, and what it promises
 
@@ -462,9 +518,9 @@ keeps what was known at the time. **Afterward it can be worked back**, and `file
 3. Its error is that row's `mid_pc_error_ns`, and 0.02 ms for the two cameras, and 0.52 µs for each ms between: two clocks' rates differ by no more (ASSUMED,
    as in `time-messages.md`).
 
-In a row with no sample (`sent` 0) all these are 0, the errors are unknown, and `lab_ns` is the first image's arrival, if one came.
+In a row with no sample (`sent` 0) all these are 0, the errors are unknown, and `lab_ns` is the first image's arrival, if one came; `time_of` says whose.
 
-**The lab's time.** `lab_ns` is this PC's calendar clock at the moment of `mid_ns`. **Where `sample_flags` has bit 2, or `sent` is 0, that
+**The lab's time.** `lab_ns` is this PC's calendar clock at the moment of `mid_ns`, an image of the eye that `time_of` names. **Where `sample_flags` has bit 2, or `sent` is 0, that
 moment is the image's arrival, not the exposure's middle**: about half an exposure and the camera's delay later. A count's first half second is so,
 and so is every row of a camera whose `image_delay_ms` nobody measured (above, and `time-messages.md`). `lab_error_ns` is the lab clock's largest
 error (`most_ns` of the last `lab_clock` line) while it is synchronized, plus `mid_pc_error_ns` where `lab_ns` is not an arrival, for that

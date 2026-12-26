@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "allocations.hpp"
@@ -92,6 +93,61 @@ TEST(Recorder, a_whole_session_is_written_and_closed) {
 /// **The program never waits for the disk**: here every thread of the recorder stands still, as at a drive that
 /// does not answer, and the caller goes on through far more than there is memory for. If it waited, this would
 /// never end.
+/// Version 2's bytes in the row that version 1 kept free: each is where the page says, and the row is as long as it was.
+TEST(Recorder, the_row_is_440_bytes_and_each_new_byte_is_where_the_page_says) {
+  ASSERT_EQ(bytes_of_row<Row>(), 440U);
+  Row row;
+  row.time_of = Eye::right, row.in_doubt = {17, 18};
+  row.eyes[0].found.flags = 1, row.eyes[1].found.flags = 2;
+  std::vector<std::byte> bytes(440);
+  pack_row(row, bytes);
+  const std::string page = text(fs::path(XGAZE_TESTS) / "../docs/contracts/xgaze-files.md");
+  // The column, where the row has it, where its table begins, and the byte it has here.
+  for (const auto& [name, on_page, at, base, is] : {std::tuple{"time_of", "time_of", 83U, 0U, 2U}, {"left_in_doubt", "left_in_doubt", 84U, 0U, 17U},
+                                                    {"right_in_doubt", "right_in_doubt", 85U, 0U, 18U}, {"left_found_flags", "found_flags", 263U, 88U, 1U},
+                                                    {"right_found_flags", "found_flags", 439U, 264U, 2U}}) {
+    EXPECT_EQ(RowsOnDisk::offset(name), at) << name;
+    EXPECT_EQ(std::to_integer<unsigned>(bytes[at]), is) << name;
+    EXPECT_NE(page.find("\n| " + std::to_string(at - base) + " | u8 | `" + on_page + "` |"), std::string::npos) << name;
+  }
+  EXPECT_EQ(std::to_integer<unsigned>(bytes[86]) + std::to_integer<unsigned>(bytes[87]), 0U) << "kept free";
+  EXPECT_NE(page.find("\n| 86 | u8 × 2 | `reserved` |"), std::string::npos);
+  // As a row begins: no image, no time, nothing found.
+  pack_row(Row{}, bytes);
+  EXPECT_EQ(std::to_integer<unsigned>(bytes[83]), 0U);
+  EXPECT_EQ(std::to_integer<unsigned>(bytes[84]), 254U);
+  EXPECT_EQ(std::to_integer<unsigned>(bytes[85]), 254U);
+  EXPECT_EQ(std::to_integer<unsigned>(bytes[263]) + std::to_integer<unsigned>(bytes[439]), 0U);
+}
+
+/// An image whose arrival is not known is named only where no other came: `time_of` is 0 where none came, and nowhere else.
+TEST(Recorder, a_row_without_a_sample_names_an_image_that_came_though_its_arrival_is_not_known) {
+  const Folder folder;
+  Rig rig(folder);
+  struct Case {
+    std::optional<std::int64_t> left, right;
+    unsigned is;
+  };
+  const std::vector<Case> cases{{5, 7, 1}, {7, 5, 2}, {5, 5, 1}, {0, 7, 2}, {7, 0, 1}, {0, 0, 1}, {0, std::nullopt, 1}, {std::nullopt, 0, 2}, {std::nullopt, std::nullopt, 0}, {5, 7, 1}};
+  for (std::uint64_t k = 0; k < cases.size(); ++k) {
+    for (const auto& [eye, arrived] : {std::pair{Eye::left, cases[k].left}, {Eye::right, cases[k].right}}) {
+      if (!arrived) continue;
+      ImageHeader header;
+      header.pulse = header.frame = k, header.eye = eye, header.arrived_ns = *arrived == 0 ? 0 : 1'000'000'000 + *arrived;
+      rig.recorder.came(eye, header, Recorder::kNoPlace, {0, 1});
+    }
+  }
+  ASSERT_TRUE(rig.end());
+  const RowsOnDisk rows(folder.session());
+  ASSERT_EQ(rows.size(), cases.size());
+  for (std::size_t k = 0; k < cases.size(); ++k) {
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "time_of"), cases[k].is) << k;
+    EXPECT_EQ(rows.at<std::int64_t>(k, "lab_ns") != 0, cases[k].left.value_or(0) + cases[k].right.value_or(0) != 0) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "left_in_doubt"), cases[k].left ? 255 : 254) << k;
+    EXPECT_EQ(rows.at<std::uint8_t>(k, "right_in_doubt"), cases[k].right ? 255 : 254) << k;
+  }
+}
+
 TEST(Recorder, the_caller_goes_on_though_every_writer_stands_still) {
   const Folder folder;
   Gate gate;

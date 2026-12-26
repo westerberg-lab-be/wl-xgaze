@@ -231,7 +231,7 @@ class Rows {
       row.mid_pc_ns = s.times.middle->ns;
       row.mid_pc_error_ns = static_cast<std::uint32_t>(std::clamp<std::int64_t>(s.times.middle->error_ns, 0, live::kErrorUnknown));
     }
-    row.lab = lab_(s.times.at_ns);
+    row.lab = lab_(s.times.at_ns), row.time_of = s.times.time_of;
     row.settings = settings_ = s.settings;
     row.gap = s.sample.gap, row.flags = s.sample.flags, row.barcode = s.sample.barcode, row.sent = s.sent;
     row.eyes[0].sent = s.sample.left, row.eyes[1].sent = s.sample.right;
@@ -339,6 +339,7 @@ class Rows {
     for (std::size_t k = 0; k < 2; ++k) {
       EyeRow& eye = row.eyes[k];
       const auto& r = open.refused[k];
+      row.in_doubt[k] = eye.came ? kUnchecked : kNoImage;
       if (eye.sent.fine_mark != Mark::good) eye.refused_fine = {f32(r[0]), f32(r[1])};
       if (eye.sent.coarse_mark != Mark::good) eye.refused_coarse = {f32(r[2]), f32(r[3])};
     }
@@ -353,13 +354,16 @@ class Rows {
     ++first_;
   }
 
-  /// No sample carried this pulse: what its images say, if any came, of when it was and of the line.
+  /// No sample carried this pulse: what its images say, if any came, of when it was, whose that is, and of the line. An image whose arrival is
+  /// not known is named only where no other came.
   void without_sample(Row& row) {
     std::int64_t first = 0;
-    for (const EyeRow& eye : row.eyes) {
-      if (!eye.came) continue;
-      const ImageHeader& h = eye.header;
-      if (h.arrived_ns != 0 && (first == 0 || h.arrived_ns < first)) first = h.arrived_ns;
+    for (std::size_t k = 0; k < 2; ++k) {
+      if (!row.eyes[k].came) continue;
+      const ImageHeader& h = row.eyes[k].header;
+      const bool sooner = h.arrived_ns != 0 && (first == 0 || h.arrived_ns < first);
+      if (sooner) first = h.arrived_ns;
+      if (sooner || row.time_of == Eye::not_stated) row.time_of = k == 0 ? Eye::left : Eye::right;
       if (row.barcode == live::Barcode::unknown) row.barcode = h.barcode;
       else if (h.barcode != live::Barcode::unknown && h.barcode != row.barcode) row.barcode = live::Barcode::unknown;
     }
@@ -946,6 +950,7 @@ struct Recorder::Work final : RowsTell {
         {"settings_number", setup.number},
         {"viewing", text_or_null(places.viewing)},
         {"byte_order", "little"},
+        {"pulse_from", "camera"},
         {"rows", described<Row>("live.bin")},
         {"exchanges", described<ExchangeRow>("exchanges.bin")},
         {"marks", {"good", "blink", "P1 lost", "P4 lost", "pupil lost", "late", "not believable", "no image"}},

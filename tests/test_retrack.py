@@ -33,7 +33,7 @@ EYES = ("left", "right")
 AGAIN = ("fine_x", "fine_y", "coarse_x", "coarse_y", "fine_confidence", "coarse_confidence", "pupil_mm", "lid_upper_mm", "lid_lower_mm", "p1_x", "p1_y",
          "refused_fine_x", "refused_fine_y", "refused_coarse_x", "refused_coarse_y", "found_p1_x", "found_p1_y", "found_p1_height", "found_p1_sigma_px",
          "found_p1_misfit", "found_p4_x", "found_p4_y", "found_p4_height", "found_p4_sigma_px", "found_p4_misfit", "found_pupil_x", "found_pupil_y",
-         "found_long_px", "found_short_px", "found_angle_rad", "found_noise_dn", "found_lid_upper_mm", "found_lid_lower_mm", "found_rays", "fine_mark",
+         "found_long_px", "found_short_px", "found_angle_rad", "found_noise_dn", "found_lid_upper_mm", "found_lid_lower_mm", "found_rays", "found_flags", "fine_mark",
          "coarse_mark", "judged_fine_mark", "judged_coarse_mark", "blink_padded")
 
 
@@ -65,6 +65,31 @@ def again(folder: Path, *more, session=None, storage=None, says=0, **how) -> sub
 
 def live_of(folder: Path) -> files.Session:
     return files.open(folder / "one" / "xgaze" / "1", folder / "storage")
+
+
+def test_why_p1_was_not_given_is_read_again_from_video_only(tmp_path):
+    """Two spots alike from image 10 on, after 5 images without an eye: bit 0 of `found_flags`. Without the video nobody looked, and it is 0."""
+    state, rng = simeyes.State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=0.0), np.random.default_rng(6)
+    one, two = simeyes.light(sessions.CAMERA, simeyes.Eye(), state), two_p1s(sessions.CAMERA, simeyes.Eye(), state, 0.7)
+    none = simeyes.light(sessions.CAMERA, replace(simeyes.Eye(), p1_over_p4=0.0), state)
+    lights = [one] * 5 + [none] * 5 + [two] * 30
+    for eye in (Eye.LEFT, Eye.RIGHT):
+        rawvideo.write(tmp_path / f"{eye.name.lower()}.ximg", (rawvideo.Record(
+            eye, 1, 7000 + k, 100 + k, 40_000 + k * sessions.MS, 950_000, sessions.WIDE, sessions.HIGH, sessions.START_NS + k * sessions.MS,
+            simeyes.expose(sessions.CAMERA, light, rng).tobytes()) for k, light in enumerate(lights)))
+    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path))
+    sessions.record(tmp_path, "one")
+    again(tmp_path)
+    live, video = live_of(tmp_path).rows, improved.open(tmp_path / "storage" / "one" / "1")
+    no_video(tmp_path)
+    again(tmp_path)
+    without = improved.open(tmp_path / "storage" / "one" / "1").rows
+    means = {c["name"]: c["means"] for c in video.about["rows"]["columns"]}
+    assert means["time_of"].startswith("as in live.bin") and not means["left_found_flags"].startswith("as in live.bin")
+    for eye in EYES:
+        assert live[f"{eye}_found_flags"].tolist() == [0] * 10 + [1] * 30
+        assert video.rows[f"{eye}_found_flags"].tolist() == [0] * 10 + [1] * 30
+        assert not without[f"{eye}_found_flags"].any() and not (without[f"{eye}_source"] == Source.VIDEO).any()
 
 
 def no_video(folder: Path, eye="*", but=()) -> None:

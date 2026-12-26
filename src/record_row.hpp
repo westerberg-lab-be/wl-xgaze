@@ -30,7 +30,10 @@ struct FoundRow {
   std::array<float, 2> axes_px{kNone, kNone};
   float angle_rad = kNone, noise_dn = kNone, lid_upper_mm = kNone, lid_lower_mm = kNone;
   std::uint16_t rays = 0;
+  std::uint8_t flags = 0;  ///< why there is no P1: `kTwoAlike`, `kTooDim`
 };
+
+inline constexpr std::uint8_t kTwoAlike = 1, kTooDim = 2;
 
 inline FoundRow as_row(const Found& f) {
   const auto f32 = [](double value) { return static_cast<float>(value); };
@@ -41,9 +44,14 @@ inline FoundRow as_row(const Found& f) {
   out.p4_height = f32(f.p4_height), out.p4_sigma_px = f32(f.p4_sigma_px), out.p4_misfit = f32(f.p4_misfit);
   out.angle_rad = f32(f.angle_rad), out.noise_dn = f32(f.noise_dn);
   out.lid_upper_mm = f32(f.lid_upper_mm), out.lid_lower_mm = f32(f.lid_lower_mm);
+  out.flags = static_cast<std::uint8_t>((f.p1_two ? kTwoAlike : 0) | (f.p1_too_dim ? kTooDim : 0));
   out.rays = static_cast<std::uint16_t>(std::clamp(f.rays_used, 0, 0xFFFF));
   return out;
 }
+
+/// Of an eye's image, by how many pulses its number may be wrong: these two say that no image came, and that nobody checks it. Without an eye
+/// box there are no others.
+inline constexpr std::uint8_t kNoImage = 254, kUnchecked = 255;
 
 struct EyeRow {
   bool came = false;
@@ -68,6 +76,8 @@ struct Row {
   Sent sent = Sent::none;
   std::uint8_t flags = 0;
   live::Barcode barcode = live::Barcode::unknown;
+  Eye time_of = Eye::not_stated;  // whose image mid_ns and lab_ns are of; not stated: no image came
+  std::array<std::uint8_t, 2> in_doubt{kNoImage, kNoImage};
   std::array<EyeRow, 2> eyes;
 };
 
@@ -133,7 +143,8 @@ void eye_columns(Visit&& visit, std::string_view eye, const EyeRow& e) {
   one({"barcode", "", "", "the barcode line as this camera read it: 0 low, 1 high, 2 unknown"}, e.header.barcode);
   one({"blink_padded", "", "", "1 from blink_pad.before_ms before a judged blink to blink_pad.after_ms after it"},
       flag(e.blink_padded));
-  one({"reserved", "", "", "0"}, std::array<std::uint8_t, 1>{});
+  one({"found_flags", "", "", "why this image gave no P1. Bit 0: two spots could each be it; bit 1: the spot that would be it is too dim beside what P1 was; 0 where nobody looked"},
+      e.found.flags);
 }
 
 /// Every column in its order, with its value in `row`. Widest first in each part, so each lies on its own width.
@@ -164,7 +175,15 @@ void columns(Visit&& visit, const Row& row) {
   one({"sample_flags", "", "", "as sent. Bit 0: both eyes in step; bit 1: the clock is trusted; bit 2: mid_ns is arrival time"},
       row.flags);
   one({"barcode", "", "", "the barcode line: 0 low, 1 high, 2 unknown or the two cameras differ"}, row.barcode);
-  one({"reserved", "", "", "0"}, std::array<std::uint8_t, 5>{});
+  const std::uint8_t time_of = row.time_of == Eye::left ? 1 : row.time_of == Eye::right ? 2 : 0;
+  one({"time_of", "", "", "whose image mid_ns and lab_ns are of: 1 left, 2 right; 0 neither eye's image came"}, time_of);
+  one({"left_in_doubt", "", "",
+       "by how many pulses the left image's pulse may be wrong: 0 proved, 1 to 252 so many, 253 that or more, or no bound known; 254 no image of this eye came; 255 nobody checks it (pulse_from)"},
+      row.in_doubt[0]);
+  one({"right_in_doubt", "", "",
+       "by how many pulses the right image's pulse may be wrong: 0 proved, 1 to 252 so many, 253 that or more, or no bound known; 254 no image of this eye came; 255 nobody checks it (pulse_from)"},
+      row.in_doubt[1]);
+  one({"reserved", "", "", "0"}, std::array<std::uint8_t, 2>{});
   eye_columns(visit, "left_", row.eyes[0]);
   eye_columns(visit, "right_", row.eyes[1]);
 }

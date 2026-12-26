@@ -150,15 +150,17 @@ New column in the row, from the free bytes:
 
 | Name | Offset | Type | Unit | Meaning | Null when |
 |---|---|---|---|---|---|
-| `time_of` | 83 | u8 | – | Whose image `mid_ns`, `mid_pc_ns` and `lab_ns` were taken from: 1 left, 2 right | 0: neither eye's image came, so the row has no time |
+| `time_of` | 83 | u8 | – | Whose image `mid_ns` and `lab_ns` are of: 1 left, 2 right. **[changed 2026-12-27]** Not always `mid_pc_ns` (below) | 0: neither eye's image came, so the row has no time |
 
 The four bytes after it stay reserved and 0. **[new 2026-12-25]** The first two of them, 84 and 85, are now `left_in_doubt` and `right_in_doubt` (§22). `time_of` records what was done, and nothing about the two eyes against each other. So it stays right whatever is found out later.
 
 | Case | `time_of` | `mid_ns` |
 |---|---|---|
-| The middle of the exposure was known | The eye whose camera's clock gave the smaller error | That middle |
-| It was not known, so an arrival was sent (flag bit 2). Also while the eyes are proven or suspected to be apart | The eye whose image came first; if only one came, that one | That arrival, with flag bit 0 off while apart, as in version 1 |
-| No sample was sent (`sent` 0), but an image came | The eye whose image came first | 0, as in version 1. `lab_ns` is that image's arrival |
+| The middle of the exposure was known | The eye whose camera's clock gave the smaller error. **[changed 2026-12-27]** Left where the errors are equal | That middle |
+| It was not known, so an arrival was sent (flag bit 2). Also while the eyes are proven or suspected to be apart | **[changed 2026-12-27]** The first among the eyes measured in time for the sample; left where both arrived at the same ns. An image measured too late is not in the sample, so its arrival is not the one sent, though it may have come before the other | That arrival, with flag bit 0 off while apart, as in version 1 |
+| No sample was sent (`sent` 0), but an image came | The eye whose image came first. **[changed 2026-12-27]** Left where both came at the same ns | 0, as in version 1. `lab_ns` is that image's arrival |
+
+**[changed 2026-12-27] `time_of` does not cover `mid_pc_ns` where flag bit 2 is on.** While the rig's clock is not known, or without a rig, the sample carries an arrival though this PC knows the exposure's middle. `mid_pc_ns` then has that middle, chosen by the table's first line, and may be the other eye's. The row does not say whose it is. Where both cameras' clocks gave one, the two lay within the sum of their errors and 0.02 ms of each other, or `mid_pc_ns` would be 0.
 
 **`time_of` can change from row to row**, also in an apart stretch: where the other eye's image did not come, the time is from the eye behind. In an `apart` stretch the eye behind was exposed `triggers` periods **after** the other eye in the same row, whichever eye `time_of` names. A time of the one is turned into a time of the other by that.
 

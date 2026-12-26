@@ -621,7 +621,8 @@ class EyeReader {
     eye.found = as_row(found);
     const auto f32 = [](double v) { return static_cast<float>(v); };
     if (source == Source::patches) {
-      // The pupil and the lids are as they were found live: good for judging the reflections, and read again by nobody.
+      // The pupil and the lids are as they were found live: good for judging the reflections, and read again by nobody. Nor does anybody choose
+      // a P1 here, so nothing says why there is none.
       FoundRow only;
       only.p1 = eye.found.p1, only.p1_height = eye.found.p1_height, only.p1_sigma_px = eye.found.p1_sigma_px, only.p1_misfit = eye.found.p1_misfit;
       only.p4 = eye.found.p4, only.p4_height = eye.found.p4_height, only.p4_sigma_px = eye.found.p4_sigma_px, only.p4_misfit = eye.found.p4_misfit;
@@ -693,7 +694,7 @@ class EyeReader {
 // What is written --------------------------------------------------------------------------------------------------------------
 
 /// One eye's columns that reading again does not touch.
-const std::set<std::string_view> kAsLive{"frame", "camera_ns", "arrived_ns", "exposure_ns", "torsion_deg", "came", "said_by", "lamp", "barcode", "reserved"};
+const std::set<std::string_view> kAsLive{"frame", "camera_ns", "arrived_ns", "exposure_ns", "torsion_deg", "came", "said_by", "lamp", "barcode"};
 
 /// A row as `live.bin` has it, with what was read again in its place, and after it where each eye's numbers come from.
 class Rows {
