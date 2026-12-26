@@ -5,8 +5,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -21,8 +23,9 @@ namespace {
 bool nothing(const Found& f) {
   const std::array all{f.pupil[0], f.pupil[1], f.axes_px[0], f.axes_px[1], f.angle_rad, f.p1[0], f.p1[1], f.p1_height,
                        f.p1_sigma_px, f.p1_misfit, f.p4[0], f.p4[1], f.p4_height, f.p4_sigma_px, f.p4_misfit, f.noise_dn,
-                       f.lid_upper_mm, f.lid_lower_mm};
-  return f.rays_used == 0 && std::ranges::all_of(all, [](double v) { return std::isnan(v); });
+                       f.lid_upper_mm, f.lid_lower_mm, f.outline_from[0], f.outline_from[1]};
+  const auto none = [](double v) { return std::isnan(v); };
+  return f.rays_used == 0 && f.outline_used == 0 && std::ranges::all_of(all, none) && std::ranges::all_of(f.outline_distance, none);
 }
 
 TEST(Finder, FindsAnEyeWithoutAskingForMemory) {
@@ -60,6 +63,31 @@ TEST(Finder, FindsNothingInBlackWhiteOrNoise) {
   }
   const std::size_t before = allocations();
   for (std::size_t k = 0; k < pictures.size(); ++k) EXPECT_TRUE(nothing(finder.find(pictures[k]))) << k;
+  EXPECT_EQ(allocations(), before);
+}
+
+/// The plain eye's pupil is a disc of 70 px. Its outline comes with every picture, asks for no memory, and goes when the pupil does.
+TEST(Finder, GivesTheOutlineWithoutAskingForMemory) {
+  Finder finder(Settings{}, kWide, kHigh, kUm);
+  const Picture picture = eye(), moved = eye(230, 150), black(picture.size(), 0);
+  const std::size_t before = allocations();
+  for (int k = 0; k < 300; ++k) {
+    const bool first = k % 3 == 0;
+    const Found found = finder.find(first ? picture : k % 3 == 1 ? moved : black);
+    if (k % 3 == 2) {
+      ASSERT_TRUE(nothing(found)) << k;
+      continue;
+    }
+    ASSERT_EQ(std::popcount(found.outline_used), found.rays_used) << k;
+    ASSERT_GE(found.rays_used, 60) << k;
+    for (std::size_t way = 0; way < kOutlineRays; ++way) {
+      const double turn = static_cast<double>(way) * 2 * std::numbers::pi / kOutlineRays, away = found.outline_distance[way];
+      if (!(found.outline_used >> way & 1)) continue;
+      const double x = found.outline_from[0] + away * std::cos(turn) - (first ? 200 : 230);
+      const double y = found.outline_from[1] + away * std::sin(turn) - (first ? 170 : 150);
+      ASSERT_NEAR(std::hypot(x, y), 70, 1.2) << k << ", direction " << way;
+    }
+  }
   EXPECT_EQ(allocations(), before);
 }
 

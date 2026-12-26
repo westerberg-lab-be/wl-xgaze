@@ -98,7 +98,7 @@ def look(
 
 
 def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
-    command = [program("xgaze-find"), "--um-per-px", repr(um), "--rate-hz", repr(rate_hz)] + ["--alone"] * alone
+    command = [program("xgaze-find"), "--um-per-px", repr(um), "--rate-hz", repr(rate_hz), "--outline"] + ["--alone"] * alone
     if (settings, limits) != (Settings(), validity.Limits()):
         file = tmp / "settings.toml"
         file.write_text(settings_text(settings, limits), encoding="utf-8")
@@ -130,6 +130,8 @@ def _look_cpp(pictures, um, rate_hz, settings, limits, tmp, alone):
             lid_upper_mm=v["lid_upper_mm"], lid_lower_mm=v["lid_lower_mm"],
             p1_smear_px=v["p1_smear_px"], p4_smear_px=v["p4_smear_px"], p4_stretch_px=v["p4_stretch_px"], p1_dim=v["p1_dim"] == 1, p1_two=v["p1_two"] == 1,
             p1_too_dim=v["p1_too_dim"] == 1,
+            outline_from=(v["outline_x"], v["outline_y"]), outline_distance=tuple(v[f"outline_{k}"] for k in range(finder.OUTLINE_RAYS)),
+            outline_used=int(row["outline_used"]),  # a double does not hold 64 bits
         ))
         judged.append(Judged(
             Mark(int(v["fine_mark"])), Mark(int(v["coarse_mark"])), (v["fine_x"], v["fine_y"]),
@@ -202,4 +204,5 @@ def is_nothing(found: Found) -> bool:
     numbers = (*found.pupil, *found.axes_px, found.angle_rad, *found.p1, found.p1_height, found.p1_sigma_px,
                found.p1_misfit, *found.p4, found.p4_height, found.p4_sigma_px, found.p4_misfit, found.noise_dn,
                found.lid_upper_mm, found.lid_lower_mm)
-    return found.rays_used == 0 and all(map(math.isnan, numbers))
+    outline = (*found.outline_from, *found.outline_distance)
+    return found.rays_used == 0 and found.outline_used == 0 and all(map(math.isnan, (*numbers, *outline)))

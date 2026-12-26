@@ -689,7 +689,17 @@ struct Finder::Work {
     return {count, agree};
   }
 
-  std::optional<std::pair<Ellipse, int>> pupil(Point rough, const Levels& levels) {
+  /// The pupil's ellipse, how many rays end on it, and the outline, as `Found` has them. The outline is kept here, since the next dark
+  /// place that is looked at writes over `away` and `on`.
+  struct Traced {
+    Ellipse ellipse;
+    int used;
+    Point from;
+    std::array<double, kOutlineRays> distance;
+    std::uint64_t used_bits;
+  };
+
+  std::optional<Traced> pupil(Point rough, const Levels& levels) {
     constexpr std::array one{0.0};
     edges(rough, levels, one);
     std::optional<Ellipse> best;
@@ -718,7 +728,16 @@ struct Finder::Work {
     }
     const int used = agreement(*best, center).first;
     if (!(used >= s.edge_part * rays)) return {};
-    return std::pair{*best, used};
+    const Found none;
+    Traced out{*best, used, none.outline_from, none.outline_distance, 0};
+    if (rays == kOutlineRays) {
+      out.from = center;
+      for (std::size_t k = 0; k < kOutlineRays; ++k) {
+        out.distance[k] = away[k];
+        if (on[k]) out.used_bits |= std::uint64_t{1} << k;
+      }
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------------------- 3. the lids
@@ -1345,14 +1364,14 @@ struct Finder::Work {
     int looked = 0;
     Point rough{};
     Levels levels{};
-    std::optional<std::pair<Ellipse, int>> fitted;
+    std::optional<Traced> fitted;
     dark_places(std::isfinite(last.pupil[0] + last.p1[0]), {last.pupil[0], last.pupil[1]}, [&](Point at, const Levels& around, bool is_near) {
       if (looked++ == 0) rough = at, levels = around;
       const auto here = pupil(at, around);
       if (!here) return false;
-      full_spots({here->first.x, here->first.y});
+      full_spots({here->ellipse.x, here->ellipse.y});
       // The near look began at the rim of a pupil that jumped so far, and may have traced it badly.
-      const bool jumped = is_near && std::hypot(here->first.x - last.pupil[0], here->first.y - last.pupil[1]) > px(kPupilNearMm);
+      const bool jumped = is_near && std::hypot(here->ellipse.x - last.pupil[0], here->ellipse.y - last.pupil[1]) > px(kPupilNearMm);
       // Where the last P1 was dim, this one need not have full pixels either.
       const bool taken = !jumped && (spot_count > 0 || (is_near && last.p1_dim));
       if (taken || !fitted) rough = at, levels = around, fitted = here;
@@ -1369,11 +1388,12 @@ struct Finder::Work {
     std::optional<Ellipse> edge_of;
     Point middle = rough;
     if (fitted) {
-      const Ellipse& e = *(edge_of = fitted->first);
+      const Ellipse& e = *(edge_of = fitted->ellipse);
       middle = {e.x, e.y};
       const auto [upper, lower] = lids(e, e.x, levels);
       out.pupil = middle, out.axes_px = {2 * e.wide, 2 * e.narrow}, out.angle_rad = e.angle;
-      out.rays_used = fitted->second, out.lid_upper_mm = upper, out.lid_lower_mm = lower;
+      out.rays_used = fitted->used, out.lid_upper_mm = upper, out.lid_lower_mm = lower;
+      out.outline_from = fitted->from, out.outline_distance = fitted->distance, out.outline_used = fitted->used_bits;
     }
     // Where P1 should be, if it was believed in the image before: as far from the pupil's center as it was then.
     std::optional<Point> place;

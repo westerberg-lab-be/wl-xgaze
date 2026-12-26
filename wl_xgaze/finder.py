@@ -17,6 +17,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 NAN2 = (math.nan, math.nan)
+#: The outline has this many directions: as many as `pupil_rays` has unless it is set otherwise, and then there is no outline.
+OUTLINE_RAYS = 64
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,14 @@ class Found:
     #: without full pixels is held to it (`_dim_is_p1`).
     p1_was: float = math.nan
     p4_was: float = math.nan  # and P4, in the last such picture that had one to tell by
+    #: The pupil's outline, for the files: how far, in px, the pupil's edge lies from `outline_from` in each direction. Direction k points
+    #: along (cos, sin) of k x 360/64 degrees, x to the right and y down. NaN where no edge was found, or where one was found and dropped,
+    #: because it is far from those beside it. Bit k of `outline_used` says that the edge in direction k lies on the ellipse above; there are
+    #: `rays_used` such bits. An edge can be there and not be used, as at a lid.
+    #: Ours (2026-12-26): these are the edges of the finder's own last look, as it had them, and nothing is measured anew for them.
+    outline_from: tuple[float, float] = NAN2
+    outline_distance: tuple[float, ...] = (math.nan,) * OUTLINE_RAYS
+    outline_used: int = 0
 
 
 def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Found | None = None, held: bool = False) -> Found:
@@ -125,30 +135,30 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
     last = previous.pupil if previous is not None and math.isfinite(previous.pupil[0] + previous.p1[0]) else None
     first = taken = None
     for (rough, levels), near in look.dark_places(last):
-        first = first or (rough, levels, None, 0)
-        pupil, rays_used = look.pupil(rough, levels)
+        first = first or (rough, levels, None, {})
+        pupil, edges = look.pupil(rough, levels)
         if pupil is None:
             continue
         jumped = near and math.dist((pupil.x, pupil.y), last) > look.px(PUPIL_NEAR_MM)
         # Where the last P1 was dim, this one need not have full pixels either.
         if not jumped and (look.full_spots((pupil.x, pupil.y)) or (near and previous.p1_dim)):
-            taken = (rough, levels, pupil, rays_used)
+            taken = (rough, levels, pupil, edges)
             break
-        taken = taken or (rough, levels, pupil, rays_used)
+        taken = taken or (rough, levels, pupil, edges)
     held = held and previous is not None and math.isfinite(previous.p1[0] + previous.pupil[0])
     was = math.nan if previous is None else previous.p1_height if held else previous.p1_was
     p4_was = math.nan if previous is None else previous.p4_height if held and _tells(
         previous.p4_height, previous.p4_misfit, previous.p4_sigma_px, look, previous.noise_dn) else previous.p4_was
     if first is None:
         return Found(p1_was=was, p4_was=p4_was)
-    rough, levels, pupil, rays_used = taken or first
+    rough, levels, pupil, edges = taken or first
     seen: dict = {"noise_dn": levels.noise, "p1_was": was, "p4_was": p4_was}
     upper = math.nan
     if pupil is not None:
         upper, lower = look.lids(pupil, pupil.x, levels)
         seen |= dict(
             pupil=(pupil.x, pupil.y), axes_px=(2 * pupil.long, 2 * pupil.short), angle_rad=pupil.angle,
-            rays_used=rays_used, lid_upper_mm=upper, lid_lower_mm=lower,
+            lid_upper_mm=upper, lid_lower_mm=lower, **edges,
         )
     middle = rough if pupil is None else (pupil.x, pupil.y)
     # Where P1 should be, if it was believed in the image before: as far from the pupil's center as it was then.
@@ -629,8 +639,9 @@ class _Look:
 
     # 2. The pupil's edge
 
-    def pupil(self, rough: tuple[float, float], levels: _Levels) -> tuple[_Ellipse | None, int]:
-        """The ellipse through the pupil's edge, and how many rays end on it. Lids cut the edge off above
+    def pupil(self, rough: tuple[float, float], levels: _Levels) -> tuple[_Ellipse | None, dict]:
+        """The ellipse through the pupil's edge; and, as `Found` names them, how many rays end on it and the outline: where
+        each ray of the last look ends, from the center that look began at. Lids cut the edge off above
         and below, so it is first fitted with several arcs there left out, and the one that most rays
         agree with is kept."""
         away, dx, dy = self._edges(rough, levels, (0.0,))
@@ -645,7 +656,7 @@ class _Look:
                 if agree > most:
                     best, most = fitted, agree
         if best is None:
-            return None, 0
+            return None, {}
         # Again from the ellipse's own center, so the rays are spread evenly along the edge.
         center = (best.x, best.y)
         beside = self.px(BESIDE_RAY_MM)
@@ -655,10 +666,16 @@ class _Look:
             # A ray beside one that misses is left out too: a lid leaves the pupil's edge gradually.
             best = self._through(center, away, dx, dy, on & np.roll(on, 1) & np.roll(on, -1))
             if best is None:
-                return None, 0
+                return None, {}
         on, _ = self._on(best, center, away, dx, dy)
         used = int(on.sum())
-        return (best, used) if used >= self.s.edge_part * self.s.pupil_rays else (None, 0)
+        if not used >= self.s.edge_part * self.s.pupil_rays:
+            return None, {}
+        edges: dict = {"rays_used": used}
+        if self.s.pupil_rays == OUTLINE_RAYS:
+            edges |= dict(outline_from=center, outline_distance=tuple(away.tolist()),
+                          outline_used=sum(1 << k for k in np.flatnonzero(on).tolist()))
+        return best, edges
 
     def _edges(self, start, levels: _Levels, lines: tuple[float, ...]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Along each ray from `start`: how far, in px, the dark ends, or NaN. Each ray is the mean of

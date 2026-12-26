@@ -20,8 +20,8 @@
 namespace {
 
 constexpr const char* kUsage =
-    "xgaze-find --width W --height H --um-per-px U [--settings FILE] [--rate-hz R] [--alone] [--time PASSES]\n"
-    "           < pictures > rows.csv\n"
+    "xgaze-find --width W --height H --um-per-px U [--settings FILE] [--rate-hz R] [--alone] [--outline]\n"
+    "           [--time PASSES] < pictures > rows.csv\n"
     "xgaze-find --um-per-px U --rate-hz R --judge [--settings FILE] < findings > rows.csv\n"
     "xgaze-find [--settings FILE] --print-settings\n"
     "xgaze-find --width W --height H --um-per-px U --rate-hz R --suggest [--settings FILE] < pictures > settings\n"
@@ -30,6 +30,7 @@ constexpr const char* kUsage =
     "--settings   lines of `name = number`, or `name = [numbers]`; what it leaves out keeps its default\n"
     "--rate-hz    also judge each picture, as pictures 0, 1, 2... of one eye at this rate\n"
     "--alone      each picture as the first ever seen: nothing carried over from the one before\n"
+    "--outline    also the pupil's outline, at the end of each row\n"
     "--judge      instead, only judge: each line in is a pulse and then what was found, the numbers of a row in its order\n"
     "--time       instead, go through the pictures this many times and print the nanoseconds each took\n"
     "--suggest    instead, all the settings as they are suggested from these pictures, with the reasons as comments\n";
@@ -86,7 +87,7 @@ void print_settings(All& all) {
   }
 }
 
-void print_row(const xgaze::Found& f, const xgaze::live::EyeSample* e) {
+void print_row(const xgaze::Found& f, const xgaze::live::EyeSample* e, bool outline = false) {
   for (const double v : {f.pupil[0], f.pupil[1], f.axes_px[0], f.axes_px[1], f.angle_rad}) std::printf("%.17g,", v);
   std::printf("%d", f.rays_used);
   for (const double v : {f.p1[0], f.p1[1], f.p1_height, f.p1_sigma_px, f.p1_misfit, f.p4[0], f.p4[1], f.p4_height,
@@ -98,6 +99,10 @@ void print_row(const xgaze::Found& f, const xgaze::live::EyeSample* e) {
     for (const float v : {e->fine[0], e->fine[1], e->coarse[0], e->coarse[1], e->fine_confidence, e->coarse_confidence,
                           e->pupil_mm})
       std::printf(",%.9g", v);
+  }
+  if (outline) {
+    std::printf(",%.17g,%.17g,%llu", f.outline_from[0], f.outline_from[1], static_cast<unsigned long long>(f.outline_used));
+    for (const double v : f.outline_distance) std::printf(",%.17g", v);
   }
   std::putchar('\n');
 }
@@ -134,13 +139,15 @@ int judge_lines(xgaze::Judge judge, double um) {
 
 int run(std::span<char*> args) {
   std::map<std::string, std::string> given;
-  bool print = false, alone = false, suggest = false, only_judge = false;
+  bool print = false, alone = false, suggest = false, only_judge = false, outline = false;
   for (std::size_t k = 1; k < args.size(); ++k) {
     const std::string name = args[k];
     if (name == "--print-settings") {
       print = true;
     } else if (name == "--alone") {
       alone = true;
+    } else if (name == "--outline") {
+      outline = true;
     } else if (name == "--judge") {
       only_judge = true;
     } else if (name == "--suggest") {
@@ -208,16 +215,21 @@ int run(std::span<char*> args) {
     return 0;
   }
 
-  std::printf("%s%s\n", kNames, judging ? kJudged : "");
+  std::printf("%s%s", kNames, judging ? kJudged : "");
+  if (outline) {
+    std::printf(",outline_x,outline_y,outline_used");
+    for (int k = 0; k < xgaze::kOutlineRays; ++k) std::printf(",outline_%d", k);
+  }
+  std::putchar('\n');
   std::size_t got = 0;
   for (std::uint64_t k = 0; (got = std::fread(image.data(), 1, image.size(), stdin)) == image.size(); ++k) {
     if (alone) finder = new_finder(), judge = new_judge();
     const xgaze::Found found = finder.find(image, judge.p1_held(k));
     if (judging) {
       const auto sample = judge.judge(found, um, k);
-      print_row(found, &sample);
+      print_row(found, &sample, outline);
     } else {
-      print_row(found, nullptr);
+      print_row(found, nullptr, outline);
     }
   }
   if (got != 0) throw std::invalid_argument("the last picture is cut short");
