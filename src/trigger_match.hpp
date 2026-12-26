@@ -203,7 +203,10 @@ class TriggerMatch {
     std::uint32_t late = 0;   // so many on end
     std::uint64_t first = 0;  // the pulse of the first of them
     std::int64_t least = 0;   // and the least of their times
-    std::int64_t before = kNone;  // the usual time before it became a later one
+    // The usual time before it became a later one. It is let go when images come as soon as that again, so never in this count where they no longer
+    // can: the two clocks drifted apart by half a period meanwhile, or the delay went down only part of the way. A clock set forward at a missed
+    // trigger is silent then (XY-156).
+    std::int64_t before = kNone;
     static constexpr std::int64_t kNone = std::numeric_limits<std::int64_t>::max();
     void reset() noexcept { floor.reset(), late = 0, before = kNone; }
     std::int64_t quickest() const noexcept { return std::min(before, floor.known() ? floor.least() : kNone); }
