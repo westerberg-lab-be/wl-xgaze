@@ -223,6 +223,32 @@ def test_a_camera_clock_set_forward_is_said_and_costs_no_row(tmp_path, periods):
     assert told(session, "trigger_unsure") == []
 
 
+def test_a_camera_clock_set_forward_at_a_missed_trigger_is_said(tmp_path):
+    """XY-121: the right camera misses trigger 400 and its clock is set forward by 2 periods at the next image. Before 2026-12-25 that read
+    as three triggers missed, and nothing said so: the eye stood 2 late for the rest of the count. Now it is said, and the image takes the
+    count's step, so the eye stands one early from that line on, by the trigger that was missed."""
+    session = triggered(tmp_path, missed={Eye.RIGHT: {400}}, clock={Eye.RIGHT: lambda t: 2_000_000 if t > 400 else 0}, triggers=800)
+    rows = session.rows
+    assert clock_lines(session) == [("right", 400, 1, FORWARD)]
+    assert told(session, "trigger_unsure") == []
+    both = (rows.left_came == 1) & (rows.right_came == 1)
+    apart = rows.right_frame[both].astype(int) - rows.left_frame[both].astype(int)
+    assert rows.pulse[both].tolist() == list(range(799)) and (apart == 0).all(), "both by their counts, which one missed trigger parts"
+
+
+LATER = ("this camera's images have come a whole number of periods later after their exposures than before, 256 of them on end: if it missed a "
+         "trigger as its clock was set back, this image and this count's after it stand a trigger early")
+
+
+def test_a_camera_whose_images_come_a_period_later_for_good_is_said(tmp_path):
+    """The right camera misses trigger 100 and its clock is set back a period at the next image. Its count and its clock then both say one
+    step, and nothing can be seen at the time. What is left is that its images come a period later from then on, said once."""
+    session = triggered(tmp_path, missed={Eye.RIGHT: {100}}, clock={Eye.RIGHT: lambda t: -1_000_000 if t > 100 else 0}, triggers=450)
+    lines = [(e["eye"], e["pulse"], e["count"], round(e["value"], 3), e["why"]) for e in session.events if e["event"] == "trigger_unsure"]
+    assert lines == [("right", 100, 1, 1.0, LATER)]
+    assert told(session, "camera_clock_set") == []
+
+
 @pytest.mark.parametrize("step_ns", [300_000, 2_000_000])
 def test_a_clock_set_forward_on_a_camera_with_a_known_delay_is_its_clock_s_to_say(tmp_path, step_ns):
     """Review I3: with the camera's delay known and its clock learned, `CameraClock` finds the right camera's clock set forward at

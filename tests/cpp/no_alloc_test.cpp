@@ -23,8 +23,10 @@ using namespace std::chrono_literals;
 /// Both eyes' images from the simulated camera, through every thread to a socket. In step, so all 10,000 of
 /// each are found; some hold no eye, some an eye elsewhere, one in 50 never comes and one in 70 comes late. `stepped`: from
 /// image 700 the left camera's clock is 0.6 of a period early, which its clock cannot place (`trigger_unsure`), and the right's
-/// 3 periods, back (`camera_clock_set`). `broken_every`: one image in so many comes incomplete.
-void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock& clock, bool stepped = false, std::uint64_t broken_every = 0) {
+/// 3 periods, back (`camera_clock_set`). `broken_every`: one image in so many comes incomplete. `later`: from the first image after 700 that
+/// never comes, both clocks are a period early, so the images come a period later for good.
+void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock& clock, bool stepped = false, std::uint64_t broken_every = 0,
+                          bool later = false) {
   const CameraFacts facts{"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25};
   const std::vector<Picture> pictures{eye(), eye(), eye(203, 168), eye(), Picture(kWide * kHigh, 20), eye(), eye(260, 120)};
   std::array<std::uint64_t, 2> broken{};
@@ -32,6 +34,11 @@ void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock
     Faults faults{.drop_every = 50, .late_every = 70, .late_ms = 0.7, .die_at = images, .broken_every = broken_every, .rng_seed = seed};
     for (std::uint64_t k = 0; k < images; ++k) broken[seed - 1] += faults.breaks(k) && !faults.drops(k);
     if (stepped) faults.clock_step_at = 700, faults.clock_step_ns = seed == 1 ? -600'000 : -3'000'000;
+    if (later) {
+      std::uint64_t at = 700;
+      while (!faults.drops(at)) ++at;
+      faults.clock_step_at = at, faults.clock_step_ns = -1'000'000;
+    }
     return std::make_unique<SimCamera>(facts, pictures, 1000, faults, clock);
   };
   UdpEnd listener;
@@ -96,6 +103,22 @@ TEST(NoAlloc, NorWhileRecording) {
   const std::string events = text(folder.session() / "events.jsonl");
   EXPECT_NE(events.find("\"event\":\"trigger_unsure\""), std::string::npos);
   EXPECT_NE(events.find("\"event\":\"camera_clock_set\""), std::string::npos);
+}
+
+/// Nor for the line that says a camera's images come a period later for good.
+TEST(NoAlloc, NorWhenImagesComeLaterForGood) {
+  const Folder folder;
+  SteppedClock clock(1'000'000'000);
+  RecordLimits limits = roomy();
+  limits.at_thread_start = [] { leave_this_thread_out(); };
+  Recorder recorder(folder.places(), small_setup(), Keep::full, limits, clock);
+  recorder.stop_video("a test");
+  through_every_thread(2'000, &recorder, clock, false, 0, true);
+  recorder.close();
+  while (!recorder.wait(1s)) {
+  }
+  const std::string events = text(folder.session() / "events.jsonl");
+  EXPECT_NE(events.find("a whole number of periods later"), std::string::npos);
 }
 
 /// The same with the rig asked the time and every sample put on its clock: the asking thread is one of the path's.

@@ -17,7 +17,10 @@
 /// missed, so where the clock says more triggers than the count, the image's arrival must agree: one that came half a period
 /// or more sooner after its exposure than this camera's recent quickest was stamped by a clock that was set. Where nothing can
 /// say, the count is taken and that is said: never a guess. `docs/contracts/xeyes-files.md` ("Which pulse an image is") has the
-/// rules. One thread, the camera's receiving one; nothing allocates, every call is a few sums.
+/// rules of version 1 of the files. Since 2026-12-25 (XY-121) two things are more than it says, both ours, with no paper behind them:
+/// that sign of a clock set forward also counts where the image came later than the count says, as it does if its camera missed a
+/// trigger at that moment (`forward`); and images that come a whole period later for good are said (`Usual`). One thread, the
+/// camera's receiving one; nothing allocates, every call is a few sums.
 namespace xgaze {
 
 // g++ 16 warns that `last_` may hold nothing where it is read. It cannot: each read is behind `if (last_ ...)`, `came_after` and
@@ -36,6 +39,9 @@ class TriggerMatch {
   static constexpr double kMostPeriods = 250;
   /// A time this large either way is no time (`knows_time` of `camera.hpp`).
   static constexpr std::int64_t kNoTime = kNoCameraTimeFrom;
+  /// So many images on end that each come late have come later for good. Over them two clocks 500 parts per million apart drift an
+  /// eighth of a period, half of `kWithin`. Ours.
+  static constexpr std::uint32_t kForGood = 256;
 
   enum class Said : std::uint8_t {
     first,      ///< the first image of a count: it takes the back end's count
@@ -66,6 +72,12 @@ class TriggerMatch {
     /// images have come since; 0 otherwise.
     std::uint64_t late_pulse = 0;
     double late_periods = 0;
+    /// This camera's images have come a whole number of periods later after their exposures than before, `later_periods`, `kForGood` of
+    /// them on end, the first at pulse `later_pulse`. If it missed a trigger as its clock was set back by a period, that is all there is to see
+    /// of it, and this count's images from that pulse on stand a trigger early. If its images only take longer now, nothing is off. Once
+    /// for each such change; 0 otherwise.
+    std::uint64_t later_pulse = 0;
+    double later_periods = 0;
   };
 
   explicit TriggerMatch(double rate_hz) noexcept : period_ns_(rate_hz > 0 ? 1e9 / rate_hz : 0) {}
@@ -74,6 +86,7 @@ class TriggerMatch {
   void start_over() noexcept {
     last_.reset();
     floor_.reset();
+    usual_.reset();
     watch_.reset();
   }
 
@@ -96,7 +109,7 @@ class TriggerMatch {
     if (last_ && count <= last_->count) return {last_->pulse, Said::matched};  // not for this class: the caller sees a count that stood still or went back
     if (no_time(camera_ns) || (last_ && last_->no_time)) {  // no time, or the first with one after none: the count
       const Out out{last_ ? last_->pulse + (count - last_->count) : count, no_time(camera_ns) ? Said::no_clock : Said::first};
-      floor_.reset();
+      floor_.reset(), usual_.reset(), miss_.left = 0;
       if (!no_time(camera_ns)) lag(camera_ns, arrived_ns);
       last_ = Last{count, camera_ns, arrived_ns, out.pulse, no_time(camera_ns)};
       return out;
@@ -113,8 +126,10 @@ class TriggerMatch {
         const double k = std::round(x);
         const bool whole = k >= 1 && std::abs(x - k) <= kWithin;
         if (x - static_cast<double>(counted) > 0.5) {  // the clock says triggers the count did not see
-          if (sooner(camera_ns, arrived_ns) && came_after(arrived_ns, counted)) out.said = Said::clock_set, out.set = Set::forward;
+          if (forward(camera_ns, arrived_ns, counted)) out.said = Said::clock_set, out.set = Set::forward;
           else if (whole && floor_.known() && last_->placed) out = {last_->pulse + static_cast<std::uint64_t>(k), Said::matched, x};
+        } else if (hidden(camera_ns, arrived_ns)) {
+          out.said = Said::clock_set, out.set = Set::forward;
         } else if (whole) {
           out = {last_->pulse + static_cast<std::uint64_t>(k), Said::matched, x};
         }
@@ -138,9 +153,16 @@ class TriggerMatch {
         }
       }
     }
+    if (miss_.left > 0) --miss_.left;
+    if (out.said != Said::matched || long_gap) miss_.left = 0;
+    else if (last_ && out.pulse - last_->pulse > count - last_->count) missed(static_cast<double>(out.pulse - last_->pulse - (count - last_->count)));
     if (out.said == Said::clock_set || long_gap) floor_.reset();
     if (out.said == Said::clock_set) watch_.reset();  // its clock moved: that image's lateness can no longer be measured
-    if (out.said != Said::unsure || long_gap) lag(camera_ns, arrived_ns);
+    if (out.said == Said::clock_set || out.said == Said::unsure || long_gap) usual_.reset();  // its clock moved, or may have
+    if (out.said != Said::unsure || long_gap) {
+      lag(camera_ns, arrived_ns);
+      if (arrived_ns != 0) usual_.add(arrived_ns - camera_ns, period_ns_, out);
+    }
     if (watch_ && floor_.known() && !(long_gap && out.by == Long::arrivals)) {
       const double late = static_cast<double>(watch_->lag - floor_.least()) / period_ns_;
       if (late >= 0.5) out.late_pulse = watch_->pulse, out.late_periods = late;
@@ -165,11 +187,38 @@ class TriggerMatch {
       blocks[next] = open, next = (next + 1) % kBlocks, filled = std::min(filled + 1, kBlocks);
       open = std::numeric_limits<std::int64_t>::max(), in_open = 0;
     }
+    void set(std::int64_t lag) noexcept { reset(), blocks.fill(lag), filled = kBlocks; }
     bool known() const noexcept { return filled == kBlocks; }
     std::int64_t least() const noexcept {
       std::int64_t least = open;
       for (std::size_t k = 0; k < filled; ++k) least = std::min(least, blocks[k]);
       return least;
+    }
+  };
+  /// The same least time, but images that come half a period or more later than it are left out, until `kForGood` of them have come on end:
+  /// what this camera's images usually take, where `Floor` alone follows any 40 late ones. Then theirs is the usual time, and if it is a
+  /// whole number of periods more than before, that is said. The time before is kept: images that come so soon again are no news.
+  struct Usual {
+    Floor floor;
+    std::uint32_t late = 0;   // so many on end
+    std::uint64_t first = 0;  // the pulse of the first of them
+    std::int64_t least = 0;   // and the least of their times
+    std::int64_t before = kNone;  // the usual time before it became a later one
+    static constexpr std::int64_t kNone = std::numeric_limits<std::int64_t>::max();
+    void reset() noexcept { floor.reset(), late = 0, before = kNone; }
+    std::int64_t quickest() const noexcept { return std::min(before, floor.known() ? floor.least() : kNone); }
+    void add(std::int64_t lag, double period_ns, Out& out) noexcept {
+      if (!floor.known() || period_ns <= 0 || static_cast<double>(lag - floor.least()) < period_ns / 2) {
+        if (before != kNone && static_cast<double>(floor.least() - lag) > period_ns / 2) before = kNone;  // they come sooner again
+        late = 0, floor.add(lag);
+        return;
+      }
+      if (late++ == 0) first = out.pulse, least = lag;
+      least = std::min(least, lag);
+      if (late < kForGood) return;
+      const double by = static_cast<double>(least - floor.least()) / period_ns, whole = std::round(by);
+      if (whole >= 1 && std::abs(by - whole) <= kWithin) out.later_pulse = first, out.later_periods = by;
+      late = 0, before = std::min(before, floor.least()), floor.set(least);
     }
   };
   struct Last {
@@ -184,6 +233,20 @@ class TriggerMatch {
   static bool no_time(std::int64_t camera_ns) noexcept { return !knows_time(camera_ns); }
   void lag(std::int64_t camera_ns, std::int64_t arrived_ns) noexcept {
     if (arrived_ns != 0) floor_.add(arrived_ns - camera_ns);
+  }
+  /// The clock was set forward: the image came sooner than its camera's recent ones, and when a camera whose trigger did not move sends one.
+  /// That is as many periods after the image before as the count rose (`came_after`), or later: the camera missed a trigger at that moment
+  /// too, or this image or the one before was late (XY-121). Later is not enough by itself, for so comes the first image on time after a run
+  /// of late ones, if its camera missed two triggers or more just then. So it must also have come sooner than its camera's images usually do.
+  /// One that came sooner than the count says is that same end of a run of late ones, whatever its clock did.
+  bool forward(std::int64_t camera_ns, std::int64_t arrived_ns, std::uint64_t counted) const noexcept {
+    if (!floor_.known() || !sooner(floor_.least(), camera_ns, arrived_ns)) return false;
+    if (came_after(arrived_ns, counted)) return true;
+    return arrival_periods(arrived_ns) > static_cast<double>(counted) && sooner(quickest_known(), camera_ns, arrived_ns);
+  }
+  /// The quickest of this camera's recent images, or what they usually take where a run of late ones hides it. Only once `floor_` is known.
+  std::int64_t quickest_known() const noexcept {
+    return std::min(floor_.least(), usual_.quickest());
   }
   /// This image came `counted` periods after the image before, within half a period, as one does whose clock moved and whose
   /// trigger did not. After a real miss it comes `k` periods after; after a miss that follows a run of late images, sooner than that,
@@ -200,10 +263,32 @@ class TriggerMatch {
     const std::int64_t late = floor_.known() ? std::max<std::int64_t>(0, last_->arrived_ns - last_->camera_ns - floor_.least()) : 0;
     return static_cast<double>(arrived_ns - last_->arrived_ns + late) / period_ns_;
   }
-  /// This image came half a period or more sooner after its exposure than any of the camera's recent ones.
-  bool sooner(std::int64_t camera_ns, std::int64_t arrived_ns) const noexcept {
-    return arrived_ns != 0 && floor_.known() &&
-           static_cast<double>(arrived_ns - camera_ns) < static_cast<double>(floor_.least()) - period_ns_ / 2;
+  /// This image came more than half a period sooner after its exposure than `than`, the quickest of others.
+  bool sooner(std::int64_t than, std::int64_t camera_ns, std::int64_t arrived_ns) const noexcept {
+    return arrived_ns != 0 && static_cast<double>(arrived_ns - camera_ns) < static_cast<double>(than) - period_ns_ / 2;
+  }
+
+  /// What was known as the clock last said that this camera missed a trigger, for the next 32 images, as many as `Floor` holds.
+  struct Miss {
+    static constexpr std::uint32_t kImages = 32;
+    std::uint32_t left = 0;     // so many images yet; 0: none
+    std::int64_t quickest = 0;  // `quickest_known` then
+    double by = 0;              // so many triggers were missed
+  };
+  /// The clock said that the camera missed `by` triggers just before this image. Another miss within those images adds to it.
+  void missed(double by) noexcept {
+    if (miss_.left > 0) {
+      miss_.by += by, miss_.left = Miss::kImages;
+      return;
+    }
+    miss_ = Miss{Miss::kImages, quickest_known(), by};
+  }
+  /// A clock set forward by a period reads as a missed trigger where its image was late by half a period or more, for then it came no sooner
+  /// than any. The first image on time after it does, and it is said there: sooner by no more periods than triggers were counted missed (some
+  /// may truly have been). Sooner by more, it came before the count since says that it could: the end of a run of late images. Ours.
+  bool hidden(std::int64_t camera_ns, std::int64_t arrived_ns) const noexcept {
+    return miss_.left > 0 && sooner(miss_.quickest, camera_ns, arrived_ns) &&
+           static_cast<double>(miss_.quickest - (arrived_ns - camera_ns)) / period_ns_ < miss_.by + 0.5;
   }
 
   struct Watch {
@@ -213,6 +298,8 @@ class TriggerMatch {
   const double period_ns_;
   std::optional<Last> last_;
   Floor floor_;
+  Usual usual_;
+  Miss miss_;
   std::optional<Watch> watch_;  // the first image after a silence that the arrivals placed, until its lateness can be told
 };
 #if defined(__GNUC__) && !defined(__clang__)

@@ -423,6 +423,13 @@ void Tracker::Path::receive(Side& side) noexcept {
                                                       "later than this camera's quickest since: it, and this count's images after it, may stand a trigger late",
                      .value = matched.late_periods, .eye = side.eye, .pulse = matched.late_pulse, .count = 1, .at_ns = now, .start = of});
       }
+      if (matched.later_pulse != 0) {  // once in 256 images at most: no run to wait for
+        if (Recorder* const to = recorder(recording))
+          to->event({.event = "trigger_unsure", .why = "this camera's images have come a whole number of periods later after their exposures than "
+                                                      "before, 256 of them on end: if it missed a trigger as its clock was set back, this image and "
+                                                      "this count's after it stand a trigger early",
+                     .value = matched.later_periods, .eye = side.eye, .pulse = matched.later_pulse, .count = 1, .at_ns = now, .start = of});
+      }
       const auto said = ClockNotes::of(forgot, matched);
       if (notes.count > 0 && !notes.same(said, recording)) notes.tell(recorder(notes.recording), side.eye);
       if (!said.first.empty()) notes.take(said, matched, recording, now, of);
