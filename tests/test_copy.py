@@ -412,7 +412,7 @@ def test_another_storage_under_the_same_name_gets_nothing_removed(small, steps, 
 def test_another_drive_at_the_same_place_is_known_by_its_mark(few):
     """The first folder of every drive can have the same number. Then only the mark tells them apart."""
     before = few.here()
-    (few.at / "other").write_text(json.dumps({"format": "xgaze-lab-storage", "id": "another"}))
+    (few.at / "other").write_text(json.dumps({"format": "xgaze-lab-storage", "version": 2, "id": "another"}))
     run = few.copy(tool="xgaze_copy_tool", XGAZE_AT=8, XGAZE_DO="swap", XGAZE_ONE=few.lab / "xgaze-lab-storage.json", XGAZE_OTHER=few.at / "other")
     assert run.returncode == 1 and "there is another folder now" in run.stdout, run.stdout
     assert few.here() == before
@@ -887,12 +887,25 @@ def left_alone(bench: Bench, says: str, *more, **how) -> None:
     assert everything(bench) == was and not list(bench.at.rglob("DONE"))
 
 
+MARK = "xgaze-lab-storage.json"
+#: What can lie in a session's folder beside its recordings, and what its `format` says after "xgaze-".
+BESIDE = {"session_over.json": "session-over", "recordings.json": "recordings", "lamp_dim_band.1766700000000000000.json": "lamp-dim-band"}
+
+
+def beside(bench: Bench, file: str) -> Path:
+    """One of those of this version, as the programs write them."""
+    path = session_of(bench) / file
+    said = {"format": f"xgaze-{BESIDE[file]}", "version": 2, "event": {"session_over.json": "session_over"}.get(file), "after": 2}
+    path.write_text(json.dumps(said))
+    return path
+
+
 #: What the reason says it found, for each of the three ways.
 FOUND = {"version": "xgaze-{kind} version 3", "earlier": "xgaze-{kind} version 1", "format": "xeyes-{kind} version 2", "both": "xeyes-{kind} version 1"}
 
 
 def found(how: str, file: str) -> str:
-    kind = {"live.json": "files", "storage.json": "storage"}[file]
+    kind = {"live.json": "files", "storage.json": "storage", MARK: "lab-storage"}.get(file) or BESIDE[file]
     return f"{file} is {FOUND[how].format(kind=kind)}, and this program knows xgaze-{kind} version 2 only"
 
 
@@ -1165,13 +1178,122 @@ def test_a_video_description_of_another_version_stops_it(over, change, says, whe
     left_alone(over, f"{'' if where == 'here' else where + ', '}2/video/{path.name} is {says}", "--session", session_of(over))
 
 
-@pytest.mark.parametrize("place", ["storage", "video", "lab", "lab video", "live"])
+@pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
+@pytest.mark.parametrize("file", BESIDE)
+def test_a_file_of_another_version_beside_the_recordings_stops_it(over, file, how):
+    """`session_over.json` decides whether `DONE` is written, and `recordings.json` is written over: before, either was taken by its name alone, or by
+    its `format`, and every original went."""
+    path = beside(over, file)
+    sessions.of_another_version(path, how)
+    left_alone(over, found(how, file), "--session", session_of(over))
+    beside(over, file)
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0 and "DONE written" in run.stdout, "it was the version, and nothing else: " + run.stdout + run.stderr
+
+
+def test_a_session_over_json_that_does_not_say_so_is_no_word(bench):
+    """Of this version, and with another `event`: everything goes, and `DONE` waits."""
+    path = beside(bench, "session_over.json")
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"event": "another"}))
+    run = bench.copy("--session", session_of(bench))
+    assert run.returncode == 1 and "wl-xcon has not said that the session is over" in run.stdout and not list(bench.at.rglob("DONE"))
+    beside(bench, "session_over.json")
+    assert bench.copy("--session", session_of(bench)).returncode == 0
+
+
+@pytest.mark.parametrize("text", ["", "{", "[]", '{"format": "xgaze-any"}', '{"version": 2}', '{"format": "xgaze-any", "version": "2"}'])
+@pytest.mark.parametrize("file", BESIDE)
+def test_a_damaged_file_beside_the_recordings_stops_it(over, file, text):
+    beside(over, file).write_text(text)
+    left_alone(over, f"{file} is damaged: it makes no sense, or does not say of which version it is", "--session", session_of(over))
+
+
+@pytest.mark.parametrize("how", ["mode 000", "a link", "a folder"])
+@pytest.mark.parametrize("file", BESIDE)
+def test_a_file_beside_the_recordings_that_cannot_be_read_stops_it(over, file, how):
+    path = beside(over, file)
+    with no_way_in(path, how):
+        run = over.copy("--session", session_of(over))
+        assert run.returncode == 1 and f"{file} could not be read: " in run.stderr and "nothing was copied and nothing removed" in run.stderr, run.stderr
+        assert "damaged" not in run.stderr and not list(over.at.rglob("DONE")) and not list(over.lab.glob("animal"))
+    assert over.copy("--session", session_of(over)).returncode == 0
+
+
+@pytest.mark.parametrize("file", BESIDE)
+def test_what_it_says_to_do_about_a_damaged_file_beside_the_recordings_works(bench, file):
+    """Set aside, and the session's end said again: all goes, and `DONE` lists the damaged one too."""
+    before, path = bench.here(), beside(bench, file)
+    path.write_text("{")
+    run = bench.copy("--session", session_of(bench))
+    aside = f"{path.stem}-damaged.json"
+    assert run.returncode == 1 and f"Give it another name, as {aside}, and keep it" in run.stderr and "Nothing is lost while it waits" in run.stderr
+    assert ("have it said again that the session is over (xgaze-track --session-over)" in run.stderr) == (file == "session_over.json")
+    path.rename(path.with_name(aside))
+    subprocess.run([program("xgaze-track"), "--session-over", session_of(bench), "--who", "a tester"], check=True, capture_output=True)
+    run = bench.copy("--session", session_of(bench))
+    assert run.returncode == 0 and "DONE written" in run.stdout, run.stdout + run.stderr
+    all_there(bench, before)
+    assert aside in [one["path"] for one in files.done(session_of(bench))["files"]] and files.check_done(session_of(bench), bench.lab) == []
+
+
+#: The lab's storage's mark, and what the reason says of it.
+NO_MARK = {**{how: found(how, MARK) for how in sessions.OTHER_VERSIONS}, "{": f"{MARK} is damaged: it makes no sense",
+           '{"format": "xgaze-lab-storage", "id": "1"}': f"{MARK} is damaged: it makes no sense",
+           '{"format": "xgaze-lab-storage", "version": 2}': f"{MARK} is damaged: it has no id"}
+
+
+def spoil(mark: Path, how: str) -> None:
+    if how in sessions.OTHER_VERSIONS:
+        sessions.of_another_version(mark, how)
+    else:
+        mark.write_text(how)
+
+
+@pytest.mark.parametrize("session", [True, False])
+@pytest.mark.parametrize("how", NO_MARK)
+def test_a_mark_that_is_not_known_gets_nothing(over, how, session):
+    """The storage's own rules for what may be removed are in it. Before, its version was not looked at, and every original went."""
+    spoil(over.lab / MARK, how)
+    left_alone(over, NO_MARK[how], *(["--session", session_of(over)] if session else []))
+
+
+def test_a_mark_that_cannot_be_read_gets_nothing(over):
+    with no_way_in(over.lab / MARK, "mode 000"):
+        run = over.copy("--session", session_of(over))
+        assert run.returncode == 1 and f"{MARK} could not be read: " in run.stderr and not list(over.lab.glob("animal")), run.stdout + run.stderr
+    assert over.copy("--session", session_of(over)).returncode == 0
+
+
+def test_no_mark_that_is_not_known_is_walked_past(over):
+    """One nearer than the storage's own, and one above the recordings, which says that nothing is taken from there."""
+    for folder in (over.lab / "animal", over.pc):
+        folder.mkdir(exist_ok=True)
+        shutil.copy(over.lab / MARK, folder / MARK)
+        sessions.of_another_version(folder / MARK, "version")
+        left_alone(over, f"{(folder / MARK).resolve()} is xgaze-lab-storage version 3", "--session", session_of(over))
+        (folder / MARK).unlink()
+
+
+@pytest.mark.parametrize("how", NO_MARK)
+def test_a_mark_that_changes_while_it_is_copied_stops_it(few, how):
+    """The same folder and the same id, and another version by the time the first original would go."""
+    was, other = few.here(), few.at / "other"
+    shutil.copy(few.lab / MARK, other)
+    spoil(other, how)
+    run = few.copy(tool="xgaze_copy_tool", XGAZE_AT=8, XGAZE_DO="swap", XGAZE_ONE=few.lab / MARK, XGAZE_OTHER=other)
+    assert not other.exists() and run.returncode == 1 and "STOPPED: " in run.stdout and NO_MARK[how] in run.stdout, run.stdout + run.stderr
+    assert few.here() == was
+
+
+@pytest.mark.parametrize("place", ["storage", "video", "lab", "lab video", "live", "over", "recordings"])
 def test_one_that_changes_after_the_first_look_stops_it(ended, place, tmp_path):
     """The second recording's file becomes another version's just after the first original went. Nothing of the second goes, and there is no `DONE`.
     It is changed at a call of the system that is counted beforehand, so nothing here is a race."""
     def begun(at: Path) -> Bench:
         bench = fresh(ended, at)
         assert not place.startswith("lab") or bench.copy("--keep").returncode == 0
+        for file in ("session_over.json", "recordings.json") if place in ("over", "recordings") else ():
+            beside(bench, file)
         return bench
 
     trace, first = tmp_path / "trace", begun(tmp_path / "first")
@@ -1180,7 +1302,8 @@ def test_one_that_changes_after_the_first_look_stops_it(ended, place, tmp_path):
     bench = begun(tmp_path / "second")
     description = sorted((bench.pc / "2" / "video").glob("*.json"))[0].name
     path = {"storage": bench.pc / "2" / "storage.json", "lab": bench.to / "2" / "storage.json", "live": session_of(bench) / "2" / "live.json",
-            "video": bench.pc / "2" / "video" / description, "lab video": bench.to / "2" / "video" / description}[place]
+            "video": bench.pc / "2" / "video" / description, "lab video": bench.to / "2" / "video" / description,
+            "over": session_of(bench) / "session_over.json", "recordings": session_of(bench) / "recordings.json"}[place]
     was, other = recorded(bench.pc / "2"), tmp_path / "other.json"
     other.write_text(json.dumps(json.loads(path.read_text()) | {"version": 3}))
     run = bench.copy("--session", session_of(bench), tool="xgaze_copy_tool", XGAZE_AT=removed[0] + 1, XGAZE_DO="swap", XGAZE_ONE=path, XGAZE_OTHER=other)
@@ -1188,7 +1311,7 @@ def test_one_that_changes_after_the_first_look_stops_it(ended, place, tmp_path):
     assert run.returncode == 1 and "STOPPED: " in run.stdout and "version 3, and this program knows" in run.stdout, run.stdout + run.stderr
     assert not list(bench.at.rglob("DONE")) and json.loads(path.read_text())["version"] == 3
     left = recorded(bench.pc / "2")
-    assert place == "live" or f"video/{description[:-5]}.ximg" in left and (place == "lab video" or left == was)
+    assert place in ("live", "over", "recordings") or f"video/{description[:-5]}.ximg" in left and (place == "lab video" or left == was)
 
 
 @pytest.mark.parametrize("file", ["live.json", "storage.json"])

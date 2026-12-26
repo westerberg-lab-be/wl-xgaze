@@ -58,6 +58,10 @@ struct Places {
 /// The number after the highest there is in either place; 1 in a new session. Throws `RecordError` where none can be: for one,
 /// where another session's recordings are.
 std::uint32_t next_recording(const Places& places);
+/// Throws `RecordError` where the session's folder, here or under the storage root, holds a recording, or a file beside the recordings, of a
+/// version that this program does not know, or one that could not be read or does not say. **For a person's start and wl-xcon's `open` only**: neither
+/// `next_recording` nor `Recorder` asks it, since a session that goes on after an automatic restart comes to them too (welfare item 1).
+void refuse_unknown(const Places& places);
 
 struct RecordLimits {
   double minute_s = 60;        ///< a video file's longest

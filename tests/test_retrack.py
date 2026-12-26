@@ -492,6 +492,23 @@ def test_folders_of_two_recordings_are_refused(copied):
     assert "two different recordings" in again(copied, says=1).stderr
 
 
+@pytest.mark.parametrize("video", [True, False])
+@pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
+def test_retrack_refuses_a_video_description_of_another_version(copied, how, video):
+    """Beside its video, or of video that is not there. Before, it was read by this version's names."""
+    storage = copied / "storage" / "one" / "1"
+    path = sorted((storage / "video").glob("right-*.json"))[-1]
+    if not video:
+        path.with_suffix(".ximg").unlink()
+    was = path.read_bytes()
+    sessions.of_another_version(path, how)
+    before = found(copied)
+    assert f"video/{path.name}: not xgaze-video version 2" in again(copied, says=1).stderr
+    assert not (storage / "improved").exists() and found(copied) == before
+    path.write_bytes(was)
+    again(copied)  # it was the version, and nothing else
+
+
 @pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
 @pytest.mark.parametrize("file", ["live.json", "storage.json"])
 def test_retrack_refuses_another_version(copied, file, how):

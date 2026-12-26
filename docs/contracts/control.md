@@ -73,7 +73,8 @@ and development, chosen on the console (PI, 2026-12-13).
 
 `recording` is which of the session's recordings this is: 1, and after `close` the same session may be opened again, which gives the next number.
 Each has a folder of its own, `xgaze/1/`, `xgaze/2/`. `from` is the first pulse
-recorded, and `until` the first that is not. **An `open` that is refused leaves nothing behind**, and the same can be asked again: while a
+recorded, and `until` the first that is not. **`open` is refused where the session's folder, or the one under the storage root, holds a file of another version of the
+files**, or one that is damaged or cannot be read (`xgaze-files.md`): `why` names the file. Another folder, and another `under`, is what helps. **An `open` that is refused leaves nothing behind**, and the same can be asked again: while a
 copy to the lab's storage has the folder for itself, say, or when the drive is full.
 
 The recorder itself lets video go as the drive fills ([the steps](xgaze-files.md#eventsjsonl-and-settingsjsonl)). So `video` in an answer or
@@ -82,7 +83,7 @@ in `state` is what is kept now, whoever decided it: "full", "condensed" or "stop
 **`over`, true, says that nothing more of this session will be recorded**: the recording gets a `session_over` line after `closed_by`, and
 the copy tool may write the session's `DONE` once every recording is whole on the lab's storage (`xgaze-files.md`). **Where no recording can
 take the word, the session's folder does**, `session_over.json`: when the session is not recorded since a restart, when no tracker runs
-(`faults.md`), and when the recorder had no room left for the line. A close whose word could not be written anywhere is refused with the reason;
+(`faults.md`), and when the recorder had no room left for the line. A close whose word could not be written anywhere, also because the folder holds a file of another version, is refused with the reason;
 the session is then still open where it was not recorded, and closed where it was, and either way `close` with `over` may be asked again. Left out or false, another
 `open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xgaze-copy --session` of it copies what it can, says
 that wl-xcon has not said the session is over, and ends with 1. Its files are all on the lab's storage, checked, all the same.

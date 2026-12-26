@@ -702,12 +702,6 @@ std::pair<fs::path, fs::path> folders(const Places& p) {
   return {session, storage};
 }
 
-/// 12 for "12"; 0 for what is no recording's name.
-std::uint32_t number_of(const std::string& name) {
-  const bool is = !name.empty() && name.size() <= 9 && name[0] != '0' && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; });
-  return is ? static_cast<std::uint32_t>(std::stoul(name)) : 0;
-}
-
 /// The highest number a recording has there, and 0 for none. **They must be this session's:** what `about` in the newest one says.
 std::uint32_t highest(const fs::path& folder, const char* about, const std::string& session) {
   if (!fs::exists(folder)) return 0;
@@ -778,6 +772,17 @@ std::uint32_t next_recording(const Places& places) {
   try {
     const auto [session, storage] = folders(places);
     return std::max(highest(session, "live.json", places.session_id), highest(storage, "storage.json", places.session_id)) + 1;
+  } catch (const fs::filesystem_error& e) {
+    throw RecordError(e.what());
+  }
+}
+
+void refuse_unknown(const Places& places) {
+  try {
+    const auto [session, storage] = folders(places);
+    auto why = unknown_in(session, "live.json", "xgaze-files");
+    if (!why) why = unknown_in(storage, "storage.json", "xgaze-storage");
+    if (why) no(why->words + ". Nothing is recorded beside it, for xgaze-copy would refuse the new recording with it. Record in folders that hold no such file");
   } catch (const fs::filesystem_error& e) {
     throw RecordError(e.what());
   }

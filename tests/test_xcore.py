@@ -227,7 +227,23 @@ def test_where_git_says_nothing_the_commit_is_not_known(tmp_path):
     (broken / "git").write_text(f'#!/bin/sh\nfor word; do [ "$word" = status ] && exit 128; done\nexec "{shutil.which("git")}" "$@"\n')
     (broken / "git").chmod(0o755)
     assert _found(ours, out, PATH=f"{broken}:{os.environ['PATH']}") == NOT_KNOWN
-    # No network is asked for: a remote that nobody answers for changes nothing.
+    # No network is asked for: a remote that nobody answers for changes nothing. No commit is fetched where a checkout has only a part of its own.
+    seen, says = tmp_path / "seen", tmp_path / "says"
+    says.mkdir()
+    (says / "git").write_text(f'#!/bin/sh\necho "lazy=$GIT_NO_LAZY_FETCH $*" >> "{seen}"\nexec "{shutil.which("git")}" "$@"\n')
+    (says / "git").chmod(0o755)
+    assert _found(ours, out, PATH=f"{says}:{os.environ['PATH']}", GIT_NO_LAZY_FETCH="0") == commit
+    asked = seen.read_text().splitlines()
+    assert len(asked) == 4 and all(line.startswith("lazy=1 ") for line in asked), asked
+    # Nor is the program run that this checkout names as its watcher of files.
+    ran = tmp_path / "ran"
+    (says / "watcher").write_text(f'#!/bin/sh\ntouch "{ran}"\nexit 1\n')
+    (says / "watcher").chmod(0o755)
+    _git(ours, "config", "core.fsmonitor", str(says / "watcher"))
+    assert _found(ours, out) == commit and not ran.exists()
+    _git(ours, "status")
+    assert ran.exists(), "git would have run it, so the test before this one says something"
+    _git(ours, "config", "--unset", "core.fsmonitor")
     _git(ours, "remote", "add", "origin", "https://127.0.0.1:9/nowhere.git")
     assert _found(ours, out, GIT_ALLOW_PROTOCOL="none") == commit
 

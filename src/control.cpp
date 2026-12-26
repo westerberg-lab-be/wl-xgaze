@@ -87,6 +87,7 @@ struct Control::Work {
     tracker = made(setup);
     heat_gate->to(tracker.get());
     if (parts.record && !was) {  // after a restart, what was open then. Told what the cameras are, and recorded from the first image
+      refuse_unknown(*parts.record);
       Recording made = begin(*parts.record, parts.keep);
       tracker->record_from_start(made.recorder.get());
       rig_to(made.recorder.get());
@@ -272,7 +273,7 @@ struct Control::Work {
     if (!drive) return;
     if (const StorageWatch::Seen seen = drive->seen(); !seen.looked || !seen.free_bytes || seen.quiet_s > parts.drive_s) return;
     try {
-      open(owed->places, owed->keep);
+      open(owed->places, owed->keep, true);
       went_on();
       keep();
     } catch (const std::exception& e) {
@@ -506,12 +507,15 @@ struct Control::Work {
     }
   };
 
-  std::uint64_t open(const Places& places, Keep keep) {
+  /// `goes_on`: the session from before an automatic restart. **That one is not refused for a file of another version beside its recordings**: whether
+  /// it may be is welfare item 1's. It is recorded, and `xgaze-copy` refuses the session, with nothing lost.
+  std::uint64_t open(const Places& places, Keep keep, bool goes_on = false) {
     if (recording) throw No(recording->stage == Recording::Stage::open ? "a session is open already: " + in_quotes(recording->places.session_id)
                                                                          : "the session before is still being closed");
     if (tracker->over(Eye::left) && tracker->over(Eye::right)) throw No("both cameras have ended: nothing comes to be recorded");
     if (!settled()) throw No("a change of settings waits for its pulse: open the session once it has come");
     if (!tracker->has_room()) throw No("the pulse count is too high for a session to begin");
+    if (!goes_on) refuse_unknown(places);
     Recording made = begin(places, keep);
     made.at_start = tracker->counts();
     const auto from = tracker->record(made.recorder.get());

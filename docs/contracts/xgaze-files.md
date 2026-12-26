@@ -32,6 +32,17 @@ programs write today, and nothing that is still to come. Each step of the plan w
   and whose `format` is not the one given for it, or whose `version` is not 2. They all have one version, and go up together;
 - a session whose folder is not named `xgaze`, or whose `DONE` does not have `system` `xgaze`.
 
+**What a program that writes, copies or removes must refuse is more.** One that meets such a file in a version it does not know, or one that is damaged or could not be read, stops
+before it changes anything, and says why. Nothing is lost while a session waits. So:
+
+- `xgaze-copy` copies, changes and removes nothing of a session if one of these is such a file: a recording's `storage.json` or video description, here or on the lab's storage; `live.json`,
+  `session_over.json`, `recordings.json` or `lamp_dim_band.<lab_ns>.json` in the folder that `--session` names; or the lab's storage's own mark, `xgaze-lab-storage.json`. A description that is only
+  damaged keeps its own video here and stops nothing else. It looks again before `DONE`, and at the mark before each original goes;
+- `xgaze-track --record` and the console's `open` begin no recording in a folder, the session's or the one under the storage root, that holds such a file, video descriptions aside;
+- `xgaze-track --session-over` and `close` with `over` write no `session_over.json` in a folder that is not named `xgaze`, or that holds such a file.
+
+**One thing is not refused:** a session that goes on by itself after a restart of the tracker is recorded beside whatever lies there. `xgaze-copy` then refuses the session, with nothing lost.
+
 Version 1 is another format, with other names (its folder is called `xeyes`), and only simulated sessions were ever written in it. No program of version 2 reads it. Its page is `xeyes-files.md`, which is frozen.
 
 **What may be added without a new version** (agreed with wl-xsavefile, 2026-12-23): an event, a JSON key, a column or a bit of a flag, if a reader that does not know it still reads

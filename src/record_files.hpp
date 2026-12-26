@@ -48,6 +48,40 @@ bool gone(int fd) noexcept;
 /// A whole file at once: under another name first, so that nobody ever reads half of one. 0 or `errno`.
 int write_json(const std::filesystem::path& path, const Json& json);
 
+// A stored file, and whether this program knows its version --------------------------------------------------------------
+
+/// Why something could not be opened or looked at, for a person.
+std::string not_opened(int error);
+
+/// A small file of JSON. **What could not be read is not damaged**: a right that is missing or a network that stumbles is put right, and it is whole.
+struct Small {
+  std::optional<Json> json;  ///< nothing if it is not there, or could not be read; null if it was read and makes no sense
+  std::string unread;        ///< why it could not be read
+};
+/// `folder`: an open one, or `AT_FDCWD`. A link is not followed.
+Small small_in(int folder, const std::string& name);
+/// Empty if it is not there, or is no text.
+std::string text_of(const Json& json, const char* name);
+/// 12 for "12"; 0 for what is no recording's name.
+std::uint32_t number_of(const std::string& name);
+
+enum class Version { known, other, unsaid };
+Version version_of(const Json& said, const std::string& format);
+
+/// **A program that meets one of our files in a version it does not know refuses, before it copies, changes, writes or removes anything.** So it does
+/// with one that could not be read, or does not say its version: only what is not there may be passed over (pitfall P59).
+struct Unknown {
+  enum class How { unread, other, damaged } how;
+  std::string words;  ///< which file, and what is wrong with it, without a full stop. What a person can do is for whoever refuses to add
+};
+/// Nothing if this program knows the file, or it is not there. `called`: what a person is told it is.
+std::optional<Unknown> unknown(const Small& file, const std::string& called, const std::string& format);
+/// The `format` of a file that lies in a session's folder beside its recordings, by the file's name; empty for any other name, `DONE`'s too.
+std::string beside_format(const std::string& name);
+/// The first such file in a session's folder, here or under the storage root: each recording's `about` there, "live.json" or "storage.json", and
+/// what lies beside the recordings. Nothing if the folder is not there. Throws `std::filesystem::filesystem_error`.
+std::optional<Unknown> unknown_in(const std::filesystem::path& folder, const char* about, const char* format);
+
 /// One retry a second, say, and not one a millisecond.
 class Patience {
  public:

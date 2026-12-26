@@ -88,4 +88,4 @@ not whole and not used. `not_there` names video that has a description and no fi
 
 A recording that is being made, copied or read again at that moment; folders of two recordings; files that have moved to the lab's storage (give
 the folder there); a copy that is not whole; a file whose bytes are not those that were written; settings for another camera; a change of
-settings that the rows show and `settings.jsonl` does not have.
+settings that the rows show and `settings.jsonl` does not have; a `live.json`, `storage.json` or video description of another version.

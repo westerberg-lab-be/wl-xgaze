@@ -14,6 +14,7 @@ import msgpack
 import pytest
 import zmq
 import make_golden_control
+import sessions
 from consoles import WHO, Console, Hand, videos, wait_for
 
 from wl_xgaze import files
@@ -502,6 +503,27 @@ def test_a_session_is_opened_and_closed_by_the_console(folder):
     assert events["lamp_level"]["value"] == 20 and events["opened_by"]["who"] == events["closed_by"]["who"] == WHO
     with pytest.raises(files.FormatError, match="2026-12-12-a1"):
         files.recordings(session, session="another")
+
+
+@pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
+def test_open_refuses_folders_with_another_version(folder, how):
+    """In the session's folder or under the storage root, as the command line does (`test_files.py`). The next `open` elsewhere works."""
+    with Console(folder) as console:
+        name = f"refused-{how}"
+        console.opened(name)
+        assert console.closed()["whole"]
+        for path, kind in ((folder / name / "xgaze" / "1" / "live.json", "files"), (folder / "storage" / name / "1" / "storage.json", "storage")):
+            was = path.read_bytes()
+            sessions.of_another_version(path, how)
+            there = json.loads(path.read_text())
+            assert console.no("open", who=WHO, session=name, animal="simulated", folder=str(folder / name / "xgaze")) == (
+                f"{path} is {there['format']} version {there['version']}, and this program knows xgaze-{kind} version 2 only. Nothing is recorded beside it, for "
+                "xgaze-copy would refuse the new recording with it. Record in folders that hold no such file")
+            assert [p.name for p in (folder / name / "xgaze").iterdir()] == ["1"] == [p.name for p in (folder / "storage" / name).iterdir()]
+            assert console.state()["recording"] is None
+            path.write_bytes(was)
+        assert console.opened(name)["recording"] == 2, "it was the version, and nothing else"
+        console.closed()
 
 
 def test_each_recording_tells_of_the_drive_anew(folder):

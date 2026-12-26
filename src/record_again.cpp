@@ -883,6 +883,7 @@ std::pair<std::vector<VideoFile>, Json> videos_of(const fs::path& storage, const
     if (!stem.starts_with(eye + "-") || stem.find_first_not_of("0123456789", eye.size() + 1) != std::string::npos || stem.size() == eye.size() + 1) continue;
     const auto beside = [&](const char* with) { return fs::path(path).replace_extension(with); };
     const std::optional<Json> about = fs::exists(beside(".json")) ? std::optional(json_of(beside(".json"))) : std::nullopt;
+    if (about && version_of(*about, "xgaze-video") != Version::known) no("video/" + stem + ".json: not xgaze-video version " + std::to_string(kFilesVersion));
     if (about && about->value("recording", "") != recording) no("video/" + stem + ".json: of another recording");
     if (ending == ".json") {
       if (about->value("kept", "") != "for now" && !fs::exists(beside(".ximg")) && !fs::exists(beside(".ximz"))) missing.push_back("video/" + stem);
