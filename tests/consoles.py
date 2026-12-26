@@ -142,7 +142,7 @@ class Console:
     def opened(self, name: str = "one", **more) -> dict:
         session = self.folder / name
         session.mkdir(exist_ok=True)
-        return self.do("open", **{"who": WHO, "session": name, "animal": "simulated", "folder": str(session / "xeyes"), **more})
+        return self.do("open", **{"who": WHO, "session": name, "animal": "simulated", "folder": str(session / "xgaze"), **more})
 
     def closed(self) -> dict:
         """Closes, and waits for the files. What became of them."""

@@ -64,15 +64,15 @@ where they were.
 
 ### Sessions: `open`, `close`, `video`
 
-`folder` is **the session's own `xeyes` folder**, from the disk's root on, never a recording's inside it. The folder around it must be
-there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
+`folder` is **the session's own `xgaze` folder**, from the disk's root on, never a recording's inside it: its last part is `xgaze` (`xeyes` with version 1
+of the files), and any other name is refused. The folder around it must be there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
 under the storage root (`xgaze-track --storage`), the session's id if left out. `video` is "full" or "condensed"; **condensed if left out**: real sessions record condensed video, and full video is for short bursts in testing
 and development, chosen on the console (PI, 2026-12-13).
 `viewing` is "both", "left" or "right": the eyes that see the screen, where a filter put by hand covers the other. It goes into the files
 (`live.json`'s `viewing`), and is null there if left out; a restarted program keeps it.
 
 `recording` is which of the session's recordings this is: 1, and after `close` the same session may be opened again, which gives the next number.
-Each has a folder of its own, `xeyes/1/`, `xeyes/2/`. `from` is the first pulse
+Each has a folder of its own, `xgaze/1/`, `xgaze/2/`. `from` is the first pulse
 recorded, and `until` the first that is not. **An `open` that is refused leaves nothing behind**, and the same can be asked again: while a
 copy to the lab's storage has the folder for itself, say, or when the drive is full.
 

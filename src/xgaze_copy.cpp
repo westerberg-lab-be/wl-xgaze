@@ -18,7 +18,7 @@ constexpr const char* kUsage =
     "--to       its place on the lab's storage, made if it is not there\n"
     "--keep     copy and check, and remove nothing\n"
     "--threads  that pack and unpack; left out, half of what this PC has, 8 at most\n"
-    "--session  the session's xeyes/ folder: DONE is written there once wl-xcon has said the session is over and every\n"
+    "--session  the session's xgaze/ folder: DONE is written there once wl-xcon has said the session is over and every\n"
     "           recording of it is whole on the lab's storage, with the BLAKE3 sum of each file. Never written twice\n"
     "--mark     says, once, that this folder is the lab's storage. Do it while the storage is mounted: a drive that is not\n"
     "           mounted is an empty folder with the right name, and has no mark\n"

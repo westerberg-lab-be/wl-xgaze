@@ -61,3 +61,12 @@ def xcon() -> Path:
     package = importlib.import_module("wl_xcon")
     assert found in Path(package.__file__).resolve().parents, f"{package.__file__} is not {found}'s"
     return found
+
+
+@pytest.fixture(scope="session")
+def examples() -> Path:
+    """Where `files-v2/` and `deeper-v2/` lie, the golden sessions of version 2 of the files. Nobody changes them: copy what is to be changed."""
+    golden = Path(__file__).parent / "golden"
+    if not (golden / "files-v2").is_dir():
+        pytest.skip("version 2 of the files has no golden sessions yet: Task 15a of docs/superpowers/plans/2026-12-25-files-v2.md")
+    return golden

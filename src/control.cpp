@@ -484,7 +484,7 @@ struct Control::Work {
     const std::int64_t now = real_clock().now(), silent = heard_ns == 0 ? 0 : now - heard_ns;
     if (silent >= std::llround(kAnswerWithinS * 1e9) && recording && recording->stage == Recording::Stage::open) {
       recording->recorder->event({.event = "console_silent",
-                                  .why = "this program's console went unanswered this long, past the time after which xeyes-run would answer state for it",
+                                  .why = "this program's console went unanswered this long, past the time after which xgaze-run would answer state for it",
                                   .value = static_cast<double>(silent) / 1e9,
                                   .pulse = heard_pulse});
     }
@@ -940,7 +940,7 @@ struct Control::Work {
 
   Json do_facts(Asked& asked) {
     asked.nothing_else();
-    Json out{{"program", {{"name", "wl-xeyes"}, {"version", version()}}}};
+    Json out{{"program", {{"name", "wl-xgaze"}, {"version", version()}}}};
     Json names = Json::array();
     for (const auto& [name, how] : commands()) names.push_back(name);
     out["commands"] = names;
@@ -1006,7 +1006,8 @@ struct Control::Work {
     const Keep keep = video ? kept(*video) : Keep::condensed;  // real sessions record condensed video (PI, 2026-12-13)
     asked.nothing_else();
     const fs::path folder(places.session);
-    if (!folder.is_absolute()) throw No("folder is the session's xeyes folder, from the disk's root on");
+    if (!folder.is_absolute()) throw No("folder is the session's xgaze folder, from the disk's root on");
+    if (folder.filename() != kSessionFolder) throw No("folder is the session's own folder, so it ends in /" + std::string(kSessionFolder));
     // Looking for folders, and making them, would wait for a drive that stands still, and with it every later answer.
     if (drive && !recording && !drive->answers(1s)) throw No("the drive that video goes to does not answer");
     std::error_code error;
@@ -1028,7 +1029,7 @@ struct Control::Work {
     asked.nothing_else();
     if (!recording && owed) {  // not recorded since the restart, and now it need not be
       // No recording takes wl-xcon's word now: the session's folder does, where the copy tool looks for it too.
-      if (const std::string why = session_over ? write_session_over(owed->places.session, who, "xeyes-track, the session not recorded since a restart") : "";
+      if (const std::string why = session_over ? write_session_over(owed->places.session, who, "xgaze-track, the session not recorded since a restart") : "";
           !why.empty()) {
         throw No("wl-xcon's word that the session is over could not be written, and the session is still open: " + why);
       }
@@ -1042,7 +1043,7 @@ struct Control::Work {
     // wl-xcon's word that nothing more of this session will be recorded: what the copy tool waits for before it writes DONE. If the
     // recorder has no room for it, the session's folder takes it.
     if (session_over && !recording->recorder->event({.event = "session_over", .who = who})) {
-      if (const std::string why = write_session_over(recording->places.session, who, "xeyes-track, its recorder had no room for it"); !why.empty()) {
+      if (const std::string why = write_session_over(recording->places.session, who, "xgaze-track, its recorder had no room for it"); !why.empty()) {
         throw No("the session is closed, and wl-xcon's word that it is over could not be written, so it gets no DONE: " + why);
       }
     }

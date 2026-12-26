@@ -1,18 +1,22 @@
-"""Writes `tests/golden/files-v1/`: the same 2 simulated seconds as a session at 1000 images a second and at 500, and a session
-whose program was killed and started again. And `tests/golden/deeper-v1/`: a session of one condensed recording from cameras of 10 bits,
+"""Writes `files-v2/`: the same 2 simulated seconds as a session at 1000 images a second and at 500, and a session
+whose program was killed and started again. And `deeper-v2/`: a session of one condensed recording from cameras of 10 bits,
 copied to the lab's storage by `xgaze-copy --session`, with the `DONE` it wrote.
 
-    python tools/make_golden_session.py
+    python tools/make_golden_session.py --dir FOLDER
 
 In each eye are one blink, one loss of P4 alone, one image that never came and one that came late, and on the barcode
 line two codes. A simulated rig answers time messages, more often than a real one is asked, and near the end its clock is
 set. `what.json` says where. The video is cut short after a few images and the patches after half a second,
 as the sessions' own events say, so that the files fit a repository; the rows are all there. For whoever reads these
 files (`docs/contracts/xeyes-files.md`), and for `tests/test_files.py`. A new one differs in its times and its number.
+
+**Version 1's, `tests/golden/files-v1/` and `deeper-v1/`, are frozen, and this program can no longer make them.** Those of version 2 go into the
+repository with Task 15a of `docs/superpowers/plans/2026-12-25-files-v2.md`, once the format has all its columns; until then there is no default folder.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import shutil
 import signal
@@ -29,8 +33,6 @@ from pictures import program  # noqa: E402
 
 from wl_xgaze.rawvideo import Eye  # noqa: E402
 
-GOLDEN = ROOT / "tests" / "golden" / "files-v1"
-DEEPER = ROOT / "tests" / "golden" / "deeper-v1"
 SECONDS, PATCHES_MS, FIRST_PULSE = 2, 500, 5000
 #: Of each eye, as many as fit a repository; one more where the second eye's image was on its way when the video was stopped.
 VIDEO_IMAGES = {"1000": 2, "500": 1, "killed": 1, "pieces": 1, "absent": 1, "missed": 1}
@@ -135,12 +137,12 @@ def line(ms: float) -> bool:
     return False
 
 
-def record(folder: Path, settings: Path, name: str, patches: int, kill: int, rig: list[int], dies: bool = False, restarts: int = 0,
+def record(golden: Path, folder: Path, settings: Path, name: str, patches: int, kill: int, rig: list[int], dies: bool = False, restarts: int = 0,
            more: tuple[str, ...] = ()) -> None:
     """`more`: the record tool's `box=none` and `over=WHO`."""
     run = subprocess.run([
-        program("xgaze_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings, GOLDEN / name / "xeyes", "example",
-        GOLDEN / "storage", name, str(VIDEO_IMAGES[name] - 1), str(patches), folder / "messages", str(LAB_CLOCK[name]["synchronized_until_ms"]), str(kill),
+        program("xgaze_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings, golden / name / "xgaze", "example",
+        golden / "storage", name, str(VIDEO_IMAGES[name] - 1), str(patches), folder / "messages", str(LAB_CLOCK[name]["synchronized_until_ms"]), str(kill),
         str(restarts), *more, *map(str, rig)])
     if run.returncode != (-signal.SIGKILL if dies else 0):
         raise SystemExit(f"{name}: the recorder ended with {run.returncode}")
@@ -156,8 +158,7 @@ DEEP = {"rate_hz": 1000, "pulses": 1500, "size": [16, 12], "pixel_format": "mono
         "lab_s": 1_800_000_000.3305, "left_blink": [700, 710], "patches_until": 50}
 
 
-def deeper() -> None:
-    shutil.rmtree(DEEPER, ignore_errors=True)
+def deeper(into: Path) -> None:
     with tempfile.TemporaryDirectory() as made:
         at = Path(made)
         settings = [f"{name}={value}" for name, value in {**DEEP["limits"], **DEEP["condensed"], "pixel_format": DEEP["pixel_format"],
@@ -166,23 +167,23 @@ def deeper() -> None:
         lines.insert(DEEP["patches_until"], "stop_patches")
         lines.append("over console")
         (at / "pc").mkdir()
-        run = subprocess.run([program("xgaze_record_tool"), "feed", at / "session" / "xeyes", "example-deeper", at / "pc", "one", "condensed",
+        run = subprocess.run([program("xgaze_record_tool"), "feed", at / "session" / "xgaze", "example-deeper", at / "pc", "one", "condensed",
                               str(DEEP["rate_hz"]), *map(str, DEEP["size"]), "60", *settings], input="\n".join(lines), text=True, capture_output=True)
         if run.returncode != 0:
             raise SystemExit(f"deeper: the recorder ended with {run.returncode}: {run.stderr}")
         (at / "lab").mkdir()
-        for args in (["--mark", at / "lab"], ["--from", at / "pc" / "one", "--to", at / "lab" / "one", "--session", at / "session" / "xeyes"]):
+        for args in (["--mark", at / "lab"], ["--from", at / "pc" / "one", "--to", at / "lab" / "one", "--session", at / "session" / "xgaze"]):
             run = subprocess.run([program("xgaze-copy"), *args], text=True, capture_output=True)
             if run.returncode != 0:
                 raise SystemExit(f"deeper: xgaze-copy ended with {run.returncode}: {run.stdout} {run.stderr}")
-        DEEPER.mkdir(parents=True)
-        shutil.move(at / "session", DEEPER / "session")
-        shutil.move(at / "lab", DEEPER / "storage")
+        into.mkdir()
+        shutil.move(at / "session", into / "session")
+        shutil.move(at / "lab", into / "storage")
     what = {**DEEP, "hardware": HARDWARE, "storage": "storage/ is the lab's storage root; the recording PC's leftovers are not kept"}
-    (DEEPER / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
+    (into / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
 
 
-def version_1(read_at: str, asked: list[int]) -> None:
+def version_1(golden: Path, read_at: str, asked: list[int]) -> None:
     """The sessions version 1 added for wl-xpreproc's reader (XY-087): `pieces`, `absent` and `missed`."""
     period = 1000 / V1_RATE
 
@@ -194,7 +195,7 @@ def version_1(read_at: str, asked: list[int]) -> None:
                 sessions.draw(folder / f"{side}.ximg", eye, eyes[side].get("images", images), first_pulse=V1_FIRST, rate_hz=V1_RATE,
                               size=V1_SIZE, starts_ms=recording["starts_ms"], **{k: v for k, v in eyes[side].items() if k != "images"})
             settings = sessions.settings_file(folder, sessions.camera_file(folder, *V1_SIZE, rate_hz=V1_RATE), read_at)
-            record(folder, settings, name, V1_PATCHES, 0, asked, more=more)
+            record(golden, folder, settings, name, V1_PATCHES, 0, asked, more=more)
 
     for one in PIECES["recordings"]:
         counts = [round(p["seconds"] * V1_RATE) for p in one["pieces"]]
@@ -232,9 +233,10 @@ def version_1(read_at: str, asked: list[int]) -> None:
         made("missed", one, everything, eyes, ("box=none",))
 
 
-def main() -> None:
-    shutil.rmtree(GOLDEN, ignore_errors=True)
-    (GOLDEN / "storage").mkdir(parents=True)
+def make(into: Path) -> None:
+    """Both, in a folder that has neither."""
+    golden = into / "files-v2"
+    (golden / "storage").mkdir(parents=True)
     read_at = "barcode_bit = 0\nbarcode_inverted = false\nbarcode_read_at_ns = 0\nbarcode_read_at_error_ns = 1000\n" + OPTICS
     asked = [RIG["asked_every_ms"], RIG["answers_from_ms"]]
     for rate in (1000, 500):
@@ -247,7 +249,7 @@ def main() -> None:
                     dropped={has["dropped_ms"] // period}, late={has["late_ms"] // period}, first_pulse=FIRST_PULSE,
                     rate_hz=rate, line=line)
             settings = sessions.settings_file(folder, sessions.camera_file(folder, rate_hz=rate), read_at)
-            record(folder, settings, f"{rate}", PATCHES_MS // period, 0, [*asked, RIG["set_at_ms"], RIG["set_by_ms"]])
+            record(golden, folder, settings, f"{rate}", PATCHES_MS // period, 0, [*asked, RIG["set_at_ms"], RIG["set_by_ms"]])
     for number, one in enumerate(KILLED["recordings"], 1):
         with tempfile.TemporaryDirectory() as made:
             folder, rate, dies = Path(made), KILLED["rate_hz"], number == 1
@@ -255,17 +257,19 @@ def main() -> None:
                 sessions.draw(folder / f"{eye.name.lower()}.ximg", eye, round(one["seconds"] * rate), first_pulse=one["first_pulse"], rate_hz=rate,
                               line=lambda ms: False, starts_ms=one["starts_ms"], size=KILLED_SIZE)
             settings = sessions.settings_file(folder, sessions.camera_file(folder, *KILLED_SIZE, rate_hz=rate), read_at)
-            record(folder, settings, "killed", KILLED_PATCHES, KILLED["killed_ms"] * rate // 1000 if dies else 0, asked, dies, number - 1)
-    version_1(read_at, asked)
+            record(golden, folder, settings, "killed", KILLED_PATCHES, KILLED["killed_ms"] * rate // 1000 if dies else 0, asked, dies, number - 1)
+    version_1(golden, read_at, asked)
     what = {"seconds": SECONDS, "first_pulse": FIRST_PULSE, "video_images": VIDEO_IMAGES, "patches_ms": PATCHES_MS,
             "eyes": EYES, "late": "a late image's exposure begins on time, and its image comes half a period after it would have",
             "barcodes": BARCODES, "rig": RIG, "lab_clock": LAB_CLOCK, "killed": KILLED, "hardware": HARDWARE,
             "version_1": {"rate_hz": V1_RATE, "size": V1_SIZE, "first_pulse": V1_FIRST, "patches": V1_PATCHES,
                           "barcode": "a code each second of the session's time from 0.1 s on, 0x5EED0000 and one more each time",
                           "pieces": PIECES, "absent": ABSENT, "missed": MISSED}}
-    (GOLDEN / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
-    deeper()
+    (golden / "what.json").write_text(json.dumps(what, indent=1) + "\n", encoding="utf-8")
+    deeper(into / "deeper-v2")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dir", type=Path, required=True, help="where: a folder without files-v2 and deeper-v2 in it")
+    make(parser.parse_args().dir)

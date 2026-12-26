@@ -33,8 +33,6 @@ ROW, PATCH = 440, 2344  #: bytes
 CONTRACT = ROOT / "docs" / "contracts" / "xeyes-files.md"
 #: The clock C++ has; on a Mac, Python's own is another.
 OURS = getattr(time, "CLOCK_MONOTONIC_RAW", time.CLOCK_MONOTONIC) if sys.platform == "darwin" else time.CLOCK_MONOTONIC
-GOLDEN = ROOT / "tests" / "golden" / "files-v1"
-DEEPER = ROOT / "tests" / "golden" / "deeper-v1"
 EYES = (("left", Eye.LEFT), ("right", Eye.RIGHT))
 SIGNALS = [(eye, signal) for eye, _ in EYES for signal in ("fine", "coarse")]
 
@@ -61,7 +59,7 @@ def test_xgaze_track_records_condensed_unless_told_full(ran, tmp_path):
 
 
 def opened(folder, name="one", number=1) -> files.Session:
-    return files.open(folder / name / "xeyes" / str(number), folder / "storage")
+    return files.open(folder / name / "xgaze" / str(number), folder / "storage")
 
 
 @pytest.fixture
@@ -78,7 +76,7 @@ class Fed:
         """`more`: settings of `tests/cpp/record_tool.cpp`'s feed, `lab_s=…` and the like."""
         (folder / "storage").mkdir(exist_ok=True)
         self.folder, self.lines = folder, []
-        self.args = [program("xgaze_record_tool"), "feed", folder / "one" / "xeyes", "eyes", folder / "storage", "one",
+        self.args = [program("xgaze_record_tool"), "feed", folder / "one" / "xgaze", "eyes", folder / "storage", "one",
                      video, str(rate), str(wide), str(high), str(minute_s), *(f"{k}={v}" for k, v in more.items())]
 
     def pulses(self, pulses, how=lambda pulse: "g g"):
@@ -336,7 +334,7 @@ def test_a_clock_note_is_timed_when_its_image_came(tmp_path):
     settings = sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64, rate_hz=1000.0))
     (tmp_path / "storage").mkdir()
     run = subprocess.run([program("xgaze_record_tool"), "path", tmp_path / "left.ximg", tmp_path / "right.ximg", settings,
-                          tmp_path / "one" / "xeyes", "eyes", tmp_path / "storage", "one", "5", "5", tmp_path / "messages", "0", "0", "0",
+                          tmp_path / "one" / "xgaze", "eyes", tmp_path / "storage", "one", "5", "5", tmp_path / "messages", "0", "0", "0",
                           "100", "300"], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr + run.stdout
     session = opened(tmp_path)
@@ -358,7 +356,7 @@ def test_images_that_came_incomplete_leave_whole_files(tmp_path):
     settings = sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64, rate_hz=1000.0))
     (tmp_path / "storage").mkdir()
     run = subprocess.run([program("xgaze_record_tool"), "path", tmp_path / "left.ximg", tmp_path / "right.ximg", settings,
-                          tmp_path / "one" / "xeyes", "eyes", tmp_path / "storage", "one", "99999", "99999", tmp_path / "messages", "0", "0", "0",
+                          tmp_path / "one" / "xgaze", "eyes", tmp_path / "storage", "one", "99999", "99999", tmp_path / "messages", "0", "0", "0",
                           "broken=7", "100", "300"], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr + run.stdout
     session = opened(tmp_path)
@@ -466,7 +464,7 @@ def test_a_long_silence_is_named_and_not_filled(tmp_path):
     absent = [e for e in session.events if e["event"] == "absent"]
     assert [(e["run"], e["first"], e["last"]) for e in absent] == [(1, 1100, 2200)]
     assert session.check() == []
-    events = tmp_path / "one" / "xeyes" / "1" / "events.jsonl"
+    events = tmp_path / "one" / "xgaze" / "1" / "events.jsonl"
     events.write_text("".join(line + "\n" for line in events.read_text().splitlines() if "absent" not in line))
     assert "live.bin: no rows for pulses 1100 to 2200 of run 1" in opened(tmp_path).check()
 
@@ -635,7 +633,7 @@ def timed(tmp_path_factory):
     settings = sessions.settings_file(folder, sessions.camera_file(folder, 64, 64, rate_hz=float(RATE)))
     (folder / "storage").mkdir()
     run = subprocess.run([program("xgaze_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings,
-                          folder / "one" / "xeyes", "eyes", folder / "storage", "one", "5", "5", folder / "messages", "0", "0", "0", "100", "300",
+                          folder / "one" / "xgaze", "eyes", folder / "storage", "one", "5", "5", folder / "messages", "0", "0", "0", "100", "300",
                           *(str(x) for pair in SET.items() for x in pair)], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr + run.stdout
     raw, messages = (folder / "messages").read_bytes(), []
@@ -912,21 +910,21 @@ def test_the_files_say_whose_they_are(tmp_path):
     sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64, rate_hz=200.0))
     for name, more, session, animal in (("told", ("--session", "2026-12-12-a1", "--animal", "a1"), "2026-12-12-a1", "a1"), ("untold", (), None, None)):
         record(tmp_path, name, *more)
-        folder, storage = tmp_path / name / "xeyes" / "1", tmp_path / "storage" / name / "1" / "storage.json"
+        folder, storage = tmp_path / name / "xgaze" / "1", tmp_path / "storage" / name / "1" / "storage.json"
         live = json.loads((folder / "live.json").read_text())
         assert (live["session"], live["animal"]) == (session, animal)
         assert json.loads(storage.read_text())["session"] == session
-    files.open(tmp_path / "told" / "xeyes" / "1", session="2026-12-12-a1")
+    files.open(tmp_path / "told" / "xgaze" / "1", session="2026-12-12-a1")
     for name in ("told", "untold"):
         with pytest.raises(ValueError, match="a2"):
-            files.open(tmp_path / name / "xeyes" / "1", session="2026-12-12-a2")
+            files.open(tmp_path / name / "xgaze" / "1", session="2026-12-12-a2")
 
 
 def test_the_json_describes_every_byte(ran):
     folder, _, _ = ran
     session = opened(folder)
-    about = json.loads((folder / "one" / "xeyes" / "1" / "live.json").read_text())
-    raw = (folder / "one" / "xeyes" / "1" / "live.bin").read_bytes()
+    about = json.loads((folder / "one" / "xgaze" / "1" / "live.json").read_text())
+    raw = (folder / "one" / "xgaze" / "1" / "live.bin").read_bytes()
     columns, size = about["rows"]["columns"], about["rows"]["bytes"]
     at = 0
     for column in columns:  # no byte without a column, none with two
@@ -944,7 +942,8 @@ def test_the_json_describes_every_byte(ran):
         values = [np.frombuffer(raw, kind, math.prod(column.get("shape", [1])), n * size + column["offset"])
                   for n in range(IMAGES)]
         assert np.concatenate(values).tobytes() == np.asarray(session.rows[column["name"]]).tobytes(), column["name"]
-    assert (about["format"], about["version"], about["rate_hz"], about["setup"]) == ("xeyes-files", 1, 1000, 3)
+    assert (about["format"], about["version"], about["rate_hz"], about["setup"]) == ("xgaze-files", 2, 1000, 3)
+    assert about["revision"] == session.revision == 1 and type(about["revision"]) is int
     assert about["barcode"] == {"line_bit": 2, "inverted": True, "protocol": None, "read_at": {"ns": 250, "error_ns": 40}}
     left = about["eyes"]["left"]
     assert (left["camera"]["width_px"], left["camera"]["height_px"]) == (WIDE, HIGH)
@@ -1138,7 +1137,7 @@ def test_a_stop_is_found_though_the_run_changed_before_it(tmp_path):
     """The stop is told of in a run that had ended when the last image it wanted came."""
     fed = Fed(tmp_path, rate=20).pulses(range(100)).say("clock 5").pulses(range(100, 200)).say("settled", "stop_video", "settled")
     fed.pulses(range(200, 300)).end()
-    path = tmp_path / "one" / "xeyes" / "1" / "events.jsonl"
+    path = tmp_path / "one" / "xgaze" / "1" / "events.jsonl"
     lines = [json.loads(line) for line in path.read_text().splitlines()]
     for line in lines:
         if line["event"] == "video_stopped":
@@ -1156,7 +1155,7 @@ def test_a_silence_at_which_the_run_changed_is_still_one(tmp_path):
     assert session.rows.run.tolist() == [1] * 100 + [5] * 100 and (session.rows.restarts == 0).all()
     assert session.position().tolist() == [*range(100), *range(1200, 1300)]
     assert session.check() == []
-    events = tmp_path / "one" / "xeyes" / "1" / "events.jsonl"
+    events = tmp_path / "one" / "xgaze" / "1" / "events.jsonl"
     events.write_text("".join(line + "\n" for line in events.read_text().splitlines() if "absent" not in line))
     assert "live.bin: no rows for pulses 100 to 1199 of run 1" in opened(tmp_path).check()
 
@@ -1189,7 +1188,7 @@ def test_a_killed_program_leaves_a_readable_session(tmp_path):
     (tmp_path / "storage").mkdir()
     rng = random.Random(20)
     for n in range(20):
-        folder = tmp_path / f"{n}" / "xeyes" / "1"
+        folder = tmp_path / f"{n}" / "xgaze" / "1"
         run = subprocess.Popen([
             program("xgaze-track"), "--left", f"sim:{tmp_path / 'left.ximg'}",
             "--right", f"sim:{tmp_path / 'right.ximg'}", "--settings", tmp_path / "settings.toml", "--to", "127.0.0.1:9",
@@ -1225,7 +1224,7 @@ def test_a_killed_program_leaves_a_readable_session(tmp_path):
 
 def test_a_cut_is_named_wherever_it_falls(copied):
     """In the middle of a row, a patch record, an image and a line."""
-    folder, storage = copied / "one" / "xeyes" / "1", copied / "storage" / "one" / "1"
+    folder, storage = copied / "one" / "xgaze" / "1", copied / "storage" / "one" / "1"
 
     def cut(path, to):
         with path.open("r+b") as file:
@@ -1261,7 +1260,7 @@ def test_a_cut_is_named_wherever_it_falls(copied):
 
 def test_damage_is_found(copied):
     """One byte changed in any file, a file gone, a row out of place, a number beside a wrong mark."""
-    folder, storage = copied / "one" / "xeyes" / "1", copied / "storage" / "one" / "1"
+    folder, storage = copied / "one" / "xgaze" / "1", copied / "storage" / "one" / "1"
     damaged = "damaged: its bytes are not those that were written"
     for path in (folder / "live.bin", folder / "events.jsonl", storage / "patches.bin", storage / "video" / "right-0001.ximg"):
         raw = path.read_bytes()
@@ -1322,7 +1321,7 @@ def test_damage_is_found(copied):
 
 
 def test_what_the_recorder_lost_is_said(copied):
-    with (copied / "one" / "xeyes" / "1" / "events.jsonl").open("a") as file:
+    with (copied / "one" / "xgaze" / "1" / "events.jsonl").open("a") as file:
         for line in ({"event": "video_lost", "eye": "left", "count": 3}, {"event": "video_lost", "eye": "left", "count": 4},
                      {"event": "rows_lost", "count": 2}, {"event": "exchanges_lost", "count": 5}):
             file.write(json.dumps(line) + "\n")
@@ -1338,9 +1337,9 @@ def test_a_storage_that_goes_away_is_said_and_costs_only_itself(ran, tmp_path):
     run = subprocess.Popen([
         program("xgaze-track"), "--left", f"sim:{folder / 'left.ximg'}", "--right", f"sim:{folder / 'right.ximg'}",
         "--settings", folder / "settings.toml", "--to", "127.0.0.1:9", "--clock", "stepped",
-        "--record", tmp_path / "one" / "xeyes", "--storage", f"eyes={tmp_path / 'storage'}", "--under", "one",
+        "--record", tmp_path / "one" / "xgaze", "--storage", f"eyes={tmp_path / 'storage'}", "--under", "one",
     ], stderr=subprocess.PIPE, text=True)
-    live = tmp_path / "one" / "xeyes" / "1" / "live.bin"
+    live = tmp_path / "one" / "xgaze" / "1" / "live.bin"
     while not live.is_file() or live.stat().st_size == 0:
         assert run.poll() is None
         time.sleep(0.001)
@@ -1358,7 +1357,7 @@ def test_a_storage_that_goes_away_is_said_and_costs_only_itself(ran, tmp_path):
     rest = run.communicate(timeout=60)[1]
     assert run.returncode == 1 and "the recording did not end in order" in rest
     assert "the file was removed" in said + rest
-    session = files.open(tmp_path / "one" / "xeyes" / "1")
+    session = files.open(tmp_path / "one" / "xgaze" / "1")
     assert session.about["closed"]["rows"] == len(session.rows) > rows
     wrong = session.check()
     assert {w.split(" ", 4)[4] for w in wrong[:-1]} == {"images of the video, left eye", "images of the video, right eye", "patches"}
@@ -1381,11 +1380,11 @@ def test_a_recording_is_never_changed_by_the_next(ran, copied):
         assert opened(copied, number=number).check() == []
         now = contents(copied)
         assert now.items() >= was.items()
-        (copied / "one" / "xeyes" / str(number) / "live.json").unlink()
+        (copied / "one" / "xgaze" / str(number) / "live.json").unlink()
         was = contents(copied)
     (copied / "one").rename(copied / "two")  # and the storage's numbers count alone
     record(copied, "one", **videos)
-    assert [p.name for p in (copied / "one" / "xeyes").iterdir()] == ["4"]
+    assert [p.name for p in (copied / "one" / "xgaze").iterdir()] == ["4"]
     assert contents(copied).items() >= {k: v for k, v in was.items() if k.startswith("storage")}.items()
     with pytest.raises(ValueError):
         opened(ran[0]).rows["pulse"][0] = 5  # nor by a reader
@@ -1404,7 +1403,7 @@ def several(tmp_path_factory):
         run = subprocess.Popen(fed.args, stdin=subprocess.PIPE, text=True)
         run.stdin.write("\n".join(fed.lines) + "\n")
         run.stdin.flush()
-        events = folder / "one" / "xeyes" / ("2" if stops == 3 else "3") / "events.jsonl"
+        events = folder / "one" / "xgaze" / ("2" if stops == 3 else "3") / "events.jsonl"
         while not events.is_file() or '"event":"run"' not in events.read_text() or (
                 stops == 400 and (events.parent / "live.bin").stat().st_size < 100 * ROW):
             assert run.poll() is None
@@ -1412,19 +1411,20 @@ def several(tmp_path_factory):
         run.kill()
         run.wait()
         run.stdin.close()
-    (folder / "one" / "xeyes" / "4").mkdir()
+    (folder / "one" / "xgaze" / "4").mkdir()
     Fed(folder, rate=100).pulses(range(1000, 1100)).end(number=5)
     return folder
 
 
 def test_a_sessions_recordings_are_listed_in_order(several, tmp_path):
-    there = files.recordings(several / "one" / "xeyes", several / "storage")
+    there = files.recordings(several / "one" / "xgaze", several / "storage")
     assert [one.number for one in there] == [1, 2, 3, 5]
     assert [one.about["closed"] is not None for one in there] == [True, False, False, True]
     assert all(one.storage == several / "storage" / "one" / str(one.number) for one in there)
+    tmp_path = tmp_path / "xgaze"
     for n in (*range(1, 12), 100):
-        (tmp_path / str(n)).mkdir()
-        shutil.copy(several / "one" / "xeyes" / "1" / "live.json", tmp_path / str(n))
+        (tmp_path / str(n)).mkdir(parents=True)
+        shutil.copy(several / "one" / "xgaze" / "1" / "live.json", tmp_path / str(n))
     for other in ("012", "x", "1 old"):
         (tmp_path / other).mkdir()
     (tmp_path / "12").write_text("no folder")
@@ -1432,14 +1432,14 @@ def test_a_sessions_recordings_are_listed_in_order(several, tmp_path):
     with pytest.raises(files.FormatError, match="no recordings there"):
         files.recordings(several)
     with pytest.raises(files.FormatError, match=r"the recordings 1, 2, 3, 4, 5\. Open one of them"):
-        files.open(several / "one" / "xeyes")
+        files.open(several / "one" / "xgaze")
     with pytest.raises(files.FormatError, match="of session None, not of a1"):
-        files.recordings(several / "one" / "xeyes", session="a1")
+        files.recordings(several / "one" / "xgaze", session="a1")
 
 
 def test_all_of_a_session_is_read_as_one_with_its_gaps(several):
     """Each row as its own recording has it, none between them, and the time of which nothing is known named."""
-    session = files.whole(several / "one" / "xeyes", several / "storage")
+    session = files.whole(several / "one" / "xgaze", several / "storage")
     one, nothing, killed, last = session.recordings
     assert len(one.rows) == 200 and len(nothing.rows) == 0 and 100 < len(killed.rows) < 400 and len(last.rows) == 100
     assert same(np.asarray(session.rows), np.concatenate([one.rows, killed.rows, last.rows]))
@@ -1458,14 +1458,15 @@ def test_all_of_a_session_is_read_as_one_with_its_gaps(several):
 
 
 def test_one_recording_read_as_one_is_itself(ran):
-    session = files.whole(ran[0] / "one" / "xeyes", ran[0] / "storage")
+    session = files.whole(ran[0] / "one" / "xgaze", ran[0] / "storage")
     assert session.gaps == [] and session.check() == []
     assert np.shares_memory(session.rows, session.recordings[0].rows), "an hour is not copied for nothing"
 
 
 def test_recordings_that_do_not_belong_together_are_named(several, tmp_path):
+    tmp_path = tmp_path / "xgaze"
     for number, change in ((1, {"session": "a"}), (2, {"session": "b"}), (3, {"session": "a", "number": 7})):
-        shutil.copytree(several / "one" / "xeyes" / "1", tmp_path / str(number))
+        shutil.copytree(several / "one" / "xgaze" / "1", tmp_path / str(number))
         path = tmp_path / str(number) / "live.json"
         path.write_text(json.dumps(json.loads(path.read_text()) | {"number": number} | change))
     wrong = files.whole(tmp_path).check()
@@ -1490,7 +1491,7 @@ def test_a_place_that_will_not_do_is_refused(ran, tmp_path, more, says):
     folder = ran[0]
     args = {"--left": f"file:{folder / 'left.ximg'}", "--right": f"file:{folder / 'right.ximg'}",
             "--settings": folder / "settings.toml", "--to": "127.0.0.1:9", "--clock": "stepped",
-            "--record": tmp_path / "session" / "xeyes", "--storage": f"eyes={tmp_path}", "--under": "videos/s"}
+            "--record": tmp_path / "session" / "xgaze", "--storage": f"eyes={tmp_path}", "--under": "videos/s"}
     args |= {more[0]: more[1]}
     run = subprocess.run([program("xgaze-track"), *(str(x) for pair in args.items() for x in pair)], text=True,
                          capture_output=True, timeout=60)
@@ -1511,7 +1512,7 @@ def test_recording_is_all_or_nothing_and_said(ran, tmp_path):
 def test_the_storage_is_named_and_never_located(ran):
     """The files may go to anybody: the root's name, and no folder of this machine."""
     folder, _, _ = ran
-    about = json.loads((folder / "one" / "xeyes" / "1" / "live.json").read_text())
+    about = json.loads((folder / "one" / "xgaze" / "1" / "live.json").read_text())
     assert about["storage"] == {"root": "eyes", "path": "one/1"}
     for name, raw in contents(folder / "one").items() | contents(folder / "storage").items():
         if not name.endswith((".bin", ".ximg")):
@@ -1520,13 +1521,13 @@ def test_the_storage_is_named_and_never_located(ran):
 
 def test_without_the_storage_there_are_the_rows(ran, tmp_path):
     folder, _, _ = ran
-    session = files.open(folder / "one" / "xeyes" / "1")
+    session = files.open(folder / "one" / "xgaze" / "1")
     assert len(session.rows) == IMAGES
     assert session.check() == ["patches and video: not looked at, for it was not said where the storage root 'eyes' is"]
     with pytest.raises(files.FormatError, match="say where the storage root 'eyes' is"):
         session.patches(0)
     assert session.storage is None
-    session = files.open(folder / "one" / "xeyes" / "1", tmp_path)
+    session = files.open(folder / "one" / "xgaze" / "1", tmp_path)
     assert any("no storage.json" in w for w in session.check())
     with pytest.raises(files.FormatError, match="no storage.json"):
         list(session.video(Eye.LEFT))
@@ -1535,36 +1536,202 @@ def test_without_the_storage_there_are_the_rows(ran, tmp_path):
 def test_what_is_not_such_a_session_is_refused(copied):
     with pytest.raises(files.FormatError, match="live.json"):
         files.open(copied)
-    path = copied / "one" / "xeyes" / "1" / "live.json"
+    path = copied / "one" / "xgaze" / "1" / "live.json"
     about = json.loads(path.read_text())
-    for change in ({"version": 7}, {"format": "other"}):
+    for change in ({"version": 7}, {"version": 1}, {"version": True}, {"version": "2"}, {"version": 2.5}, {"format": "other"}):
         path.write_text(json.dumps(about | change))
-        with pytest.raises(files.FormatError, match="not xeyes-files version 1"):
-            files.open(copied / "one" / "xeyes" / "1")
+        with pytest.raises(files.FormatError, match="not xgaze-files version 2"):
+            files.open(copied / "one" / "xgaze" / "1")
     path.write_text(json.dumps(about | {"recording": "another"}))
     with pytest.raises(files.FormatError, match="another session's"):
         opened(copied).patches(0)
 
 
 @pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
-def test_a_version_2_recording_is_refused_by_the_reader(tmp_path, how):
-    folder = shutil.copytree(GOLDEN / "1000" / "xeyes", tmp_path / "xeyes")
-    shutil.copytree(GOLDEN / "1000" / "xeyes" / "1", folder / "2")
+def test_a_recording_of_another_version_is_refused_by_the_reader(ran, tmp_path, how):
+    folder = shutil.copytree(ran[0] / "one" / "xgaze", tmp_path / "xgaze")
+    shutil.copytree(folder / "1", folder / "2")
     assert len(files.recordings(folder)) == len(files.whole(folder).recordings) == 2
     sessions.of_another_version(folder / "2" / "live.json", how)
     for read in (lambda: files.open(folder / "2"), lambda: files.recordings(folder), lambda: files.whole(folder)):
-        with pytest.raises(files.FormatError, match="2: not xeyes-files version 1"):
+        with pytest.raises(files.FormatError, match="2: not xgaze-files version 2"):
             read()
+
+
+def test_a_storage_json_of_another_version_is_refused(copied):
+    """`live.json` is of version 2, and what lies beside the video is not: neither patches nor video is read by it."""
+    path = copied / "storage" / "one" / "1" / "storage.json"
+    was = path.read_text()
+    for how in sessions.OTHER_VERSIONS:
+        path.write_text(was)
+        sessions.of_another_version(path, how)
+        for read in (lambda: opened(copied).patches(0), lambda: list(opened(copied).video(Eye.LEFT))):
+            with pytest.raises(files.FormatError, match="storage.json: not xgaze-storage version 2"):
+                read()
+        assert any("not xgaze-storage version 2" in wrong for wrong in opened(copied).check())
+
+
+def test_a_folder_not_named_xgaze_is_refused(ran, copied, monkeypatch):
+    """By whoever reads it, and by the program that would record there (the design, §6). The console's `open`: `test_control.py`."""
+    good = copied / "one" / "xgaze"
+    other = shutil.copytree(good, copied / "one" / "xeyes")
+    for read in (lambda: files.open(other / "1"), lambda: files.recordings(other), lambda: files.whole(other), lambda: files.done(other),
+                 lambda: files.recordings_json(other)):
+        with pytest.raises(files.FormatError, match="xeyes: not named xgaze, so it is no session's folder"):
+            read()
+    monkeypatch.chdir(good)  # and where the name is not in what was given
+    assert files.open("1").number == 1 and len(files.recordings(".")) == 1 and files.done(".") is None
+    monkeypatch.chdir(other)
+    with pytest.raises(files.FormatError, match="not named xgaze"):
+        files.open("1")
+    for given in (*ran[0].glob("*.ximg"), *ran[0].glob("*.toml")):
+        shutil.copy(given, copied)
+    for name in ("xeyes", "XGAZE", "xgaze-2", "xgaze/1"):
+        run = subprocess.run([program("xgaze-track"), "--left", f"file:{copied / 'left.ximg'}", "--right", f"file:{copied / 'right.ximg'}", "--settings",
+                              copied / "settings.toml", "--to", "127.0.0.1:9", "--clock", "stepped", "--record", copied / "new" / name, "--storage",
+                              f"eyes={copied / 'storage'}", "--under", "new"], capture_output=True, text=True, timeout=60)
+        assert run.returncode != 0 and "the session's folder is named xgaze" in run.stderr, run.stderr
+        assert not (copied / "new").exists() and not (copied / "storage" / "new").exists()
+    record(copied, "new", "--record", f"{copied / 'new' / 'xgaze'}/")  # a / at the end is the same folder
+    assert opened(copied, "new").check() == []
+
+
+# What version 2 may gain without becoming version 3 (the design, §9) ------------------------------------------
+
+
+def changed(folder, about=None, events=None, rows=None) -> files.Session:
+    """That recording with another `live.json`, events or rows, and the sums of what was changed taken again."""
+    path = folder / "one" / "xgaze" / "1"
+    said = json.loads((path / "live.json").read_text())
+    for name, data in (("events.jsonl", events), ("live.bin", rows)):
+        if data is not None:
+            (path / name).write_bytes(data)
+            said["closed"][name] |= {"bytes": len(data), "crc32": f"0x{zlib.crc32(data):08x}"}
+    (path / "live.json").write_text(json.dumps(said | (about or {})))
+    return opened(folder)
+
+
+def test_a_revision_nobody_knows_is_read(copied):
+    session = changed(copied, {"revision": 4711})
+    assert session.revision == 4711 and session.check() == []
+
+
+def test_an_unknown_event_key_and_flag_bit_are_kept_as_notes(copied):
+    was = opened(copied)
+    before, trusted = np.array(was.rows), was.trusted.copy()
+    line = {"event": "nobody_knows_this", "lab_ns": 1, "run": 1, "pulse": 3, "eye": "third"}
+    events = (copied / "one" / "xgaze" / "1" / "events.jsonl").read_bytes() + (json.dumps(line) + "\n").encode()
+    rows = before.copy()
+    rows["sample_flags"] |= 1 << 6
+    session = changed(copied, {"nobody_knows_this": {"a": 1}}, events, rows.tobytes())
+    assert session.check() == [] and session.events[-1] == line and session.about["nobody_knows_this"] == {"a": 1}
+    assert (session.rows.sample_flags & 1 << 6 != 0).all() and (session.trusted == trusted).all()
+    assert [Flag(int(new)) for new in session.rows.sample_flags] == [Flag(int(old)) | Flag(1 << 6) for old in before["sample_flags"]]
+
+
+def test_a_longer_row_is_read_by_its_own_size(copied):
+    """A column more at its end, which `live.json` names: every other is where it was, and the new one is there by its name."""
+    was = opened(copied)
+    before = np.array(was.rows)
+    longer = np.zeros(len(before), np.dtype([("row", f"V{ROW}"), ("more", "<u8")]))
+    longer["row"], longer["more"] = np.frombuffer(before.tobytes(), f"V{ROW}"), np.arange(len(before)) + 7
+    said = was.about["rows"]
+    column = {"name": "more", "offset": ROW, "type": "u64", "unit": None, "clock": None, "means": "nobody knows"}
+    session = changed(copied, {"rows": said | {"bytes": ROW + 8, "columns": [*said["columns"], column]}}, rows=longer.tobytes())
+    assert session.check() == [] and session.rows.dtype.itemsize == ROW + 8
+    assert (session.rows.more == np.arange(len(before)) + 7).all()
+    for name in before.dtype.names:
+        assert same(np.asarray(session.rows[name]), before[name]), name
+
+
+# One name, and one version, from the first file on ------------------------------------------------------------------
+
+
+def test_no_old_name_is_left_in_a_session(copied):
+    """Recorded, said to be over, read again and copied to the lab's storage: neither a file nor a path says what version 1 said."""
+    session, storage, lab = copied / "one" / "xgaze", copied / "storage" / "one", copied / "lab"
+    lab.mkdir()
+    for command in ([program("xgaze-track"), "--session-over", session, "--who", "a tester"], [program("xgaze-retrack"), session / "1", storage / "1"],
+                    [program("xgaze-copy"), "--mark", lab], [program("xgaze-copy"), "--from", storage, "--to", lab / "one", "--session", session, "--keep"]):
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0 and "xeyes" not in done.stdout + done.stderr, done.stdout + done.stderr
+    assert files.done(session)["system"] == "xgaze" and files.recordings_json(session)["program"]["name"] == "wl-xgaze"
+    assert json.loads((lab / "xgaze-lab-storage.json").read_text())["format"] == "xgaze-lab-storage"
+    formats = {}
+    for path in sorted(p for top in (copied / "one", copied / "storage", lab) for p in top.rglob("*")):
+        assert "xeye" not in path.relative_to(copied).as_posix(), path
+        if path.is_file():
+            data = path.read_bytes()
+            assert b"xeye" not in data and b"xeye" not in (packed.zstd.decompress(data) if path.suffix == ".zst" else b""), path
+            if path.suffix == ".json":
+                said = json.loads(data)
+                formats[said["format"]] = said["version"]
+                assert said.get("packed", {"form": "xgaze-packed-video"})["form"] == "xgaze-packed-video"
+                assert said.get("program", {"name": "wl-xgaze"})["name"] == "wl-xgaze"
+    assert formats == {"xgaze-files": 2, "xgaze-storage": 2, "xgaze-video": 2, "xgaze-session-over": 2, "xgaze-recordings": 2, "xgaze-lab-storage": 2,
+                       "xgaze-improved": 0}
+
+
+#: Where the old name stays in the programs' source: version 1's page until Task 3b writes version 2's, and names that are gone when a program ends.
+STAYS = re.compile(r"docs/contracts/xeyes-files\.md|\"/xeyes-\"|\"xeyes-k1\"|\"xeyes-camera-%016llx\"")
+
+
+def test_no_old_name_is_left_in_a_program():
+    """A sentence that is written only when something goes wrong is in no example."""
+    looked = 0
+    for path in sorted(p for top in ("src", "include", "xcore") for p in (ROOT / top).rglob("*") if p.suffix in (".cpp", ".hpp")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            assert "xeyes" not in STAYS.sub("", line), f"{path.relative_to(ROOT)}:{number}: {line}"
+        looked += 1
+    assert looked > 80
+
+
+@pytest.mark.parametrize("name", ["xgaze-track", "xgaze_record_tool", "xgaze-measure"])
+def test_storage_json_and_live_json_say_the_same_version_from_the_first(ran, tmp_path, name):
+    """Killed as soon as its first file is there, and a little later each time: no image and no patch lies without a `storage.json` of version 2, by
+    which alone `xgaze-copy` without `--session` tells versions apart. An empty `patches.bin` holds none."""
+    folder, seen = ran[0], set()
+    for n in range(24):
+        at = tmp_path / str(n)
+        (at / "storage").mkdir(parents=True)
+        places = {
+            "xgaze-track": ["--left", f"sim:{folder / 'left.ximg'}", "--right", f"sim:{folder / 'right.ximg'}", "--settings", folder / "settings.toml", "--to",
+                            "127.0.0.1:9", "--record", at / "one" / "xgaze", "--storage", f"eyes={at / 'storage'}", "--under", "one"],
+            "xgaze_record_tool": ["feed", at / "one" / "xgaze", "eyes", at / "storage", "one", "full", "1000", "64", "64", "60"],
+            "xgaze-measure": ["write", "--seconds", "5", "--settings", folder / "settings.toml", "--left", folder / "left.ximg", "--right", folder / "right.ximg",
+                              "--session", at / "one" / "xgaze", "--storage", at / "storage", "--file-seconds", "60", "--reuse", "no"],
+        }[name]
+        run = subprocess.Popen([program(name), *map(str, places)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if name == "xgaze_record_tool":
+            run.stdin.write(("\n".join(f"{p} g g" for p in range(3000)) + "\nsettled\n").encode())
+            run.stdin.flush()
+        until = time.monotonic() + 60
+        while not any(p.is_file() for p in at.rglob("*")):
+            assert run.poll() is None and time.monotonic() < until
+        time.sleep(0.002 * 1.35**n)  # the last after 2 s: a busy machine is slow to take its first image
+        run.kill()
+        run.wait()
+        run.stdin.close()
+        stored = list((at / "storage").rglob("storage.json"))
+        said = [json.loads(p.read_text()) for p in (*stored, *(at / "one").rglob("live.json"))]
+        assert all(one["version"] == 2 and one["format"].startswith("xgaze-") for one in said)
+        assert len(said) != 1 or stored, "live.json is there first"
+        if len(said) == 2:  # one is on the drive before the other is begun, too close together for any kill to fall between them
+            assert stored[0].stat().st_mtime_ns <= next((at / "one").rglob("live.json")).stat().st_mtime_ns, "live.json was written first"
+        things = [p for p in (at / "storage").rglob("*") if p.is_file() and p.stat().st_size and (p.suffix == ".ximg" or p.name == "patches.bin" or p.parent.name == "video")]
+        assert stored or not things, (n, things)
+        seen.add((bool(stored), bool(things)))
+    assert (True, True) in seen, "none was killed late enough to have an image"
 
 
 # The golden sessions ---------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("rate", [1000, 500])
-def test_the_golden_session_is_what_it_is_said_to_be(rate):
-    """What wl-xpreproc builds its reader on (`tools/make_golden_session.py`)."""
-    what = json.loads((GOLDEN / "what.json").read_text())
-    session, period = files.open(GOLDEN / f"{rate}" / "xeyes" / "1", GOLDEN / "storage", session=f"example-{rate}"), 1000 // rate
+def test_the_golden_session_is_what_it_is_said_to_be(examples, rate):
+    """What wl-xsavefile will build its reader on (`tools/make_golden_session.py`). Skipped until Task 15a makes them (`examples` in `conftest.py`)."""
+    what = json.loads((examples / "files-v2" / "what.json").read_text())
+    session, period = files.open(examples / "files-v2" / f"{rate}" / "xgaze" / "1", examples / "files-v2" / "storage", session=f"example-{rate}"), 1000 // rate
     assert session.check() == []
     rig, ms = what["rig"], np.arange(what["seconds"] * rate) * period
     assert (session.trusted == ((ms >= 500 + period) & (ms < rig["set_at_ms"] + 10))).mean() > 0.97
@@ -1613,10 +1780,10 @@ def test_the_golden_session_is_what_it_is_said_to_be(rate):
         assert until <= (clock[1]["lab_ns"] - rows.lab_ns[0]) / MS + 1 < 2000, "it is looked at once a second"
 
 
-def test_the_golden_killed_session_is_what_it_is_said_to_be():
+def test_the_golden_killed_session_is_what_it_is_said_to_be(examples):
     """Killed and started again: two recordings, whose pulses are the same numbers, and a gap."""
-    what = json.loads((GOLDEN / "what.json").read_text())["killed"]
-    session = files.whole(GOLDEN / "killed" / "xeyes", GOLDEN / "storage", session="example-killed")
+    what = json.loads((examples / "files-v2" / "what.json").read_text())["killed"]
+    session = files.whole(examples / "files-v2" / "killed" / "xgaze", examples / "files-v2" / "storage", session="example-killed")
     (first, second), (gap,) = session.recordings, session.gaps
     assert [one.about["closed"] is None for one in (first, second)] == [True, False]
     assert second.check() == [] and first.check()[0].startswith("not closed: the recording stopped without its end, after pulse 5")
@@ -1646,12 +1813,12 @@ def running_codes(rows, ms) -> dict[int, int]:
     return found
 
 
-def test_the_golden_pieces_session_is_what_it_is_said_to_be():
+def test_the_golden_pieces_session_is_what_it_is_said_to_be(examples):
     """Version 1's, for wl-xpreproc (XY-087): two recordings, the first in two pieces, every piece over 2 s with the barcode
     running the whole way; a row's barcode 2, for both its reasons; and wl-xcon's `session_over` in the last recording only."""
-    what = json.loads((GOLDEN / "what.json").read_text())["version_1"]
+    what = json.loads((examples / "files-v2" / "what.json").read_text())["version_1"]
     rate, period, plan = what["rate_hz"], 1000 // what["rate_hz"], what["pieces"]
-    session = files.whole(GOLDEN / "pieces" / "xeyes", GOLDEN / "storage", session="example-pieces")
+    session = files.whole(examples / "files-v2" / "pieces" / "xgaze", examples / "files-v2" / "storage", session="example-pieces")
     first, second = session.recordings
     assert first.check() == [] and second.check() == [] and len(session.gaps) == 1
     for one, recording in zip((first, second), plan["recordings"], strict=True):
@@ -1682,11 +1849,11 @@ def test_the_golden_pieces_session_is_what_it_is_said_to_be():
     assert [e["why"] for e in first.events if e["event"] == "run"][-1] == "the pulse count started over"
 
 
-def test_the_golden_absent_session_is_what_it_is_said_to_be():
+def test_the_golden_absent_session_is_what_it_is_said_to_be(examples):
     """Version 1's: 1 s, then 11 s in which neither camera gives an image, which has no rows and one `absent`, then 1 s."""
-    what = json.loads((GOLDEN / "what.json").read_text())["version_1"]
+    what = json.loads((examples / "files-v2" / "what.json").read_text())["version_1"]
     rate, first_pulse, plan = what["rate_hz"], what["first_pulse"], what["absent"]
-    one = files.open(GOLDEN / "absent" / "xeyes" / "1", GOLDEN / "storage", session="example-absent")
+    one = files.open(examples / "files-v2" / "absent" / "xgaze" / "1", examples / "files-v2" / "storage", session="example-absent")
     assert one.check() == []
     before, silent = plan["before_s"] * rate, plan["silent_s"] * rate
     assert one.rows.pulse.tolist() == [*range(first_pulse, first_pulse + before),
@@ -1697,13 +1864,13 @@ def test_the_golden_absent_session_is_what_it_is_said_to_be():
     assert sorted(told(one, "camera_clock_set")) == [("left", first_pulse + before + silent), ("right", first_pulse + before + silent)]
 
 
-def test_the_golden_missed_session_is_what_it_is_said_to_be():
+def test_the_golden_missed_session_is_what_it_is_said_to_be(examples):
     """Version 1's, with no eye box: a trigger both cameras missed is a row without either image, one the left camera alone missed
     is a row without its image, and the rest stays on one trigger a row, though the right camera's clock began 7 s after the
     left's (the PI, 2026-12-21). In the second recording the right camera's clock is set back, and that is said."""
-    what = json.loads((GOLDEN / "what.json").read_text())["version_1"]
+    what = json.loads((examples / "files-v2" / "what.json").read_text())["version_1"]
     first_pulse, (one, two) = what["first_pulse"], what["missed"]["recordings"]
-    session = files.whole(GOLDEN / "missed" / "xeyes", GOLDEN / "storage", session="example-missed")
+    session = files.whole(examples / "files-v2" / "missed" / "xgaze", examples / "files-v2" / "storage", session="example-missed")
     first, second = session.recordings
     assert first.check() == [] and second.check() == []
     rows = first.rows
@@ -1725,25 +1892,31 @@ def test_the_golden_missed_session_is_what_it_is_said_to_be():
 
 
 def test_recordings_json_of_another_version_is_refused(tmp_path):
-    """Version 1 is frozen (XY-087): `recordings.json` of another version, or not one at all, is not read as one."""
-    shutil.copytree(DEEPER / "session", tmp_path / "session")
-    path = tmp_path / "session" / "xeyes" / "recordings.json"
-    said = json.loads(path.read_text())
-    assert files.recordings_json(path.parent) == said and said["version"] == files.FORMAT_VERSION == 1
-    for change in ({"version": 0}, {"version": 2}, {"format": "other"}):
+    """`recordings.json` of another version, or not one at all, is not read as one."""
+    path, said = tmp_path / "xgaze" / "recordings.json", {"format": "xgaze-recordings", "version": 2}
+    path.parent.mkdir()
+    path.write_text(json.dumps(said))
+    assert files.recordings_json(path.parent) == said and files.FORMAT_VERSION == 2
+    for change in ({"version": 1}, {"version": 3}, {"format": "xeyes-recordings"}, {"format": "other"}):
         path.write_text(json.dumps(said | change))
-        with pytest.raises(files.FormatError, match="not the recordings of xeyes, version 1"):
+        with pytest.raises(files.FormatError, match="not the recordings of xgaze, version 2"):
             files.recordings_json(path.parent)
+    path, text = path.parent / "DONE", "schema_version: 1\nsystem: xgaze\nfiles:\n"
+    path.write_text(text)
+    assert files.done(path.parent)["system"] == "xgaze"
+    path.write_text(text.replace("system: xgaze", "system: xeyes"))
+    with pytest.raises(files.FormatError, match="not a DoneMarker of xgaze, version 1"):
+        files.done(path.parent)
 
 
-def golden_recordings() -> list[files.Session]:
-    return [files.open(GOLDEN / name / "xeyes" / str(n), GOLDEN / "storage") for name, n in (("1000", 1), ("500", 1), ("killed", 1), ("killed", 2))]
+def golden_recordings(examples) -> list[files.Session]:
+    return [files.open(examples / "files-v2" / name / "xgaze" / str(n), examples / "files-v2" / "storage") for name, n in (("1000", 1), ("500", 1), ("killed", 1), ("killed", 2))]
 
 
-def test_no_golden_exposure_ends_after_its_image_came():
+def test_no_golden_exposure_ends_after_its_image_came(examples):
     """Their middles were once 0.95 ms after the arrival, in every timed row: the simulation said its images came as the exposure began."""
     looked = 0
-    for one in golden_recordings():  # the killed one's first recording ends before its half second is over, and has none
+    for one in golden_recordings(examples):  # the killed one's first recording ends before its half second is over, and has none
         rows = one.rows
         for eye, _ in EYES:
             timed = (rows[f"{eye}_came"] == 1) & (rows.mid_pc_ns != 0)
@@ -1753,14 +1926,14 @@ def test_no_golden_exposure_ends_after_its_image_came():
     assert looked > 2 * (1500 + 750)
 
 
-def test_the_golden_sessions_say_what_the_hardware_said():
+def test_the_golden_sessions_say_what_the_hardware_said(examples):
     """What only the session itself could have written down (the completeness review of 2026-12-13): the same in each."""
-    what = json.loads((GOLDEN / "what.json").read_text())
+    what = json.loads((examples / "files-v2" / "what.json").read_text())
     assert set(what["hardware"]) == {"cameras", "eye_box", "pc", "optics"}
-    for one in golden_recordings():
+    for one in golden_recordings(examples):
         about, rows, events = one.about, one.rows, one.events
         program = about["program"]
-        assert program["name"] == "wl-xeyes" and re.fullmatch(r"\d+\.\d+\.\d+", program["version"])
+        assert program["name"] == "wl-xgaze" and re.fullmatch(r"\d+\.\d+\.\d+", program["version"])
         assert set(program["libraries"]) == {"zstd", "libzmq", "cppzmq", "nlohmann_json", "tomlplusplus"}
         assert program["commit"] is None or re.fullmatch("[0-9a-f]{40}", program["commit"])
         assert about["viewing"] == "both" and about["barcode"]["protocol"]
@@ -1784,9 +1957,9 @@ def test_the_golden_sessions_say_what_the_hardware_said():
         assert [e["pulses"] for e in counts] == sorted(e["pulses"] for e in counts)
 
 
-def test_the_golden_rows_have_the_lab_clocks_error():
+def test_the_golden_rows_have_the_lab_clocks_error(examples):
     """While the lab's clock is synchronized, its largest error, and the middle's on this PC's clock where the time is not an arrival."""
-    for one in golden_recordings():
+    for one in golden_recordings(examples):
         rows, clock = one.rows, [e for e in one.events if e["event"] == "lab_clock"]
         synchronized = clock[0]["state"] == "synchronized"
         if not synchronized:
@@ -1799,32 +1972,32 @@ def test_the_golden_rows_have_the_lab_clocks_error():
         assert (first.lab_error_ns[known] == clock[0]["most_ns"] + first.mid_pc_error_ns[known]).all()
 
 
-def test_the_golden_killed_session_says_it_was_started_again():
-    first, second = (files.open(GOLDEN / "killed" / "xeyes" / str(n), GOLDEN / "storage") for n in (1, 2))
+def test_the_golden_killed_session_says_it_was_started_again(examples):
+    first, second = (files.open(examples / "files-v2" / "killed" / "xgaze" / str(n), examples / "files-v2" / "storage") for n in (1, 2))
     assert not [e for e in first.events if e["event"] == "restarted"]
     (again,) = [e for e in second.events if e["event"] == "restarted"]
     assert again["value"] == 1 and "killed" in again["why"]
 
 
-def test_the_golden_session_has_todays_columns(ran):
+def test_the_golden_session_has_todays_columns(examples, ran):
     """If not: `tools/make_golden_session.py`, and the document, and wl-xpreproc is told."""
     today = opened(ran[0])
-    golden = files.open(GOLDEN / "1000" / "xeyes" / "1", GOLDEN / "storage")
+    golden = files.open(examples / "files-v2" / "1000" / "xgaze" / "1", examples / "files-v2" / "storage")
     assert golden.about["rows"] == today.about["rows"] and golden.about["exchanges"] == today.about["exchanges"]
     assert golden.about["version"] == today.about["version"]
     assert golden._stored["patches"] == today._stored["patches"]
 
 
-def test_the_golden_sessions_fit_a_repository():
+def test_the_golden_sessions_fit_a_repository(examples):
     """5 MB until version 1, whose sessions for wl-xpreproc's reader need pieces of 2 s and more: 440 kB of rows a piece at 500/s."""
-    assert sum(p.stat().st_size for p in GOLDEN.rglob("*") if p.is_file()) < 10_000_000
+    assert sum(p.stat().st_size for p in (examples / "files-v2").rglob("*") if p.is_file()) < 10_000_000
 
 
-def test_the_golden_deeper_session_is_what_it_is_said_to_be():
+def test_the_golden_deeper_session_is_what_it_is_said_to_be(examples):
     """Cameras of 10 bits, condensed with each kind of image it keeps, copied and packed, and the DONE that the copy wrote
     (`tools/make_golden_session.py`): what wl-xpreproc builds the rest of its reader on."""
-    what = json.loads((DEEPER / "what.json").read_text())
-    session = files.open(DEEPER / "session" / "xeyes" / "1", DEEPER / "storage")
+    what = json.loads((examples / "deeper-v2" / "what.json").read_text())
+    session = files.open(examples / "deeper-v2" / "session" / "xgaze" / "1", examples / "deeper-v2" / "storage")
     assert session.check() == [] and len(session.rows) == what["pulses"]
     assert session._stored["patches"]["bits"] == {"left": what["bits"], "right": what["bits"]}
     assert session.patches(0)["left"].p4.pixels.dtype == np.uint16 and session.patches(0)["left"].p4.pixels.max() < 1 << what["bits"]
@@ -1838,11 +2011,11 @@ def test_the_golden_deeper_session_is_what_it_is_said_to_be():
         assert set(np.flatnonzero(session.condensed_keeps()).tolist()) == {r.pulse for r in images}
         assert [r.pulse for r in session.video(eye, every=True)]
     # A description's packing version is its blocks': raw video of version 2 is packed in version 1.
-    for about in sorted((DEEPER / "storage").rglob("video/*.json")):
+    for about in sorted((examples / "deeper-v2" / "storage").rglob("video/*.json")):
         with packed.zstd.open(about.with_suffix(".ximz"), "rb") as file:
             first = packed._HEAD.unpack(file.read(packed._HEAD.size))
         assert json.loads(about.read_text())["packed"]["version"] == first[1] == packed.FORMAT_VERSION_DEEP, about.name
-    done = files.recordings_json(DEEPER / "session" / "xeyes")
+    done = files.recordings_json(examples / "deeper-v2" / "session" / "xgaze")
     assert [(r["number"], r["state"], r["closed"]) for r in done["recordings"]] == [(1, "whole", True)]
-    assert files.check_done(DEEPER / "session" / "xeyes", DEEPER / "storage") == []
-    assert sum(p.stat().st_size for p in DEEPER.rglob("*") if p.is_file()) < 2_000_000
+    assert files.check_done(examples / "deeper-v2" / "session" / "xgaze", examples / "deeper-v2" / "storage") == []
+    assert sum(p.stat().st_size for p in (examples / "deeper-v2").rglob("*") if p.is_file()) < 2_000_000

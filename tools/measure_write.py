@@ -53,7 +53,7 @@ def write(seconds: float, session: Path, storage: Path, file_seconds: float, who
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--machine", required=True, help="the kind of machine, never its name: dev-mac, linux-two-drives")
-    parser.add_argument("--session", type=Path, required=True, help="a new folder on the drive for measurements, ending in /xeyes")
+    parser.add_argument("--session", type=Path, required=True, help="a new folder on the drive for measurements, ending in /xgaze")
     parser.add_argument("--storage", type=Path, required=True, help="a new folder on the drive for video and patches")
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--file-seconds", type=float, default=60, help="how long each video file is. A session's are 60 s")

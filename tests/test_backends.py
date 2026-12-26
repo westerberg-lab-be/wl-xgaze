@@ -306,10 +306,10 @@ def test_their_images_give_the_samples_the_same_images_give_from_a_file(built, f
     (folder / "one").mkdir()
     of_files, _ = samples(f"file:{folder / 'left.ximg'}", f"file:{folder / 'right.ximg'}")
     of_dummies, said = samples("dummy:17", "second:SN-18", "--left-back-end", folder / "left.toml", "--right-back-end", folder / "right.toml",
-                               "--record", folder / "one" / "xeyes", "--storage", f"eyes={folder / 'storage'}", "--under", "one")
+                               "--record", folder / "one" / "xgaze", "--storage", f"eyes={folder / 'storage'}", "--under", "one")
     assert of_dummies == of_files and len(set(of_files)) == 24
     assert "xgaze-track: camera back end built in: dummy, " in said and f"xgaze-track: camera back end built in: second, {commit}\n" in said
-    [written] = (folder / "one" / "xeyes").glob("*/live.json")
+    [written] = (folder / "one" / "xgaze").glob("*/live.json")
     eyes = json.loads(written.read_text(encoding="utf-8"))["eyes"]
     left, right = eyes["left"]["camera_read"], eyes["right"]["camera_read"]
     assert re.fullmatch(r"from the dummy \(back end dummy, .+\)", left["read"])
@@ -381,7 +381,7 @@ def test_whatever_a_back_end_throws_the_other_eye_goes_on_after_a_restart(built,
         wait_for(lambda: right.extend(m.samples[0].right.fine_mark for m in console.messages()) or right.count(live.Mark.GOOD) > 200)
         console.opened()
         assert console.closed()["whole"]
-        [written] = (tmp_path / "one" / "xeyes").glob("*/live.json")
+        [written] = (tmp_path / "one" / "xgaze").glob("*/live.json")
         read = json.loads(written.read_text(encoding="utf-8"))["eyes"]["left"]["camera_read"]["read"]
         assert {"make": f"it could not be opened: breaks:1: {words}", "open": f"it could not be opened: example: {words}",
                 "arm": "from the one that breaks", "report": f"it could not be read: {words}"}[where] in read

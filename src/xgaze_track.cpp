@@ -65,7 +65,7 @@ constexpr const char* kUsage =
     "--clock      stepped: in step, for simulation. The next image is asked for once the sample before it has\n"
     "             been sent, and time is only what the images say. Not with --time\n"
     "\n"
-    "--record     the session's xeyes/ folder: measurements, changes and events (docs/contracts/xeyes-files.md).\n"
+    "--record     the session's xgaze/ folder: measurements, changes and events (docs/contracts/xeyes-files.md).\n"
     "             This recording gets a folder of its own in it, 1/, or the next number. Left out, nothing is written\n"
     "--storage    where video and patches go: ROOT is a folder that is there, NAME is what the files call it\n"
     "--under      this session's own folder in ROOT, outside the session's folder\n"
@@ -84,7 +84,7 @@ constexpr const char* kUsage =
     "xgaze-run starts it, watches it, and starts it again when it stopped; it alone gives --kept-by.\n"
     "\n"
     "xgaze-track --session-over FOLDER --who WHO\n"
-    "             writes wl-xcon's word that the session whose xeyes/ folder this is is over, and ends: xgaze-run has it do so\n"
+    "             writes wl-xcon's word that the session whose xgaze/ folder this is is over, and ends: xgaze-run has it do so\n"
     "             for a close with over while no tracker runs (docs/contracts/xeyes-files.md, the session-over marker)\n"
     "\n"
     "xgaze-track --back-ends\n"
@@ -308,7 +308,7 @@ int run(std::span<char*> args) {
       std::fputs(kUsage, stderr);
       return 2;
     }
-    const std::string why = xgaze::write_session_over(args[2], args[4], "xeyes-run, while no tracker ran");
+    const std::string why = xgaze::write_session_over(args[2], args[4], "xgaze-run, while no tracker ran");
     if (why.empty()) return 0;
     std::fprintf(stderr, "xgaze-track: wl-xcon's word that the session is over was not written: %s\n", why.c_str());
     return 1;

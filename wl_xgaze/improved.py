@@ -18,7 +18,7 @@ import numpy as np
 
 from wl_xgaze import files
 
-FORMAT, FORMAT_VERSION = "xeyes-improved", 0
+FORMAT, FORMAT_VERSION = "xgaze-improved", 0
 #: A mark beside those of `live.Mark`: the images that were kept do not say.
 NOT_READ_AGAIN = 8
 

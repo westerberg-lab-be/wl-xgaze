@@ -222,3 +222,7 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   *We:* `tests/sessions.draw` keeps every late image's exposure on its trigger, and a paced file camera takes its turns by the arrivals the
   file records (by camera time only where it records none), so a late image is late in arrival alone, played either way (2026-12-21). `tests/test_timepeer.py`'s pushed cameras exposed whenever the image before
   had been taken, 2 to 3 ms apart at a stated 1000/s, and read as missed triggers: they are triggered at 200/s now.
+- **P60. Git answers for whatever repository lies around a folder.** Asked for `HEAD` in a folder that has no `.git` of its own, as an archive of ours
+  in another project's build folder, it walks up and names that project's commit, and `GIT_DIR`, which a hook sets, overrules the folder
+  altogether. A `git status` that fails prints nothing, which reads as "nothing changed". *We:* `xcore/cmake/commit.cmake` takes an answer
+  only from a checkout whose top is ours, with those variables unset, and says "not known" when any of its questions fails (2026-12-26).

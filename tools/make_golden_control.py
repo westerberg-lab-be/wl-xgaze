@@ -25,7 +25,7 @@ from consoles import Console, videos, wait_for  # noqa: E402
 GOLDEN = ROOT / "tests" / "golden" / "control-v1"
 WHO = "a tester"
 SESSION = "/sessions/example"  #: stands for the folder each run makes
-OPEN = {"who": WHO, "session": "example-1", "animal": "simulated", "folder": f"{SESSION}/xeyes"}
+OPEN = {"who": WHO, "session": "example-1", "animal": "simulated", "folder": f"{SESSION}/xgaze"}
 #: Name, command, values. `ready` waits until an answer says so; `closed` until the session is.
 STEPS = [
     ("facts", "facts", {}),

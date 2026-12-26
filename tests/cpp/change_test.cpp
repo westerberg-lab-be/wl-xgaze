@@ -175,7 +175,7 @@ TEST_F(Changing, a_recording_begins_and_ends_between_two_images) {
   b.close();
   ASSERT_TRUE(b.wait(30s));
   EXPECT_TRUE(a.closed() && b.closed());
-  const RowsOnDisk in_a(first.session()), in_b(first.at / "session/xeyes/2");
+  const RowsOnDisk in_a(first.session()), in_b(first.at / "session/xgaze/2");
   ASSERT_EQ(in_a.size(), 2U);
   EXPECT_EQ(in_a.at(0, "pulse"), 2U);
   EXPECT_EQ(in_a.at(1, "pulse"), 3U);

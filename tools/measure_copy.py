@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> None:
     copy = cable._program("xgaze-copy")
     before = os.getloadavg()[0]
     try:
-        measure_write.write(args.seconds, args.here / "one" / "xeyes", args.here / "storage", 2, whole=True)
+        measure_write.write(args.seconds, args.here / "one" / "xgaze", args.here / "storage", 2, whole=True)
         args.there.mkdir(parents=True)
         subprocess.run([copy, "--mark", args.there], check=True, capture_output=True)
         done = subprocess.run([copy, "--from", args.here / "storage" / "written", "--to", args.there / "one", "--threads", str(args.threads)],

@@ -296,6 +296,7 @@ TEST(EyeBox, the_simulated_one_rounds_the_time_apart_and_counts_each_pulse) {
   EXPECT_EQ(counts.pulses, 2U);
   EXPECT_EQ(counts.exposures[0], 2U);
   EXPECT_EQ(counts.exposures[1], 2U);
+  EXPECT_EQ(box.report().maker, "wl-xgaze");
   EXPECT_EQ(box.report().model, "simulated");
   EXPECT_FALSE(NoEyeBox().counts());
 }
@@ -304,7 +305,8 @@ TEST(SimCamera, says_what_it_is_and_warms_up) {
   CameraFacts facts = plain_setup(1000, 40, 24).eyes[0].camera;
   const CameraReport report = simulated_report(facts);
   EXPECT_EQ(report.roi, (std::array<std::int64_t, 4>{0, 0, 40, 24}));
-  EXPECT_EQ(report.firmware, std::string(version()));
+  EXPECT_EQ(report.maker, "wl-xgaze");
+  EXPECT_EQ(report.model, "simulated") << "others know a simulated camera by exactly this";
   EXPECT_EQ(report.time_stamp_marks, "the start of the exposure");
   const CameraHeat cold = simulated_heat(0), warm = simulated_heat(600), hot = simulated_heat(1e6);
   EXPECT_EQ(cold.sensor_c, 30.0);
@@ -344,9 +346,26 @@ bool is_dotted(std::string_view text) {
   }
 }
 
+/// What a recording has of it: xcore's version, and the commit that xcore was built from. The version alone is that of many commits.
+TEST(SimCamera, the_simulated_cameras_firmware_names_the_commit) {
+  const CameraFacts facts = plain_setup(1000, 40, 24).eyes[0].camera;
+  const std::string firmware = *simulated_report(facts).firmware, before = "0.0.1, commit ";
+  ASSERT_TRUE(firmware.starts_with(before)) << firmware;
+  std::string commit = firmware.substr(before.size());
+  const std::optional<std::string> ours = xgaze::program().commit;  // found another way, in the same checkout
+  if (!ours) {
+    EXPECT_EQ(commit, "not known");
+    return;
+  }
+  const bool dirty = commit.ends_with("-dirty");
+  if (dirty) commit.resize(commit.size() - 6);
+  EXPECT_EQ(commit, *ours);
+  if (*xgaze::program().dirty) EXPECT_TRUE(dirty) << firmware;
+}
+
 TEST(Version, the_program_says_its_build_and_every_library) {
   const Program program = xgaze::program();
-  EXPECT_EQ(program.name, "wl-xeyes");
+  EXPECT_EQ(program.name, "wl-xgaze");
   EXPECT_EQ(program.version, version());
   if (program.commit) {
     EXPECT_TRUE(is_commit(*program.commit)) << *program.commit;

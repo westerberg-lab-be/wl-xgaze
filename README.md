@@ -1,7 +1,7 @@
 # wl-xgaze
 
-Named `wl-xeyes` until 2026-12-23. The files of a session still say `xeyes` (their folder, their formats) until version 2 of
-them, and so does the page about version 1, `docs/contracts/xeyes-files.md`.
+Named `wl-xeyes` until 2026-12-23. The files of a session say `xgaze` (their folder, their formats) from version 2 on; version 1's, which
+say `xeyes`, are refused. The page about version 1 is `docs/contracts/xeyes-files.md`, and version 2's comes next.
 
 The lab's own eye tracker, for head-fixed macaques (a separate rig for people comes later, with the
 same software). On its own Linux PC it runs two eye cameras, finds each eye's pupil and two

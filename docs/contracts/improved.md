@@ -3,8 +3,8 @@
 What `xgaze-retrack` makes after a session: the same measurements, read again from the video and from the kept pixels by the same
 finder, with the recording's own settings or with better ones. For wl-xsavefile, and for anybody who reads a session.
 
-**`version` is 0 until wl-xsavefile has agreed.** `docs/contracts/xeyes-files.md`, which this page goes with, is version 1 and frozen since 2026-12-21;
-this page is not part of that freeze.
+**`version` is 0 until wl-xsavefile has agreed.** This page goes with version 2 of the files, whose own page comes next; `docs/contracts/xeyes-files.md` is version 1's,
+frozen since 2026-12-21, and says what version 2 has not changed yet. No recording of version 1 is read again.
 
 - Written by `src/record_again.cpp`, read by `wl_xgaze.improved`. `improved.open(storage, number).check(session)` says in words what is wrong.
 - The file describes itself: a reader can be built from `improved.json` alone. `tests/test_retrack.py` holds this page to it.
@@ -67,7 +67,7 @@ the meaning of a copied column begins with "as in live.bin". Then:
 
 | Key | What |
 |---|---|
-| `format`, `version` | `xeyes-improved`, 0 |
+| `format`, `version` | `xgaze-improved`, 0 |
 | `recording`, `session`, `animal` | as in `live.json` |
 | `number` | the folder's |
 | `program` | which version read it again |

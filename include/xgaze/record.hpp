@@ -26,6 +26,15 @@
 /// refused and why, small patches around P1 and P4, and the video. `wl_xgaze/files.py` reads them.
 namespace xgaze {
 
+/// **One version for every file of a session**, in both places: `live.json`, `storage.json`, the videos' descriptions and what `xgaze-copy` writes.
+/// Whoever sees one of them alone knows by it whether it knows the rest.
+inline constexpr int kFilesVersion = 2;
+/// Which additions this program could write, in `live.json`: goes up by 1 with each release that adds an event, a key, a column or a flag bit.
+/// No reader refuses one that it does not know.
+inline constexpr int kFilesRevision = 1;
+/// What a session's own folder is called, wherever it lies.
+inline constexpr const char* kSessionFolder = "xgaze";
+
 /// What stops a recording from being set up. Once it runs, nothing throws.
 struct RecordError : std::runtime_error {
   using std::runtime_error::runtime_error;
@@ -36,7 +45,7 @@ struct RecordError : std::runtime_error {
 ///
 /// **Each recording of a session has a folder of its own in both, always**, also when there is only one: `1/`, `2/`...
 struct Places {
-  std::string session;       ///< the session's `xeyes/` folder, which holds them
+  std::string session;       ///< the session's `xgaze/` folder, which holds them
   std::string storage_name;  ///< what the files call the storage root. Its place on this PC is in no file
   std::string storage_root;  ///< that root here. It must be there: a drive that is not mounted is not made up
   std::string storage_path;  ///< this session's own folder under that root, which holds them too

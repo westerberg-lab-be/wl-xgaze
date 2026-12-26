@@ -219,7 +219,7 @@ def draw(camera: cameras.Camera, seconds: float, file_s: float, folder: Path, wo
                     to.write(whole.read(size))
     packs, said = {}, {}
     for path in [*fourth, *originals[LOST[-1]], *kept[LOST[-1]]]:
-        said[path] = {"format": "xeyes-video", "version": 1, "file": path.name, "eye": path.name.split("-")[0], "bytes": path.stat().st_size,
+        said[path] = {"format": "xgaze-video", "version": 2, "file": path.name, "eye": path.name.split("-")[0], "bytes": path.stat().st_size,
                       "crc32": f"0x{_crc(path):08x}"}
         _put(path.with_suffix(".json"), said[path])
     for number, (lost, with_fourth) in enumerate(itertools.product(LOST, (False, True)), 1):
@@ -229,7 +229,7 @@ def draw(camera: cameras.Camera, seconds: float, file_s: float, folder: Path, wo
             os.link(path, storage / "video" / path.name)
             _put(storage / "video" / f"{path.stem}.json", said[path] | {"recording": f"drawn-{number}"})
         (storage / "patches.bin").write_bytes(b"")
-        _put(storage / "storage.json", {"format": "xeyes-storage", "version": 1, "recording": f"drawn-{number}",
+        _put(storage / "storage.json", {"format": "xgaze-storage", "version": 2, "recording": f"drawn-{number}",
                                         "closed": {"patches.bin": {"bytes": 0, "crc32": "0x00000000"}}})
     return Drawn(camera, seconds, folder, fourth, packs)
 

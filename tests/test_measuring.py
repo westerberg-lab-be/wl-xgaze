@@ -74,7 +74,7 @@ def test_the_drives_records_say_what_they_were_measured_on(tmp_path, monkeypatch
     monkeypatch.setattr(cable, "_build", lambda: "any build")
     monkeypatch.setattr(measure_path, "PICTURES", 4)
     named = ["--machine", machine, "--date", "2026-12-12", "--seconds", "1"]
-    measure_write.main([*named, "--file-seconds", "0.5", "--session", str(tmp_path / "a" / "one" / "xeyes"), "--storage", str(tmp_path / "b")])
+    measure_write.main([*named, "--file-seconds", "0.5", "--session", str(tmp_path / "a" / "one" / "xgaze"), "--storage", str(tmp_path / "b")])
     measure_copy.main([*named, "--here", str(tmp_path / "c"), "--there", str(tmp_path / "d")])
     for what, says in (("write", "never quoted for it"), ("copy", "never quoted for\nthem")):
         record = (tmp_path / "records" / machine / f"2026-12-12-{what}.md").read_text(encoding="utf-8")

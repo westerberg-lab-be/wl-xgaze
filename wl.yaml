@@ -150,27 +150,28 @@ publishes:
       middle of the exposure and its error. Format version 1, at most 728 bytes
       a message. Golden files in tests/golden/live-v1/. wl-xcon owns the format
       once it adopts it (docs/asks/wl-xcon.md); provisional until then.
-  - name: xeyes-files
+  - name: xgaze-files
     kind: document
-    at: docs/contracts/xeyes-files.md
-    stability: stable
+    # The design, until version 2 has its contract page (the plan's Task 3b).
+    at: docs/superpowers/specs/2026-12-23-files-v2-design.md
+    stability: provisional
     what: >-
       What a session leaves: one row for every image pulse with both eyes'
       measurements, the reason for each refused number and the number itself; the
       pixels around P1 and P4; the video, full or condensed, as recorded or
       packed on the lab's storage; events and settings. One folder for each
       recording of a session. The files describe their own columns. Format
-      version 1, frozen 2026-12-21: a change to its bytes is version 2. Golden
-      sessions at 1000 and 500 images a second, one whose program was killed,
-      and the cases wl-xsavefile's reader is checked against, in
-      tests/golden/files-v1/.
-  - name: xeyes-improved
+      version 2, being built: its names are settled, its columns and its video
+      are not. Version 1, which said xeyes and was frozen 2026-12-21, is neither
+      written nor read any more; its page, docs/contracts/xeyes-files.md, and
+      its golden sessions, tests/golden/files-v1/, stay as they were.
+  - name: xgaze-improved
     kind: document
     at: docs/contracts/improved.md
     stability: provisional
     what: >-
       A recording read again after the session, with its own settings or better
-      ones: the rows of xeyes-files, and for each eye whether it was read from
+      ones: the rows of xgaze-files, and for each eye whether it was read from
       the video, from the kept pixels, or not at all. Beside the video; nothing
       recorded is changed. Format version 0 until wl-xsavefile agrees to it
       (docs/asks/wl-xpreproc.md).

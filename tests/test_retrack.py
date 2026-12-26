@@ -28,7 +28,6 @@ from wl_xgaze.rawvideo import Eye
 
 IMAGES = 240
 CONTRACT = ROOT / "docs" / "contracts" / "improved.md"
-GOLDEN = ROOT / "tests" / "golden" / "files-v1"
 EYES = ("left", "right")
 #: What reading again decides, and so what must be the same when nothing changed.
 AGAIN = ("fine_x", "fine_y", "coarse_x", "coarse_y", "fine_confidence", "coarse_confidence", "pupil_mm", "lid_upper_mm", "lid_lower_mm", "p1_x", "p1_y",
@@ -58,14 +57,14 @@ def copied(ran, tmp_path):
 
 
 def again(folder: Path, *more, session=None, storage=None, says=0, **how) -> subprocess.CompletedProcess:
-    run = subprocess.run([program("xgaze-retrack"), session or folder / "one" / "xeyes" / "1", storage or folder / "storage" / "one" / "1", *map(str, more)],
+    run = subprocess.run([program("xgaze-retrack"), session or folder / "one" / "xgaze" / "1", storage or folder / "storage" / "one" / "1", *map(str, more)],
                          capture_output=True, text=True, timeout=120, **how)
     assert run.returncode == says, run.stdout + run.stderr
     return run
 
 
 def live_of(folder: Path) -> files.Session:
-    return files.open(folder / "one" / "xeyes" / "1", folder / "storage")
+    return files.open(folder / "one" / "xgaze" / "1", folder / "storage")
 
 
 def no_video(folder: Path, eye="*", but=()) -> None:
@@ -202,7 +201,7 @@ def test_a_spot_that_no_kept_pixel_shows_is_not_made_up(copied):
 
 def test_an_eye_whose_pupil_was_not_found_is_read_from_patches_too(copied):
     no_video(copied)
-    path = copied / "one" / "xeyes" / "1" / "live.bin"
+    path = copied / "one" / "xgaze" / "1" / "live.bin"
     about = json.loads((path.parent / "live.json").read_text())
     live = np.fromfile(path, files.dtype_of(about["rows"]))
     for name in ("pupil_x", "pupil_y", "long_px", "short_px", "angle_rad"):
@@ -252,7 +251,7 @@ def test_video_and_patches_in_one_recording_are_told_apart(copied):
 
 def test_without_a_time_of_the_cameras_an_image_is_known_by_its_arrival(copied):
     """Then an image that has a row's pulse but arrived at another time is not that row's, as with another time of the camera's."""
-    path = copied / "one" / "xeyes" / "1" / "live.bin"
+    path = copied / "one" / "xgaze" / "1" / "live.bin"
     rows = np.fromfile(path, live_of(copied).rows.dtype)
     rows["left_camera_ns"][rows["left_came"] == 1] = rawvideo.CAMERA_TIME_UNKNOWN
     path.write_bytes(rows.tobytes())
@@ -308,11 +307,11 @@ def test_a_pulse_count_that_starts_over(ran, tmp_path):
 def test_a_killed_recorders_files_are_read_as_far_as_they_go(copied):
     """No sums, no description of the last video file, and the last row, record and image cut."""
     (copied / "storage" / "one" / "1" / "video" / "left-0001.json").unlink()
-    for path in (copied / "one" / "xeyes" / "1" / "live.json", copied / "storage" / "one" / "1" / "storage.json"):
+    for path in (copied / "one" / "xgaze" / "1" / "live.json", copied / "storage" / "one" / "1" / "storage.json"):
         about = json.loads(path.read_text())
         about["closed"] = None
         path.write_text(json.dumps(about))
-    for path in (copied / "one" / "xeyes" / "1" / "live.bin", copied / "storage" / "one" / "1" / "patches.bin", copied / "storage" / "one" / "1" / "video" / "left-0001.ximg"):
+    for path in (copied / "one" / "xgaze" / "1" / "live.bin", copied / "storage" / "one" / "1" / "patches.bin", copied / "storage" / "one" / "1" / "video" / "left-0001.ximg"):
         with path.open("ab") as file:
             file.write(b"\0" * 100)
     whole = live_of(copied).rows
@@ -358,7 +357,7 @@ def _with(folder: Path, line: str) -> Path:
 
 def test_a_change_during_the_recording_is_made_again_where_it_was(copied):
     """From pulse 220 on no P4 is bright enough, first in the left eye alone. The rows' settings number says it too."""
-    session = copied / "one" / "xeyes" / "1"
+    session = copied / "one" / "xgaze" / "1"
     about = json.loads((session / "live.json").read_text())
     live = np.fromfile(session / "live.bin", files.dtype_of(about["rows"]))
     live["settings"] = np.where(live["pulse"] < 220, 14, np.where(live["pulse"] < 300, 15, 16))
@@ -393,7 +392,7 @@ def test_the_live_file_is_never_touched(copied):
     again(copied)
     again(copied, "--settings", copied / "settings.toml")
     again(copied, "--settings", copied / "nowhere.toml", says=1)
-    again(copied, session=storage, storage=copied / "one" / "xeyes" / "1", says=1)
+    again(copied, session=storage, storage=copied / "one" / "xgaze" / "1", says=1)
     again(copied, "--force", says=2)
     assert found(copied) == before
     # Nor could it be: everything but `improved/` may be read and no more.
@@ -431,7 +430,7 @@ def test_each_re_read_gets_its_own_number(copied):
     with pytest.raises(files.FormatError, match="no re-read number 7"):
         improved.open(storage, 7)
     # One that was damaged since, or is of a recording that was, says so.
-    second, live = storage / "improved" / "2" / "rows.bin", copied / "one" / "xeyes" / "1" / "live.bin"
+    second, live = storage / "improved" / "2" / "rows.bin", copied / "one" / "xgaze" / "1" / "live.bin"
     assert improved.open(storage, 2).check(live_of(copied)) == []
     for path, whose in ((second, "rows.bin"), (live, "live.bin")):
         was = path.read_bytes()
@@ -440,7 +439,7 @@ def test_each_re_read_gets_its_own_number(copied):
         assert len(wrong) == 1 and whose in wrong[0], wrong
         path.write_bytes(was)
     # Two at once, each with its own.
-    here = [subprocess.Popen([program("xgaze-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    here = [subprocess.Popen([program("xgaze-retrack"), copied / "one" / "xgaze" / "1", storage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             for _ in range(2)]
     said = [(one.communicate(timeout=60)[1], one.returncode) for one in here]
     assert all(code == 0 or "right now" in text for text, code in said) and len(improved.numbers(storage)) in (4, 5)
@@ -455,7 +454,7 @@ def test_killed_anywhere_it_leaves_no_result(copied):
     for part in np.tile(np.linspace(0.02, 0.99, 12), 5):
         if killed >= 12:
             break
-        one = subprocess.Popen([program("xgaze-retrack"), copied / "one" / "xeyes" / "1", storage], stdout=subprocess.DEVNULL)
+        one = subprocess.Popen([program("xgaze-retrack"), copied / "one" / "xgaze" / "1", storage], stdout=subprocess.DEVNULL)
         time.sleep(took * part)
         one.send_signal(signal.SIGKILL)
         killed += one.wait() == -signal.SIGKILL
@@ -477,7 +476,7 @@ def test_a_full_drive_ends_it_without_a_result(copied):
 # What it refuses ------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("file", ["one/xeyes/1/live.bin", "storage/one/1/patches.bin", "storage/one/1/video/right-0001.ximg"])
+@pytest.mark.parametrize("file", ["one/xgaze/1/live.bin", "storage/one/1/patches.bin", "storage/one/1/video/right-0001.ximg"])
 def test_a_damaged_file_is_named_and_gives_no_result(copied, file):
     path = copied / file
     data = bytearray(path.read_bytes())
@@ -495,27 +494,27 @@ def test_folders_of_two_recordings_are_refused(copied):
 
 @pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
 @pytest.mark.parametrize("file", ["live.json", "storage.json"])
-def test_retrack_refuses_another_version(tmp_path, file, how):
-    """Version 2's files have other columns and other rules. Nothing is read, and nothing is left."""
-    session, storage = shutil.copytree(GOLDEN / "1000" / "xeyes" / "1", tmp_path / "session"), shutil.copytree(GOLDEN / "storage" / "1000" / "1", tmp_path / "storage")
+def test_retrack_refuses_another_version(copied, file, how):
+    """Another version's files have other columns and other rules. Nothing is read, and nothing is left."""
+    session, storage = copied / "one" / "xgaze" / "1", copied / "storage" / "one" / "1"
     path = {"live.json": session, "storage.json": storage}[file] / file
     was = path.read_bytes()
     sessions.of_another_version(path, how)
-    assert f"{file}: not xeyes-{'files' if file == 'live.json' else 'storage'} version 1" in again(tmp_path, session=session, storage=storage, says=1).stderr
+    assert f"{file}: not xgaze-{'files' if file == 'live.json' else 'storage'} version 2" in again(copied, says=1).stderr
     assert not (storage / "improved").exists()
     path.write_bytes(was)
-    again(tmp_path, session=session, storage=storage)  # it was the version, and nothing else
+    again(copied)  # it was the version, and nothing else
     assert improved.numbers(storage) == [1]
 
 
-@pytest.mark.parametrize("version", [1.5, True, "1", None])
+@pytest.mark.parametrize("version", [2.5, True, "2", None])
 @pytest.mark.parametrize("file", ["live.json", "storage.json"])
-def test_retrack_refuses_a_version_that_is_no_whole_number(tmp_path, file, version):
-    """1.5 and true were taken for 1."""
-    session, storage = shutil.copytree(GOLDEN / "1000" / "xeyes" / "1", tmp_path / "session"), shutil.copytree(GOLDEN / "storage" / "1000" / "1", tmp_path / "storage")
+def test_retrack_refuses_a_version_that_is_no_whole_number(copied, file, version):
+    """1.5 and true were once taken for 1."""
+    session, storage = copied / "one" / "xgaze" / "1", copied / "storage" / "one" / "1"
     path = {"live.json": session, "storage.json": storage}[file] / file
     path.write_text(json.dumps(json.loads(path.read_text()) | {"version": version}))
-    assert f"{file}: not xeyes-" in again(tmp_path, session=session, storage=storage, says=1).stderr
+    assert f"{file}: not xgaze-" in again(copied, says=1).stderr
     assert not (storage / "improved").exists()
 
 
@@ -543,18 +542,23 @@ def test_missing_video_is_said(copied):
 # The contract ----------------------------------------------------------------------------------------------------
 
 
-def test_the_golden_recordings_are_read_and_the_contract_holds(tmp_path):
+def test_the_golden_recordings_are_read(examples, tmp_path):
     """Their video is cut to the first images and their patches to the first half second: the rest is marked, not filled in."""
     for rate in ("500", "1000"):
-        shutil.copytree(GOLDEN / "storage" / rate / "1", tmp_path / rate / "1")
-        again(tmp_path, session=GOLDEN / rate / "xeyes" / "1", storage=tmp_path / rate / "1")
-        one, live = improved.open(tmp_path / rate / "1"), files.open(GOLDEN / rate / "xeyes" / "1").rows
+        shutil.copytree(examples / "files-v2" / "storage" / rate / "1", tmp_path / rate / "1")
+        again(tmp_path, session=examples / "files-v2" / rate / "xgaze" / "1", storage=tmp_path / rate / "1")
+        one, live = improved.open(tmp_path / rate / "1"), files.open(examples / "files-v2" / rate / "xgaze" / "1").rows
         assert one.check() == [] and len(one.rows) == len(live)
         assert (one.rows.left_source == Source.PATCHES).sum() > 100 and (one.rows.left_fine_mark == NOT_READ_AGAIN).sum() > 500
         both = (one.rows.left_fine_mark == Mark.GOOD) & (live.left_fine_mark == Mark.GOOD)
         assert both.sum() > 100
         # They were recorded by the finder that fitted P1 as a round bell only; it is fitted as a square too since (XY-037).
         assert np.abs(one.rows.left_fine_x[both].astype(float) - live.left_fine_x[both]).max() <= 0.010
+
+
+def test_the_contract_holds(copied):
+    again(copied)
+    one = improved.open(copied / "storage" / "one" / "1")
     text = CONTRACT.read_text(encoding="utf-8")
     assert f"{one.about['rows']['bytes']} bytes a row" in text
     for word in (*one.about, *one.about["input"], "left_source", "right_source"):

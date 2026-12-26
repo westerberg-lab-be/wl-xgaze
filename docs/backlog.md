@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xgaze, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-157.** (XY-126 to XY-130 were set aside and not used.)
+**Next free ID: XY-158.** (XY-126 to XY-130 were set aside and not used.)
 
 ## Brainstorms queued for the PI
 
@@ -124,6 +124,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XY-097** Fail the full check when xgaze-find's median or 99.9% time on fixed golden pictures grows past a margin over the last record from the same kind of machine (case K2 of the behavioral comparison, 2026-12-21; the comparison (not committed)). — 2026-12-21, [the find record](measurements/dev-mac/2026-12-12-find.md) — waits on: nothing
 - **XY-098** Record find time by pupil size (1.5 to 9 mm, the finder's limits) and by the number of candidate spots (0 to 8), and say which of them sets the slowest image (case K1 of the behavioral comparison, 2026-12-21; the comparison (not committed)). — 2026-12-21, [the find record](measurements/dev-mac/2026-12-12-find.md) — waits on: nothing on a development machine; the tracker PC (XY-001) for the record that counts
 - **XY-099** Test P4's mean error across its widths (choose the range, about 20 to 60 um) at each sub-pixel place, to the same 0.005 px that test_p4_is_as_good_as_a_fit_can_be uses (case E2 of the behavioral comparison, 2026-12-21; the comparison (not committed)). — 2026-12-21, [tests/test_finder.py](../tests/test_finder.py) — waits on: nothing
+- **XY-157** Let `cmake/commit.cmake`, which gives `xgaze-track` its own commit, be as strict as `xcore/cmake/commit.cmake`: only our own checkout, whatever `GIT_DIR` a hook has set; a new file counts as a change; a `git status` that failed is not "clean". — 2026-12-26, [the plan, Task 3a](superpowers/plans/2026-12-25-files-v2.md#task-3a-the-names-version-2-3-9) — waits on: nothing
 
 ## Needs the rig
 

@@ -681,6 +681,10 @@ std::string drawn_at_random() {
 /// The session's folder in both places, neither made; or why there can be none.
 std::pair<fs::path, fs::path> folders(const Places& p) {
   if (p.session.empty()) no("no folder for the session's rows");
+  const fs::path given = fs::path(p.session).lexically_normal();
+  if ((given.has_filename() ? given : given.parent_path()).filename() != kSessionFolder) {  // a / at the end is none of its name
+    no(p.session + ": the session's folder is named " + kSessionFolder);
+  }
   if (p.storage_name.empty() || p.storage_root.empty() || p.storage_path.empty()) {
     no("no place for video and patches: the storage root's name, where it is, and this session's folder under it");
   }
@@ -891,7 +895,7 @@ struct Recorder::Work final : RowsTell {
     out.for_now = pulses(limits.for_now_s);
     out.last_part = pulses(limits.end_s);
     out.retry_s = limits.retry_s;
-    out.about = {{"format", "xeyes-video"}, {"version", 1}, {"recording", id}};
+    out.about = {{"format", "xgaze-video"}, {"version", kFilesVersion}, {"recording", id}};
     out.lab = lab;
     out.at_thread_start = limits.at_thread_start;
     out.refuse = limits.refuse_video;
@@ -922,8 +926,9 @@ struct Recorder::Work final : RowsTell {
     const Json where{{"root", places.storage_name}, {"path", (fs::path(places.storage_path) / std::to_string(folder.number)).generic_string()}};
     const Json program = program_of(xgaze::program());
     about = {
-        {"format", "xeyes-files"},
-        {"version", 1},
+        {"format", "xgaze-files"},
+        {"version", kFilesVersion},
+        {"revision", kFilesRevision},
         {"recording", id},
         {"session", text_or_null(places.session_id)},
         {"animal", text_or_null(places.animal)},
@@ -982,7 +987,7 @@ struct Recorder::Work final : RowsTell {
     const BoxReport box = hardware.box ? hardware.box->report() : NoEyeBox().report();
     about["eye_box"] = {{"read", box.read}, {"maker", or_null(box.maker)}, {"model", or_null(box.model)}, {"serial", or_null(box.serial)},
                         {"firmware", or_null(box.firmware)}};
-    stored = {{"format", "xeyes-storage"}, {"version", 1},          {"recording", id},
+    stored = {{"format", "xgaze-storage"}, {"version", kFilesVersion}, {"recording", id},
               {"session", text_or_null(places.session_id)}, {"number", folder.number},
               {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
               {"patches", deep_patches ? described<DeepPatchRow>("patches.bin") : described<PatchRow>("patches.bin")}, {"closed", nullptr}};

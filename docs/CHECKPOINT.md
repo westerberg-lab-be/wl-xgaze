@@ -1,6 +1,6 @@
 # CHECKPOINT — wl-xgaze
 
-Rewritten in place at the end of every session, one page; what moved is in `git log`. Last: 2026-12-25, branch `eye-box-build`.
+Rewritten in place at the end of every session, one page; what moved is in `git log`. Last: 2026-12-26, branch `files-v2-a`.
 
 ## Now: the eye box, on `eye-box-build`
 
@@ -30,7 +30,9 @@ it is on `main`, and nothing is ordered.
 removes anything, as the reader and `xgaze-retrack` do (XY-120), and whatever it cannot look at stops it too (pitfall P59): `docs/superpowers/specs/2026-12-23-files-v2-design.md`. wl-xsavefile agreed to sections 1 to 12 on
 2026-12-23 and reviewed Part 2 on 2026-12-25; §26 lists what that changed. It holds every 4th image, small lossy copies made after the session, measurements first under
 `DONE` and video later under `VIDEO_DONE`, 30 s held in memory, the pupil's outline, the setting `eye_video`, and the eye box's record of every pulse.
-**The plan:** `docs/superpowers/plans/2026-12-25-files-v2.md`, changed after an independent review (the design's §27). **Task 9 is built** (XY-121, branch `files-v2-clock`): a clock set forward is said also where a trigger was missed or an image came late just then, and images a whole period later for good are said, in a sentence that version 1's page does not have (Task 3b writes it). **So it is held back until Task 3a, which marks the files version 2, is on the same branch.** **Tasks 11 and 16c wait for nothing.** Task 2's tool, `tools/measure_after.py`, decides which PC is bought:
+**The plan:** `docs/superpowers/plans/2026-12-25-files-v2.md`, changed after an independent review (the design's §27). **Task 9 is built** (XY-121, branch `files-v2-clock`): a clock set forward is said also where a trigger was missed or an image came late just then, and images a whole period later for good are said, in a sentence that version 1's page does not have (Task 3b writes it). Both are on `files-v2-a`.
+**Task 3a is built, on `files-v2-a`: the programs write and read version 2 only**, under the name `xgaze` (the folder too, so `open`'s `folder` ends in it), and refuse version 1. The recorder's columns are still version 1's.
+wl-xsavefile and wl-xcon have not been told that it is built; the four walled tests that hold old names are changed by a person cleared for them. **Next: Task 3b**, the contract page. **Tasks 11 and 16c wait for nothing.** Task 2's tool, `tools/measure_after.py`, decides which PC is bought:
 **it has not run on one yet**; its column with every 4th image packed is held against the 14 hours. Its one record (`docs/measurements/dev-mac-container/`) is a trial on 3 cores of a loaded laptop, where that column never came under 20 hours; quality 20 gave 15 to 18 kB an image and 28 about 1, so the 5 to 10 kB of the design lie between. SVT-AV1 4.3.0 keeps sizes and time stamps, and takes at most 240 images a second as the stated rate.
 Task 16c decides how the 30 s are held. Comparing the two barcodes is put off (XY-151). Tasks 17 and 18 touch welfare item 1. wl-xsavefile agrees to all of it (2026-12-25). Full-quality sessions keep every 4th image: `original`, or a hold set in time.
 No program clears the session's folder at the rig: a person does, by wl-xsavefile's list. Open: the shape of wl-xsavefile's removal record.
@@ -41,7 +43,7 @@ No program clears the session's folder at the rig: a person does, by wl-xsavefil
 - **Everything that needs no hardware**, by the plan of 2026-12-12 (Tasks 1 to 13): the live sample, simulated eyes, the finder and the judge (numpy and C++), `xgaze-track`, the files, the rig's time,
   the copy to the lab's storage, the joining, the console's commands, the restart (`xgaze-run`), reading again (`xgaze-retrack`), the comparison, the stage 0 gate (4 lines pass, 2 wait for PCs). Each has its contract in
   `docs/contracts/` and its numbers in `docs/measurements/`. All of it on simulated eyes.
-- **Version 1 of the files is frozen** (2026-12-21) and keeps the name `xeyes`; version 2 is planned. No real session with the Basler pair is recorded before version 2.
+- **Version 1 of the files is frozen** (2026-12-21) and keeps the name `xeyes`; version 2 is being built (above). No real session with the Basler pair is recorded before version 2.
 - **The name is wl-xgaze** since 2026-12-23. `wl_xeyes` still imports, with a warning, until wl-xcon's tests have switched.
 - **`xcore/`**, shared with wl-xspectator ([how](xcore.md)): a change to it is made and reviewed here. **`camera-way-in` is merged:** a back end from outside this repository is built in by name
   (`WL_CAMERA_BACKENDS`), tried with dummies only. No release may have one. Next for it: the first real back end (XY-002).

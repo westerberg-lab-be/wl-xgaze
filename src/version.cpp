@@ -22,7 +22,7 @@ std::string dotted(int major, int minor, int patch) {
 std::string_view version() noexcept { return XGAZE_VERSION; }
 
 Program program() {
-  Program out{.name = "wl-xeyes", .version = XGAZE_VERSION, .build_type = XGAZE_BUILD_TYPE, .compiler = XGAZE_COMPILER,
+  Program out{.name = "wl-xgaze", .version = XGAZE_VERSION, .build_type = XGAZE_BUILD_TYPE, .compiler = XGAZE_COMPILER,
               .sanitizers = XGAZE_SANITIZERS};
   const std::string commit = XGAZE_COMMIT, dirty = XGAZE_DIRTY;
   if (!commit.empty()) out.commit = commit;

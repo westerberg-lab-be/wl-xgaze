@@ -136,7 +136,8 @@ Next SimCamera::do_next(std::chrono::nanoseconds wait) noexcept {
 
 CameraReport simulated_report(const CameraFacts& facts) {
   CameraReport out{.read = "from the simulation's model"};
-  out.maker = "wl-xeyes", out.model = "simulated", out.serial = "none: simulated", out.firmware = std::string(version());
+  out.maker = "wl-xgaze", out.model = "simulated", out.serial = "none: simulated";
+  out.firmware = std::string(version()) + ", commit " + std::string(commit());
   out.gain_mode = "none: the simulation's pictures as drawn", out.gain_db = 0.0, out.black_level = 0.0;
   out.pixel_format = std::string(name_of(facts.pixel_format)), out.bits = facts.bits;
   out.roi = std::array<std::int64_t, 4>{0, 0, facts.width, facts.height};  // the model draws the whole sensor

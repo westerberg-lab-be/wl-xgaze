@@ -142,14 +142,14 @@ def two_eyes(folder: Path, images: int) -> None:
 
 def record(folder: Path, name: str, *more, left=None, right=None, settings=None, clock="stepped", video: str | None = "full",
            says: int = 0) -> tuple[list[live.Message], str]:
-    """Runs `xgaze-track` and records to `folder/name/xeyes` and `folder/storage/name`. What it sent, and said."""
+    """Runs `xgaze-track` and records to `folder/name/xgaze` and `folder/storage/name`. What it sent, and said."""
     (folder / "storage").mkdir(exist_ok=True)
     with Listener() as listens:
         run = subprocess.run([
             program("xgaze-track"), "--left", f"file:{left or folder / 'left.ximg'}",
             "--right", f"file:{right or folder / 'right.ximg'}", "--settings", settings or folder / "settings.toml",
             "--to", "127.0.0.1:{}".format(listens.address[1]), "--clock", clock,
-            "--record", folder / name / "xeyes", "--storage", f"eyes={folder / 'storage'}", "--under", name,
+            "--record", folder / name / "xgaze", "--storage", f"eyes={folder / 'storage'}", "--under", name,
             *(["--video", video] if video else []), *more,
         ], capture_output=True, text=True, timeout=120)
         assert run.returncode == says, run.stderr
@@ -183,14 +183,15 @@ def alone(message: live.Message, sample: live.Sample) -> bytes:
     return live.pack(replace(message, samples=(sample,)))
 
 
-#: What an old program can meet in version 2 of the files: the new `version` alone, the new `format` alone, both.
-OTHER_VERSIONS = ("version", "format", "both")
+#: What a program of version 2 of the files can meet: a later `version` alone, an earlier one alone, version 1's `format` alone, and
+#: version 1 itself.
+OTHER_VERSIONS = {"version": {"version": 3}, "earlier": {"version": 1}, "format": {"format": "xeyes-{}"}, "both": {"format": "xeyes-{}", "version": 1}}
 
 
 def of_another_version(path: Path, how: str) -> None:
-    """`live.json` or `storage.json` of version 1 made one of version 2, in one of `OTHER_VERSIONS`' ways."""
+    """`live.json` or `storage.json` of version 2 made one of another version, in one of `OTHER_VERSIONS`' ways."""
     said = json.loads(path.read_text(encoding="utf-8"))
-    was = {"live.json": "xeyes-files", "storage.json": "xeyes-storage"}[path.name]
-    assert (said["format"], said["version"]) == (was, 1)
-    change = {"version": 2, "format": was.replace("xeyes", "xgaze")}
-    path.write_text(json.dumps(said | (change if how == "both" else {how: change[how]})), encoding="utf-8")
+    kind = {"live.json": "files", "storage.json": "storage"}[path.name]
+    assert (said["format"], said["version"]) == (f"xgaze-{kind}", 2)
+    change = {key: value.format(kind) if isinstance(value, str) else value for key, value in OTHER_VERSIONS[how].items()}
+    path.write_text(json.dumps(said | change), encoding="utf-8")

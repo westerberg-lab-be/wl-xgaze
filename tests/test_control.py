@@ -103,7 +103,7 @@ WRONG = [None, True, False, 0, -1, 1 << 63, -(1 << 63), (1 << 64) - 1, 0.5, math
 def test_wrong_values_are_refused_and_change_nothing(running):
     """Every field of every command, with every kind of wrong value in it. The right ones would do something."""
     right = {
-        "open": {"who": WHO, "session": "s", "animal": "a", "folder": "/not/there/xeyes", "under": "s", "video": "full", "viewing": "both"},
+        "open": {"who": WHO, "session": "s", "animal": "a", "folder": "/not/there/xgaze", "under": "s", "video": "full", "viewing": "both"},
         "close": {"who": WHO, "over": True}, "speed": {"who": WHO, "rate_hz": 500}, "lamp": {"who": WHO, "level_w_m2": 40},
         "video": {"who": WHO, "video": "condensed"}, "accept": {"who": WHO, "suggestion": 1},
         "set": {"who": WHO, "eye": "left", "settings": {"shrink": 4}}, "automatic": {"who": WHO, "on": False}, "apply": {"pulse": 1},
@@ -246,7 +246,7 @@ def test_the_lamps_warning_band_changes_when_it_ends_and_nothing_of_the_lamp(fol
         assert console.do("warn", who=WHO, lamp_dim_band=0.05)["lamp_dim_band"] == 0.05
         assert console.state()["lamp_w_m2"] == 40
         console.closed()
-    events = [e for e in files.open(folder / "band" / "xeyes" / "1").events if e["event"] == "lamp_dim_band"]
+    events = [e for e in files.open(folder / "band" / "xgaze" / "1").events if e["event"] == "lamp_dim_band"]
     assert [(e["value"], e["who"]) for e in events] == [(0, "b"), (0.05, WHO)]
     with Console(folder, settings="lamp_dim_part = 0.9\n") as console:
         assert console.state()["warn"] == {"lamp_dim_band": 0.05}
@@ -318,7 +318,7 @@ def test_a_setting_waits_for_the_trial_boundary(folder):
     confidence = {k: by_pulse[k].samples[0].left.fine_confidence for k in (900, 901)}
     assert confidence[900] > 0.7 > 0.3 > confidence[901], "the numbers were made with the settings the sample names"
 
-    session = files.open(folder / "boundary" / "xeyes" / "1", folder / "storage", session="boundary")
+    session = files.open(folder / "boundary" / "xgaze" / "1", folder / "storage", session="boundary")
     assert session.about["session"] == "boundary" and session.about["animal"] == "simulated"
     rows = session.rows
     assert set(rows.settings[(rows.pulse <= 900) & (rows.sent == 1)]) == {14} and set(rows.settings[rows.pulse > 900]) == {15}
@@ -339,7 +339,7 @@ def test_one_change_at_a_time_and_none_too_far_ahead(folder):
         console.do("set", who=WHO, eye="both", settings={"p4_min_snr": 10})
         assert "still waits for its pulse" in console.no("apply")
         (folder / "x").mkdir()
-        assert "waits for its pulse" in console.no("open", who=WHO, session="x", animal="a", folder=str(folder / "x" / "xeyes"))
+        assert "waits for its pulse" in console.no("open", who=WHO, session="x", animal="a", folder=str(folder / "x" / "xgaze"))
         hand.to(112)
         assert console.do("apply", pulse=50)["from"] == 113, "that one has gone by: from the next image on"
         # What is set back to what it is now waits no more.
@@ -400,7 +400,7 @@ def test_automatic_acts_only_at_a_boundary(folder):
         assert applied["number"] == 15 and {c["who"] for c in applied["changed"]} == {"automatic"}
         assert console.do("apply")["changed"] == [], "once"
         console.closed()
-    session = files.open(folder / "automatic" / "xeyes" / "1")
+    session = files.open(folder / "automatic" / "xgaze" / "1")
     assert {c["who"] for c in session.settings} == {"automatic"} and all(c["pulse"] == applied["from"] for c in session.settings)
     switched = [e for e in session.events if e["event"] == "automatic"]
     assert [(e["who"], e["value"]) for e in switched] == [(WHO, 1)]
@@ -429,7 +429,7 @@ def test_a_change_that_loses_more_offers_the_way_back(folder):
         assert console.state()["settings"]["left"]["p4_min_snr"] == 8
         console.closed()
     for name in ("worse", "worse_later"):
-        assert "worse_since_change" in {e["event"] for e in files.open(folder / name / "xeyes" / "1").events}, name
+        assert "worse_since_change" in {e["event"] for e in files.open(folder / name / "xgaze" / "1").events}, name
 
 
 def test_the_daily_check_gives_the_eyes_numbers(folder):
@@ -463,15 +463,19 @@ def test_the_room_on_the_drive_is_told(running):
 
 def test_a_session_is_opened_and_closed_by_the_console(folder):
     with Console(folder, "--lamp", "simulated") as console:
-        session = str(folder / "session" / "xeyes")
+        session = str(folder / "session" / "xgaze")
         good = {"who": WHO, "session": "2026-12-12-a1", "animal": "a1", "folder": session}
         assert "the session's id" in console.no("open", **{k: v for k, v in good.items() if k != "session"})
         assert "own folder is not there" in console.no("open", **good)
         (folder / "session").mkdir()
-        assert "disk's root" in console.no("open", **{**good, "folder": "session/xeyes"})
+        assert "disk's root" in console.no("open", **{**good, "folder": "session/xgaze"})
+        for name in ("xeyes", "xgaze/1", "xgaze/", "Xgaze"):
+            given = f"{folder / 'session'}/{name}"  # as wl-xcon writes it, a / at the end and all
+            assert console.no("open", **{**good, "folder": given}) == "folder is the session's own folder, so it ends in /xgaze"
+            assert list((folder / "session").iterdir()) == []
         for bad in ("../out", "/abs", "a/../../b"):
             console.no("open", **good, under=bad)
-        assert not (folder / "session" / "xeyes").exists(), "a refused one leaves nothing behind"
+        assert not (folder / "session" / "xgaze").exists(), "a refused one leaves nothing behind"
         console.do("lamp", who=WHO, level_w_m2=20)
         opened = console.do("open", **good)
         assert opened["recording"] == 1 and opened["from"] > 0
@@ -510,7 +514,7 @@ def test_each_recording_tells_of_the_drive_anew(folder):
             wait_for(lambda: console.state()["recording"]["rows"] > 1000)  # two seconds: this program says it once a second
             last = console.closed()
             assert last["whole"] and last["video"] == "condensed"
-            events = [e for e in files.open(folder / name / "xeyes" / "1", folder / "storage", session=name).events if e["event"] in ("space_low", "condensed")]
+            events = [e for e in files.open(folder / name / "xgaze" / "1", folder / "storage", session=name).events if e["event"] in ("space_low", "condensed")]
             assert events == last["given_up"]
             assert [(e["who"], e["why"]) for e in events] == [("automatic", "room for less than 1 h more of this"), ("automatic", "room for less than 1e+06 minutes more of full video")]
     assert sum("only condensed video is kept" in line for line in console.said) == 3
@@ -520,7 +524,7 @@ def test_without_a_storage_nothing_is_recorded(folder):
     with Console(folder, storage=False) as console:
         (folder / "nowhere").mkdir()
         assert "not told where video goes" in console.no(
-            "open", who=WHO, session="n", animal="a", folder=str(folder / "nowhere" / "xeyes"))
+            "open", who=WHO, session="n", animal="a", folder=str(folder / "nowhere" / "xgaze"))
         assert os.listdir(folder / "nowhere") == []
 
 

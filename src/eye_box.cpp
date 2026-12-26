@@ -12,7 +12,7 @@ SimEyeBox::SimEyeBox(std::int64_t apart_ns) noexcept
                                                                   kApartUnknown + 1, std::numeric_limits<std::int16_t>::max()))) {}
 
 BoxReport SimEyeBox::report() const {
-  return {.read = "from the simulation's model", .maker = "wl-xeyes", .model = "simulated", .serial = "none: simulated",
+  return {.read = "from the simulation's model", .maker = "wl-xgaze", .model = "simulated", .serial = "none: simulated",
           .firmware = std::string(version())};
 }
 

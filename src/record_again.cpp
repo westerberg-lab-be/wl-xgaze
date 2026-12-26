@@ -914,8 +914,8 @@ RetrackCounts read_all(const RetrackOptions& options) {
     if (options.say) options.say(line);
   };
   const Json about = json_of(session / "live.json"), stored = json_of(storage / "storage.json");
-  if (about.value("format", "") != "xeyes-files" || about.value("version", Json()) != 1) no("live.json: not xeyes-files version 1");
-  if (stored.value("format", "") != "xeyes-storage" || stored.value("version", Json()) != 1) no("storage.json: not xeyes-storage version 1");
+  if (about.value("format", "") != "xgaze-files" || about.value("version", Json()) != kFilesVersion) no("live.json: not xgaze-files version " + std::to_string(kFilesVersion));
+  if (stored.value("format", "") != "xgaze-storage" || stored.value("version", Json()) != kFilesVersion) no("storage.json: not xgaze-storage version " + std::to_string(kFilesVersion));
   const std::string id = about.at("recording");
   if (stored.at("recording") != id) no("these two folders are of two different recordings");
   const Descriptor held = held_to_read(storage, stored);
@@ -1033,13 +1033,13 @@ RetrackCounts read_all(const RetrackOptions& options) {
   };
   if (!patches) not_there.push_back("patches.bin");
   const Json description{
-      {"format", "xeyes-improved"},
+      {"format", "xgaze-improved"},
       {"version", 0},
       {"recording", id},
       {"session", about.value("session", Json(nullptr))},
       {"animal", about.value("animal", Json(nullptr))},
       {"number", folder.number()},
-      {"program", {{"name", "wl-xeyes"}, {"version", version()}}},
+      {"program", {{"name", "wl-xgaze"}, {"version", version()}}},
       {"made_lab_ns", std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count()},
       {"byte_order", "little"},
       {"rate_hz", about.at("rate_hz")},

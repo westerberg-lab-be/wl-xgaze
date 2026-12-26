@@ -105,7 +105,7 @@ first: `web.py`, for how its pages look and are built, on 2026-12-12.
    setting ever happens, and it is what keeps one from happening inside a trial. Not in a trial loop: it waits for an answer.
    **With the eye box, "the end" means wholly over** (added 2026-12-25; part 7.4): the 50 ms blink wait has passed, the trial is scored, and its reward, if it
    earned one, has been ordered. Sent earlier, it could take an eye away inside that wait.
-2. **Open with the session's own id.** `open` gets the session's `xeyes/` folder (it is `xgaze/` with version 2 of our files; until then it stays `xeyes/`), the session's id, the animal's, and the name of a person. The files
+2. **Open with the session's own id.** **`open`'s `folder` ends in `xgaze`** from version 2 of our files on, and is refused with any other name, `xeyes` too. `open` gets that folder, the session's id, the animal's, and the name of a person. The files
    carry them, so a folder copied to the wrong place is caught.
 3. **Ask `state` once a second, from a process that draws nothing for the animal**, and show `warnings` as they are. Show a refusal's `why` as it is too.
 4. **A person's act stays one.** `accept` and `open` carry the name of who clicked. `person_at_rig`, for a move of a camera, is true only for a

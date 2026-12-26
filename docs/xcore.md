@@ -12,6 +12,11 @@ restart, and the console's link. It is a CMake project of its own, `wl_xcore`, w
   that test is the commit that moved them, and it goes on checking the move.
 - **Every old path still works.** `include/xgaze/camera.hpp`, `src/path.hpp` and the others lead to the new headers, and `xgaze::` has every name.
 - Its version is wl-xgaze's own; the test holds the two together.
+- **It says which commit it was built from**, `xcore::commit()`: 40 letters and digits, then `-dirty` if anything in that checkout had changed or was new, or `not known`. Many
+  commits share a version, so a simulated camera's `firmware` has both: `0.0.1, commit ` and that. Its `maker` is `wl-xgaze`, and its `model` stays `simulated`, by which others know it.
+  `xcore/cmake/commit.cmake` asks git at every build, in our own checkout only, and compiles one small file again when the answer differs. **Your project's commit is never
+  named, nor its changes**, also where our files lie inside your checkout. Without git, without a checkout of ours (an archive, a copy), or where git refuses the folder, it
+  is `not known`, and the build goes on.
 
 **Welfare item 1.** The rules of the restart are now `xcore/include/xcore/restarter.hpp` and `xcore/src/restarter.cpp`, moved unchanged (the
 PI, 2026-12-19). `src/xgaze_run.cpp`, which uses them, was not touched. The review is still the PI's, and still to come, before any animal.
@@ -48,7 +53,7 @@ Under `xcore/include/xcore/`:
 | `toml_file.hpp` | `parsed_toml`. Needs `xcore::toml` |
 | `backends.hpp` | `BackEndAsked`, `MakesCamera`, `BackEnd`, `back_ends`, `back_end_named`, `kBackEndInterface`, and the macro `WL_CAMERA_BACK_END`. Needs `xcore::backends`. New: [below](#camera-back-ends-from-elsewhere) |
 | `barcode.hpp` | `Barcode`, `kErrorUnknown`. New: they were in `include/xgaze/live.hpp`, which now takes them from here |
-| `version.hpp` | `version`. New |
+| `version.hpp` | `version`, `commit`. New |
 
 **Not in it, though near:** `kAnswerWithinS`, which is `xgaze-run`'s and stays in `src/control_shape.hpp`; `src/trigger_match.hpp`; what a
 restart keeps (`src/kept.hpp`); the pictures, the commands, the sender, the recorder and the copy.
@@ -107,7 +112,7 @@ not compile**; the message has both.
 - `xgaze-track --back-ends` prints `NAME COMMIT`, one a line, and `none` when there are none. The program also says any there are on stderr at its start, and in `facts`
   (`docs/contracts/control.md`).
 - **A recording says what read each camera**: the back end and its commit stand in brackets at the end of that eye's `camera_read.read` in `live.json`, which says how the
-  camera was asked. The format has no field of its own for it before version 2 (XY-143).
+  camera was asked. The files have no field of their own for it yet (XY-143).
 
 ### No release may have one
 There is no release step yet. **Whatever makes one must call this**, on each program that takes cameras, and stop where it fails:

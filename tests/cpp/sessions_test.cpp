@@ -106,7 +106,7 @@ struct Program {
     }
   }
   Places places(const std::string& name) const {
-    return {(folder.at / name / "xeyes").string(), "eyes", (folder.at / "storage").string(), name};
+    return {(folder.at / name / "xgaze").string(), "eyes", (folder.at / "storage").string(), name};
   }
   Json open(const std::string& name, Json more = Json::object()) {
     fs::create_directories(folder.at / name);
@@ -287,6 +287,8 @@ TEST(Sessions, the_end_the_recorder_had_no_room_for_is_written_beside_it) {
     return program.state()["recording"].is_null();
   }));
   const Json over = Json::parse(text(program.places("a").session + "/session_over.json"));
+  EXPECT_EQ(over["format"], "xgaze-session-over");
+  EXPECT_EQ(over["version"], 2);
   EXPECT_EQ(over["event"], "session_over");
   EXPECT_EQ(over["who"], "a tester");
   EXPECT_EQ(over["after"], 1);
@@ -317,7 +319,7 @@ TEST(Sessions, what_the_recorder_gave_up_holds_for_the_console_too) {
 
 TEST(Sessions, a_refused_open_leaves_nothing_behind_and_the_next_one_works) {
   Program program;
-  const fs::path root = program.folder.at / "storage", session = program.folder.at / "a" / "xeyes";
+  const fs::path root = program.folder.at / "storage", session = program.folder.at / "a" / "xgaze";
   program.images(3);
   const auto nothing_left = [&](const std::string& why) {
     EXPECT_FALSE(fs::exists(session)) << why;
@@ -1052,7 +1054,7 @@ TEST(Storage, a_drive_that_stands_still_keeps_no_answer_and_no_sample) {
   stands_still();
   const Json refused = program.open("a");
   EXPECT_NE(refused["why"].get<std::string>().find("does not answer"), std::string::npos) << refused;
-  EXPECT_FALSE(fs::exists(program.folder.at / "a" / "xeyes"));
+  EXPECT_FALSE(fs::exists(program.folder.at / "a" / "xgaze"));
   program.still = false;
   ASSERT_TRUE(program.open("a")["ok"]);
   stands_still();
@@ -1156,7 +1158,7 @@ TEST(Sessions, a_pulse_count_too_high_leaves_nothing_behind) {
   program.images(3);
   const Json answer = program.open("a");
   EXPECT_NE(answer["why"].get<std::string>().find("too high"), std::string::npos) << answer;
-  EXPECT_FALSE(fs::exists(program.folder.at / "a" / "xeyes"));
+  EXPECT_FALSE(fs::exists(program.folder.at / "a" / "xgaze"));
   EXPECT_TRUE(fs::is_empty(program.folder.at / "storage"));
 }
 
@@ -1164,7 +1166,7 @@ TEST(Sessions, a_pulse_count_too_high_leaves_nothing_behind) {
 TEST(Sessions, a_refused_open_takes_away_only_what_it_made) {
   Program program;
   program.images(3);
-  const fs::path session = program.folder.at / "a" / "xeyes", storage = program.folder.at / "storage" / "a";
+  const fs::path session = program.folder.at / "a" / "xgaze", storage = program.folder.at / "storage" / "a";
   fs::create_directories(session), fs::create_directories(storage);
   {
     const Descriptor copier(::open((program.folder.at / "storage").c_str(), O_RDONLY | O_DIRECTORY));

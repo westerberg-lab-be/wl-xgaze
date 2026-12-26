@@ -1,11 +1,11 @@
 """Reads what a session left: `docs/contracts/xeyes-files.md` is the format, `include/xgaze/record.hpp` writes it.
 
     storage = "/where/the/storage/root/is/here"
-    one = files.open("SESSION/xeyes/1", storage)                      # one recording
+    one = files.open("SESSION/xgaze/1", storage)                      # one recording
     good = one.rows[one.rows.left_fine_mark == Mark.GOOD]
     print("\\n".join(one.check()) or "whole")
-    for one in files.recordings("SESSION/xeyes", storage): ...        # each of them, in order
-    session = files.whole("SESSION/xeyes", storage)                   # or all as one
+    for one in files.recordings("SESSION/xgaze", storage): ...        # each of them, in order
+    session = files.whole("SESSION/xgaze", storage)                   # or all as one
     print(session.gaps)                                               # and where it has nothing
 
 The columns come from `live.json`, not from this file, and nothing here changes a recording. Video that `xgaze-copy` has packed
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import zlib
 from collections.abc import Iterator
@@ -29,9 +30,11 @@ from wl_xgaze import packed, rawvideo
 from wl_xgaze.live import Flag, Mark
 from wl_xgaze.rawvideo import Eye, Record
 
-FORMAT = "xeyes-files"
-#: 0 until wl-xsavefile has agreed to the format (`docs/asks/wl-xpreproc.md`).
-FORMAT_VERSION = 1
+FORMAT = "xgaze-files"
+#: What a session's own folder is called, wherever it lies.
+FOLDER = "xgaze"
+#: Of every file of a session. **Version 1, whose names said `xeyes`, is not read:** no session of an animal has it. An addition has `Session.revision`.
+FORMAT_VERSION = 2
 #: What two cameras on one trigger may differ by (`kTogetherNs`), and what a camera's clock may gain on this PC's in 1 s
 #: (`ClockPair::kFastest` and `kWander`): for `Session.middles`.
 TOGETHER_NS, FASTEST = 20_000, 520e-6
@@ -195,7 +198,7 @@ def _lines(path: Path) -> tuple[list[dict], list[str]]:
 
 
 def open(folder: str | Path, storage: str | Path | None = None, session: str | None = None) -> Session:
-    """The recording in that folder, `SESSION/xeyes/1`. `storage` is where the storage root that `live.json` names is on
+    """The recording in that folder, `SESSION/xgaze/1`. `storage` is where the storage root that `live.json` names is on
     this machine; without it there are measurements, and no patches or video. **`session` is the id of the session it
     should be:** files of another, or that name none, are then refused. Raises `FormatError`."""
     folder = Path(folder)
@@ -208,9 +211,17 @@ def open(folder: str | Path, storage: str | Path | None = None, session: str | N
         raise FormatError(f"{folder}: no session's live.json: {e}") from e
     if not isinstance(about, dict) or about.get("format") != FORMAT or about.get("version") != FORMAT_VERSION:
         raise FormatError(f"{folder}: not {FORMAT} version {FORMAT_VERSION}")
+    _named(Path(os.path.abspath(folder)).parent)
     if session is not None and about.get("session") != session:
         raise FormatError(f"{folder}: the files of session {about.get('session')}, not of {session}")
     return Session(folder, about, None if storage is None else Path(storage))
+
+
+def _named(session: str | Path) -> Path:
+    """That folder, if it has the name of a session's own: files under another were moved there, or are another version's."""
+    if Path(os.path.abspath(session)).name != FOLDER:
+        raise FormatError(f"{session}: not named {FOLDER}, so it is no session's folder")
+    return Path(session)
 
 
 def _numbers(folder: Path) -> list[int]:
@@ -221,7 +232,7 @@ def _numbers(folder: Path) -> list[int]:
 
 
 def recordings(folder: str | Path, storage: str | Path | None = None, session: str | None = None) -> list[Session]:
-    """Every recording of the session in that `xeyes/` folder, in order. One that was killed before it had written what it is
+    """Every recording of the session in that `xgaze/` folder, in order. One that was killed before it had written what it is
     has no measurement, and is left out: `whole(...).check()` names it."""
     folder = Path(folder)
     there = _numbers(folder)
@@ -323,6 +334,12 @@ class Session:
         """Which of the session's recordings this is."""
         return self.about["number"]
 
+    @property
+    def revision(self) -> int:
+        """Which additions the program that recorded it knew: 1 is the first, and it only goes up. **One you do not know is read all the same**;
+        what it added is there under its own name, or in a flag bit that means nothing to `trusted`."""
+        return self.about["revision"]
+
     @cached_property
     def rows(self) -> np.recarray:
         """One row for every image pulse: the columns `live.json` names, as `rows.left_fine_x`."""
@@ -404,6 +421,8 @@ class Session:
             stored = json.loads((self.storage / "storage.json").read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             raise FormatError(f"{self.storage}: no storage.json: {e}") from e
+        if not isinstance(stored, dict) or stored.get("format") != "xgaze-storage" or stored.get("version") != FORMAT_VERSION:
+            raise FormatError(f"{self.storage / 'storage.json'}: not xgaze-storage version {FORMAT_VERSION}")
         if stored.get("recording") != self.about["recording"]:
             raise FormatError(f"{self.storage}: another session's patches and video")
         return stored
@@ -720,28 +739,28 @@ def _differs(name: str, size: int, crc: int, said: dict) -> list[str]:
 
 
 def done(session: str | Path) -> dict | None:
-    """What `<session>/xeyes/DONE` says, or None while there is none: wl-xsavefile's DoneMarker, version 1, YAML, which `xgaze-copy --session`
+    """What `<session>/xgaze/DONE` says, or None while there is none: wl-xsavefile's DoneMarker, version 1, YAML, which `xgaze-copy --session`
     writes last, once the session is over and each recording is whole on the lab's storage (`docs/contracts/xeyes-files.md`, "DONE")."""
     import yaml  # tests and tools only: nothing in a session reads DONE
 
-    path = Path(session) / "DONE"
+    path = _named(session) / "DONE"
     if not path.is_file():
         return None
     said = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(said, dict) or said.get("system") != "xeyes" or said.get("schema_version") != 1:
-        raise FormatError(f"{path}: not a DoneMarker of xeyes, version 1")
+    if not isinstance(said, dict) or said.get("system") != "xgaze" or said.get("schema_version") != 1:
+        raise FormatError(f"{path}: not a DoneMarker of xgaze, version 1")
     return said
 
 
 def recordings_json(session: str | Path) -> dict | None:
-    """What `<session>/xeyes/recordings.json` says, or None: each recording whole, missing or empty with its reason, and the sums of the
+    """What `<session>/xgaze/recordings.json` says, or None: each recording whole, missing or empty with its reason, and the sums of the
     stored files; written by the same run as DONE, and listed in it."""
-    path = Path(session) / "recordings.json"
+    path = _named(session) / "recordings.json"
     if not path.is_file():
         return None
     said = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(said, dict) or said.get("format") != "xeyes-recordings" or said.get("version") != FORMAT_VERSION:
-        raise FormatError(f"{path}: not the recordings of xeyes, version {FORMAT_VERSION}")
+    if not isinstance(said, dict) or said.get("format") != "xgaze-recordings" or said.get("version") != FORMAT_VERSION:
+        raise FormatError(f"{path}: not the recordings of xgaze, version {FORMAT_VERSION}")
     return said
 
 

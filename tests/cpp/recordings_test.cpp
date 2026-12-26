@@ -47,28 +47,28 @@ TEST(Recordings, each_has_the_next_number_in_both_places_always) {
   const Folder folder;
   Places places = folder.places();
   places.session_id = "s";
-  const fs::path xeyes = folder.at / "session/xeyes", under = folder.at / "storage/one";
+  const fs::path xgaze = folder.at / "session/xgaze", under = folder.at / "storage/one";
   for (std::uint32_t n = 1; n <= 3; ++n) {
     EXPECT_EQ(next_recording(places), n);
     Recorder recorder(places, kSetup, Keep::full, roomy());
     EXPECT_EQ(recorder.number(), n);
     const fs::path name = std::to_string(n);
     EXPECT_TRUE(end(recorder));
-    const Json live = read(xeyes / name / "live.json"), storage = read(under / name / "storage.json");
+    const Json live = read(xgaze / name / "live.json"), storage = read(under / name / "storage.json");
     EXPECT_EQ(live["number"], n);
     EXPECT_EQ(storage["number"], n);
     EXPECT_EQ(live["storage"]["path"], "one/" + std::to_string(n));
     EXPECT_EQ(live["recording"], storage["recording"]);
   }
-  EXPECT_FALSE(fs::exists(xeyes / "live.json") || fs::exists(under / "storage.json"));
+  EXPECT_FALSE(fs::exists(xgaze / "live.json") || fs::exists(under / "storage.json"));
 }
 
 TEST(Recordings, the_number_goes_past_the_highest_in_either_place) {
   const Folder folder;
-  const fs::path xeyes = folder.at / "session/xeyes", under = folder.at / "storage/one";
-  fs::create_directories(xeyes / "2");
+  const fs::path xgaze = folder.at / "session/xgaze", under = folder.at / "storage/one";
+  fs::create_directories(xgaze / "2");
   fs::create_directories(under / "10");
-  for (const char* const no_number : {"11 old", "012", "99x", "-40", "notes"}) fs::create_directories(xeyes / no_number);
+  for (const char* const no_number : {"11 old", "012", "99x", "-40", "notes"}) fs::create_directories(xgaze / no_number);
   EXPECT_EQ(next_recording(folder.places()), 11U);
 }
 
@@ -85,7 +85,7 @@ TEST(Recordings, one_that_is_there_is_never_written_to_again) {
   EXPECT_EQ(text(folder.session() / "live.json"), was);
   fs::remove_all(folder.at / "session");
   EXPECT_NE(why_not(places).find("something is there already"), std::string::npos) << "the storage's is";
-  EXPECT_FALSE(fs::exists(folder.at / "session/xeyes")) << "and what was made for it is gone again";
+  EXPECT_FALSE(fs::exists(folder.at / "session/xgaze")) << "and what was made for it is gone again";
   EXPECT_TRUE(fs::exists(folder.storage() / "storage.json"));
 }
 
@@ -100,7 +100,7 @@ TEST(Recordings, another_sessions_place_is_refused) {
   }
   places.session_id = "tuesday";
   EXPECT_NE(why_not(places).find("the recordings there are of session monday"), std::string::npos) << why_not(places);
-  places.session = (folder.at / "tuesday/xeyes").string();
+  places.session = (folder.at / "tuesday/xgaze").string();
   EXPECT_NE(why_not(places).find("the recordings there are of session monday"), std::string::npos) << "the storage's alone";
   places.storage_path = "two";
   EXPECT_EQ(why_not(places), "");
@@ -110,8 +110,8 @@ TEST(Recordings, another_sessions_place_is_refused) {
 
 TEST(Recordings, one_that_lies_in_the_sessions_folder_itself_is_refused) {
   const Folder folder;
-  fs::create_directories(folder.at / "session/xeyes");
-  std::ofstream(folder.at / "session/xeyes/live.json") << "{}";
+  fs::create_directories(folder.at / "session/xgaze");
+  std::ofstream(folder.at / "session/xgaze/live.json") << "{}";
   EXPECT_NE(why_not(folder.places()).find("a recording lies there itself"), std::string::npos);
 }
 

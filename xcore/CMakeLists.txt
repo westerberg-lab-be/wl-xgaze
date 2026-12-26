@@ -76,6 +76,13 @@ target_link_libraries(xcore PUBLIC Threads::Threads PRIVATE xcore::toml)
 # As wl-xgaze's own: no fused multiply-adds, so that numbers differ as little as they can from machine to machine.
 target_compile_options(xcore PRIVATE -Wall -Wextra -Wpedantic -Werror -ffp-contract=off)
 target_compile_definitions(xcore PRIVATE XCORE_VERSION="${PROJECT_VERSION}")
+# Which commit of ours this is, at every build, whoever builds it (cmake/commit.cmake). VERBATIM: a folder may have a space in its name.
+add_custom_target(xcore_commit
+                  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcore_commit.inc
+                          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/commit.cmake
+                  BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/xcore_commit.inc VERBATIM)
+add_dependencies(xcore xcore_commit)
+set_source_files_properties(src/version.cpp PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_CURRENT_BINARY_DIR})
 
 # Cameras from elsewhere, by name: WL_CAMERA_BACKENDS. A program that takes them links xcore::backends too.
 include(cmake/backends.cmake)

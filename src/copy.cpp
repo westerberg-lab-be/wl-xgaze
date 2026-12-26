@@ -49,7 +49,7 @@ namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
-constexpr const char* kMark = "xeyes-lab-storage.json";
+constexpr const char* kMark = "xgaze-lab-storage.json";
 constexpr const char* kLog = "copies.jsonl";
 constexpr const char* kDone = "DONE";
 constexpr const char* kRecordings = "recordings.json";
@@ -175,7 +175,7 @@ std::optional<Sum> sum_of(const Json& json) {
   return Sum{bytes->get<std::uint64_t>(), static_cast<std::uint32_t>(std::stoul(crc.substr(2), nullptr, 16))};
 }
 
-Json program() { return {{"name", "wl-xeyes"}, {"version", version()}}; }
+Json program() { return {{"name", "wl-xgaze"}, {"version", version()}}; }
 
 std::string some_hex() {
   std::random_device random;
@@ -198,7 +198,7 @@ std::optional<std::pair<fs::path, std::string>> marked(const fs::path& path) {
     const Descriptor folder(::open(at.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (folder) {
       const auto mark = json_in(folder.get(), kMark);
-      if (mark && text_of(*mark, "format") == "xeyes-lab-storage" && !text_of(*mark, "id").empty()) {
+      if (mark && text_of(*mark, "format") == "xgaze-lab-storage" && !text_of(*mark, "id").empty()) {
         return std::pair{at, text_of(*mark, "id")};
       }
     }
@@ -348,7 +348,7 @@ class Copying {
   static Version version_of(const Json& said, const std::string& format) {
     const auto version = said.is_object() ? said.find("version") : said.end();
     if (version == said.end() || text_of(said, "format").empty()) return Version::unsaid;
-    if (*version == 1 && text_of(said, "format") == format) return Version::known;
+    if (*version == kFilesVersion && text_of(said, "format") == format) return Version::known;
     return version->is_number_integer() ? Version::other : Version::unsaid;
   }
   /// Why a file of that name stops the session, and what a person can do; empty if it does not. One that is not there says nothing: that
@@ -359,14 +359,14 @@ class Copying {
     if (!said || version_of(*said, format) == Version::known) return "";
     if (version_of(*said, format) == Version::other) {
       return called + " is " + text_of(*said, "format") + " version " + said->at("version").dump() + ", and this program knows " + format +
-             " version 1 only. Copy this session with the newer xgaze-copy, which knows that version. Nothing is lost while it waits";
+             " version " + std::to_string(kFilesVersion) + " only. Copy this session with the xgaze-copy that knows that version. Nothing is lost while it waits";
     }
     return called + " is damaged: it makes no sense, or does not say of which version it is. " + set_aside;
   }
   /// The same for a video's description. A damaged one stops nothing: it keeps its own file here, and nobody goes by it on the lab's storage.
   static std::string description_not_known(const Small& file, const std::string& called) {
-    if (file.unread.empty() && file.json && version_of(*file.json, "xeyes-video") != Version::other) return "";
-    return not_known(file, called, "xeyes-video", "");
+    if (file.unread.empty() && file.json && version_of(*file.json, "xgaze-video") != Version::other) return "";
+    return not_known(file, called, "xgaze-video", "");
   }
   static std::string if_storage(const fs::path& folder) {
     return "Nothing is lost while " + folder.string() + " stays. To let the session's other recordings go, give that folder a name that is no number, as " +
@@ -424,10 +424,10 @@ class Copying {
     const bool alone = recordings_.front()->name.empty();  // one recording's own folder: the others of its session lie beside it
     if (alone) {
       const Small said = small_in(folder_.get(), "storage.json");
-      refuse(not_known(said, own + "/storage.json", "xeyes-storage", if_storage(from_)));
+      refuse(not_known(said, own + "/storage.json", "xgaze-storage", if_storage(from_)));
       if (said.json) stored[own] = *said.json;
     }
-    if (!alone || number(own)) numbered(alone ? from_.parent_path() : from_, "storage.json", "xeyes-storage", if_storage, stored);
+    if (!alone || number(own)) numbered(alone ? from_.parent_path() : from_, "storage.json", "xgaze-storage", if_storage, stored);
     for (const auto& r : recordings_) {
       if (const Descriptor video(opened(r->here.get(), "video", r->called("video"))); video) descriptions(video.get(), r->called("video/"));
       std::vector<std::string> path = lab_.under();
@@ -438,7 +438,7 @@ class Copying {
         if (at) at.reset(opened(at.get(), part, "on the lab's storage, " + (called /= part).string()));
       }
       if (!at) continue;
-      refuse(not_known(small_in(at.get(), "storage.json"), "on the lab's storage, " + r->called("storage.json"), "xeyes-storage", if_there(*r)));
+      refuse(not_known(small_in(at.get(), "storage.json"), "on the lab's storage, " + r->called("storage.json"), "xgaze-storage", if_there(*r)));
       const Descriptor video(opened(at.get(), "video", "on the lab's storage, " + (called / "video").string()));
       if (video) descriptions(video.get(), "on the lab's storage, " + r->called("video/"));
     }
@@ -446,8 +446,11 @@ class Copying {
       say("NOTE: without --session nobody looked at the session's own files, live.json, nor is DONE written");
       return;
     }
-    if (!numbered(options_.session, "live.json", "xeyes-files", if_live, live)) {
+    if (!numbered(options_.session, "live.json", "xgaze-files", if_live, live)) {
       throw CopyError(options_.session + ": no recording in it, so it is not the session's folder. Say the one that holds 1, 2, ...");
+    }
+    if (const fs::path given = plain(options_.session); given.filename() != kSessionFolder) {  // a reader would refuse a DONE that was written there
+      throw CopyError(given.string() + ": not named " + kSessionFolder + ", so it is not the session's folder. Give it that name and run this again");
     }
     same_session(stored, live);
   }
@@ -589,7 +592,7 @@ class Copying {
   void copy(Recording& r) {
     log_to_ = &r;
     const Small read = small_in(r.here.get(), "storage.json");
-    still_known(not_known(read, r.called("storage.json"), "xeyes-storage", if_storage(r.name.empty() ? from_ : from_ / r.name)));
+    still_known(not_known(read, r.called("storage.json"), "xgaze-storage", if_storage(r.name.empty() ? from_ : from_ / r.name)));
     const std::optional<Json>& said = read.json;
     if (!said) {
       const std::uint64_t some = recorded_in(r.here.get());
@@ -654,7 +657,7 @@ class Copying {
   bool its_place(Recording& r, const Json& said) {
     const Small read = small_in(r.there.get(), "storage.json");
     const std::optional<Json>& there = read.json;
-    still_known(not_known(read, "on the lab's storage, " + r.called("storage.json"), "xeyes-storage", if_there(r)));
+    still_known(not_known(read, "on the lab's storage, " + r.called("storage.json"), "xgaze-storage", if_there(r)));
     if (there) {
       if (text_of(*there, "recording") != r.id || !there->contains("copied") || !there->at("copied").is_object()) {
         stays(r, "storage.json", "another recording has this place on the lab's storage");
@@ -707,7 +710,7 @@ class Copying {
           continue;
         }
       } else {
-        file.about = {{"format", "xeyes-video"}, {"version", 1}, {"recording", r.id}, {"file", name}, {"eye", left ? "left" : "right"}, {"finished", false}};
+        file.about = {{"format", "xgaze-video"}, {"version", kFilesVersion}, {"recording", r.id}, {"file", name}, {"eye", left ? "left" : "right"}, {"finished", false}};
       }
       out.push_back(std::move(file));
     }
@@ -820,7 +823,7 @@ class Copying {
   /// it is not there or is not ours (`write_session_over`).
   static std::optional<std::uint32_t> over_after(int session) {
     const auto said = json_in(session, kSessionOver);
-    if (!said || !said->is_object() || text_of(*said, "format") != "xeyes-session-over" || text_of(*said, "event") != "session_over") return std::nullopt;
+    if (!said || !said->is_object() || text_of(*said, "format") != "xgaze-session-over" || text_of(*said, "event") != "session_over") return std::nullopt;
     const auto after = said->find("after");
     if (after == said->end() || !after->is_number_unsigned()) return std::nullopt;
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(after->get<std::uint64_t>(), 0xFFFFFFFF));
@@ -894,7 +897,7 @@ class Copying {
       const Descriptor folder(folder_in(session.get(), name));
       if (!folder) return not_done(name + ": no folder of its own: " + in_words(errno));
       const Small read = small_in(folder.get(), "live.json");
-      still_known(not_known(read, name + "/live.json", "xeyes-files", if_live(fs::path(options_.session) / name)));
+      still_known(not_known(read, name + "/live.json", "xgaze-files", if_live(fs::path(options_.session) / name)));
       const std::optional<Json>& live = read.json;
       if (!live) {
         one["state"] = "empty", one["why"] = "its folder holds no live.json: its program ended before the recording began";
@@ -929,8 +932,8 @@ class Copying {
                       (after ? ", and session_over.json is for recordings up to " + std::to_string(*after) + " only" : ""));
     }
     lab_.still_there();
-    const Json record{{"format", "xeyes-recordings"},
-                      {"version", 1},
+    const Json record{{"format", "xgaze-recordings"},
+                      {"version", kFilesVersion},
                       {"session", id_of_session.empty() ? Json(nullptr) : Json(id_of_session)},
                       {"lab_ns", lab_now()},
                       {"program", program()},
@@ -1009,7 +1012,7 @@ class Copying {
                go_on();
                return hashed(in, file);
              });
-    std::string text = "schema_version: 1\nsystem: xeyes\ntransfer_finished_at: " + iso_now() + "\nfiles:\n";
+    std::string text = "schema_version: 1\nsystem: xgaze\ntransfer_finished_at: " + iso_now() + "\nfiles:\n";
     for (const auto& [path, sum] : sums.items()) {
       text += "- path: " + quoted(path) + "\n  bytes: " + std::to_string(sum["bytes"].get<std::uint64_t>()) +
               "\n  blake3: " + quoted(sum["blake3"].get<std::string>()) + "\n";
@@ -1069,7 +1072,7 @@ class Copying {
       Json about = file.about;
       about["bytes"] = sum.bytes, about["crc32"] = crc_text(sum.crc32);
       if (!file.said) about["sum_taken"] = "when it was copied";
-      about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"blake3", blake3}, {"form", "xeyes-packed-video"}, {"version", packed_version(original.get())},
+      about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"blake3", blake3}, {"form", "xgaze-packed-video"}, {"version", packed_version(original.get())},
                          {"checked_lab_ns", lab_now()}, {"program", program()}};
       still_known(description_not_known(small_in(there, file.description()), "on the lab's storage, " + r.called("video/" + file.description())));
       put(there, file.description(), about);
@@ -1266,7 +1269,7 @@ CopyCounts copy_recordings(const CopyOptions& options) {
 
 namespace {
 
-/// One JSON file in a session's `xeyes/` folder, beside its recordings: whole or not at all, and on the drive before this returns. `said`
+/// One JSON file in a session's `xgaze/` folder, beside its recordings: whole or not at all, and on the drive before this returns. `said`
 /// is given the highest-numbered recording's folder there as it is written. Empty if it was written; otherwise why not.
 std::string write_beside(const std::string& folder, const std::string& name, const std::function<Json(std::uint32_t)>& said) noexcept {
   std::string part;
@@ -1302,7 +1305,7 @@ std::string write_beside(const std::string& folder, const std::string& name, con
 
 std::string write_session_over(const std::string& folder, const std::string& who, const std::string& by) noexcept {
   return write_beside(folder, kSessionOver, [&](std::uint32_t after) {
-    return Json{{"format", "xeyes-session-over"}, {"version", 1}, {"event", "session_over"}, {"who", who}, {"after", after}, {"lab_ns", lab_now()}, {"by", by}};
+    return Json{{"format", "xgaze-session-over"}, {"version", kFilesVersion}, {"event", "session_over"}, {"who", who}, {"after", after}, {"lab_ns", lab_now()}, {"by", by}};
   });
 }
 
@@ -1311,7 +1314,7 @@ std::string write_unrecorded_warn(const std::string& folder, const std::string& 
     const Json change = Json::parse(change_json);
     const std::int64_t now = lab_now();
     return write_beside(folder, std::string(kUnrecordedWarn) + "." + std::to_string(now) + ".json", [&](std::uint32_t after) {
-      Json said{{"format", "xeyes-lamp-dim-band"}, {"version", 1}, {"event", "lamp_dim_band"}, {"after", after}, {"lab_ns", now}};
+      Json said{{"format", "xgaze-lamp-dim-band"}, {"version", kFilesVersion}, {"event", "lamp_dim_band"}, {"after", after}, {"lab_ns", now}};
       for (const char* const key : {"value", "who", "asks", "first_lab_ns", "last_lab_ns"}) said[key] = change.value(key, Json());
       return said;
     });
@@ -1324,8 +1327,8 @@ void mark_lab_storage(const std::string& folder) {
   const Descriptor there(::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (!there) throw CopyError(folder + ": " + in_words(errno));
   if (json_in(there.get(), kMark)) throw CopyError(folder + ": there is a " + kMark + " already");
-  const Json mark{{"format", "xeyes-lab-storage"}, {"version", 1}, {"id", some_hex() + some_hex()},
-                  {"means", "xeyes-copy may put recordings here, and then remove them from the recording PC"}};
+  const Json mark{{"format", "xgaze-lab-storage"}, {"version", kFilesVersion}, {"id", some_hex() + some_hex()},
+                  {"means", "xgaze-copy may put recordings here, and then remove them from the recording PC"}};
   if (const int error = write_json(fs::path(folder) / kMark, mark)) throw CopyError(folder + ": " + reason(error));
 }
 
