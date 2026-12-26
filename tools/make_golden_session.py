@@ -8,7 +8,7 @@ In each eye are one blink, one loss of P4 alone, one image that never came and o
 line two codes. A simulated rig answers time messages, more often than a real one is asked, and near the end its clock is
 set. `what.json` says where. The video is cut short after a few images and the patches after half a second,
 as the sessions' own events say, so that the files fit a repository; the rows are all there. For whoever reads these
-files (`docs/contracts/xeyes-files.md`), and for `tests/test_files.py`. A new one differs in its times and its number.
+files (`docs/contracts/xgaze-files.md`), and for `tests/test_files.py`. A new one differs in its times and its number.
 
 **Version 1's, `tests/golden/files-v1/` and `deeper-v1/`, are frozen, and this program can no longer make them.** Those of version 2 go into the
 repository with Task 15a of `docs/superpowers/plans/2026-12-25-files-v2.md`, once the format has all its columns; until then there is no default folder.

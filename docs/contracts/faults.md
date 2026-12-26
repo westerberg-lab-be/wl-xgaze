@@ -54,7 +54,7 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 | **The link is cut** | Samples that nobody gets | Nothing: it goes on, and records | The same run number; the pulse count says how many were missed. The files have them all |
 | **wl-xcon is gone** | The same | The same. The session stays open | |
 | **The lamp is off or dim** | Samples, with P4 lost more often; "P1 lost" without light | Below 0.7 of what P1's brightness was in the first 10 s, `warnings` says so; `lamp_dim` in the files. Once said, it is held while P1 stays below 0.75, 0.7 and a dead band of 0.05 that the console may change (`warn`, XY-072), and through a restart. `fault_over` when P1 is back at 0.75 or above, is found in fewer than a quarter of the images, or the camera is lost ([every end](control.md#the-lamps-warning-warn)). **Nothing turns it up** | A person looks at the lamp. Its level set again begins the comparison anew |
-| **The drive fills** | Every sample | Warned at 1 h; at 10 min full video becomes condensed, then video stops, then patches. Measurements never. Each step is an event | [The steps](xeyes-files.md#eventsjsonl-and-settingsjsonl) |
+| **The drive fills** | Every sample | Warned at 1 h; at 10 min full video becomes condensed, then video stops, then patches. Measurements never. Each step is an event | [The steps](xgaze-files.md#eventsjsonl-and-settingsjsonl) |
 | **The drive stands still or is gone** | Every sample | Said after 5 s. What cannot be written is counted | If the tracker is started again meanwhile, the session is **not recorded**, `warnings` says so, and it is tried again every 5 s |
 | **The lab's storage is gone** | Every sample | Files stay and wait; `waiting_for_nas` | |
 | **A setting that makes no sense** | Every sample | Refused by name, and nothing is changed | If lost samples double after a change, the settings from before are offered; a person takes them |
@@ -83,14 +83,14 @@ tracker's console answers again, its recording has `console_silent`: how long, a
 |---|---|
 | A camera gone, images dropped, the lamp dim or off, the cameras out of step | `camera_lost`, `images_dropped`, `lamp_dim`, `cameras_apart`, and `fault_over`: at each look and each `state` |
 | What a restart could not take up: the settings, the lamp's level, the lamp warning's band; a band of the settings' file that was narrowed | `not_taken_up`, at the start of every recording while it is shown |
-| An eye's P1 no longer fills the camera's range, and is still measured | No event: version 1 has none. The rows have what it is judged from: `found_p1_height` |
-| The image is getting softer: P1 or P4 has gone half of the way from its width in the session's first seconds to its limit | No event: version 1 has none. The rows have the widths: `found_p1_sigma_px`, `found_p4_sigma_px` |
-| The eye has moved 0.5 mm or more in the image, gaze taken out: the head slipped or the camera moved | No event: version 1 has none. The rows have the positions of P1 and the pupil |
-| Two spots look alike and nothing tells which is P1: there is no signal until one is gone | No event: version 1 has none. The rows say that P1 was lost, not why |
-| The one reflection in view is less than half as bright as P1 was when last followed: there is no signal until it is brighter or the tracker is restarted (XY-124) | No event: version 1 has none. The rows say that P1 was lost, not why |
+| An eye's P1 no longer fills the camera's range, and is still measured | No event yet (XY-114). The rows have what it is judged from: `found_p1_height` |
+| The image is getting softer: P1 or P4 has gone half of the way from its width in the session's first seconds to its limit | No event yet (XY-114). The rows have the widths: `found_p1_sigma_px`, `found_p4_sigma_px` |
+| The eye has moved 0.5 mm or more in the image, gaze taken out: the head slipped or the camera moved | No event yet (XY-114). The rows have the positions of P1 and the pupil |
+| Two spots look alike and nothing tells which is P1: there is no signal until one is gone | No event yet (XY-114). The rows say that P1 was lost, not why |
+| The one reflection in view is less than half as bright as P1 was when last followed: there is no signal until it is brighter or the tracker is restarted (XY-124) | No event yet (XY-114). The rows say that P1 was lost, not why |
 | Lost samples doubled since a change; the settings from before are offered | `worse_since_change`, when it comes and at the start of every recording while it stands |
 | The rig's clock not asked, not answering, or not trusted | Every row's `sample_flags`, bit for bit ([the time messages](time-messages.md)) |
-| Images that came incomplete: no warning, but `images_incomplete` | No event: version 1 has none (XY-138). The row has `came` 0 for that eye, as for an image that never came |
+| Images that came incomplete: no warning, but `images_incomplete` | No event yet (XY-138). The row has `came` 0 for that eye, as for an image that never came |
 | No sample has come yet | No row: nothing came to be written |
 | Only condensed video, no video, or only measurements kept; little room left | `condensed`, `video_stopped`, `patches_stopped`, `space_low` |
 | Cannot write, and how much could not be written | `cannot_write`, `writing_again`, and the `*_lost` lines with their counts |
@@ -111,7 +111,7 @@ tracker's console answers again, its recording has `console_silent`: how long, a
 
 A command that the tracker had not answered when it stopped is refused, and says that it **may have been done**: ask `state`. While there is no tracker,
 `close` still works, and the session is then not gone on with; every other command is refused. **`close` with `over` writes wl-xcon's word that the
-session is over** into the session's folder (`session_over.json`, `xeyes-files.md`), so that its `DONE` can still be written: `xgaze-run` opens no file
+session is over** into the session's folder (`session_over.json`, `xgaze-files.md`), so that its `DONE` can still be written: `xgaze-run` opens no file
 itself, and has `xgaze-track --session-over` do it, answering once that has ended, or refusing after `--answer-within` if the drive stands still. Refused,
 the session is not gone on with all the same, and `close` with `over` asked again tries again.
 

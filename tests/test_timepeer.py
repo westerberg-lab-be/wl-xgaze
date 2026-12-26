@@ -89,7 +89,7 @@ def test_the_stand_in_runs_by_itself():
 
 class Cameras:
     """Two cameras' images, pushed to the program. Each exposure is at a time we know, which is what is judged. They are triggered, one
-    exposure each `PERIOD` and none missed, since the program places each image at its trigger by its camera's clock (xeyes-files.md)."""
+    exposure each `PERIOD` and none missed, since the program places each image at its trigger by its camera's clock (xgaze-files.md)."""
 
     EXPOSURE, DELAY, AHEAD = 950_000, 1_000_000, 77 * SECOND  # the cameras' clock is ahead of ours by the last
     PERIOD = 5_000_000  # slow enough that every image is given before the next trigger

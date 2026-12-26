@@ -109,7 +109,7 @@ class Message:
     run: int
     rate_hz: int
     um_per_px: tuple[float, float]
-    optical_setup: int  #: the optical setup's id (docs/contracts/xeyes-files.md); 0 not stated
+    optical_setup: int  #: the optical setup's id (docs/contracts/xgaze-files.md); 0 not stated
     sent_ns: int
     samples: tuple[Sample, ...]
 

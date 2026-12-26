@@ -35,7 +35,7 @@ in a row cost nothing.
 | 24 | u16 | `rate_hz` | images per second, as set; 0 not stated |
 | 26 | u16 | | reserved |
 | 28, 32 | 2 × f32 | `um_per_px` | µm at the eye per pixel, left, right; NaN not stated |
-| 36 | u32 | `optical_setup` | the optical setup's id, as `live.json` has it (`xeyes-files.md`); 0 not stated |
+| 36 | u32 | `optical_setup` | the optical setup's id, as `live.json` has it (`xgaze-files.md`); 0 not stated |
 | 40 | i64 | `sent_ns` | time sent, ns, on the rig's clock |
 
 ### Sample, 136 bytes
@@ -111,11 +111,11 @@ the two tables. `pack` and `unpack` do not compare the mark with bit 1: what doe
 - **The rig's clock** is the clock wl-xcon passes to its tracker's `poll(at)`, throughout. `at` is in
   seconds; here it is whole nanoseconds.
 - **Pixels** are the image's, as the camera sent it, x right, y **down**, a pixel's center at an integer. With a sensor ROI
-  the image starts where `live.json` says (`camera_read.roi`, `xeyes-files.md`): `p1` moves with it, `fine` and `coarse` do not.
+  the image starts where `live.json` says (`camera_read.roi`, `xgaze-files.md`): `p1` moves with it, `fine` and `coarse` do not.
   `um_per_px` turns them into µm at the eye. Lids are in mm and **up** positive.
 - **The confidences are not probabilities.** `fine_confidence` is 1 − `p4_min_snr` × the image's noise ÷ P4's height, so it
   compares only within one `settings` number; `coarse_confidence` is 1 − the share of the pupil's edge that was hidden.
-- **`optical_setup`** is the id of the optics and the lamp as the settings' file states them (`xeyes-files.md`, "What `live.json`
+- **`optical_setup`** is the id of the optics and the lamp as the settings' file states them (`xgaze-files.md`, "What `live.json`
   says"): the same while nothing there changes, never 0 once all of it is stated. wl-xcon keeps a calibration under it, and a sample
   with another id is not to be read through that calibration. 0, not stated, is all OpenIris's adapter can send.
 - **P1 travels too**, so a reader can rebuild P4 (`p1 − fine`) and the pupil's center (`p1 + coarse`).

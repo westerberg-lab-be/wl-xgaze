@@ -65,7 +65,7 @@ constexpr const char* kUsage =
     "--clock      stepped: in step, for simulation. The next image is asked for once the sample before it has\n"
     "             been sent, and time is only what the images say. Not with --time\n"
     "\n"
-    "--record     the session's xgaze/ folder: measurements, changes and events (docs/contracts/xeyes-files.md).\n"
+    "--record     the session's xgaze/ folder: measurements, changes and events (docs/contracts/xgaze-files.md).\n"
     "             This recording gets a folder of its own in it, 1/, or the next number. Left out, nothing is written\n"
     "--storage    where video and patches go: ROOT is a folder that is there, NAME is what the files call it\n"
     "--under      this session's own folder in ROOT, outside the session's folder\n"
@@ -85,7 +85,7 @@ constexpr const char* kUsage =
     "\n"
     "xgaze-track --session-over FOLDER --who WHO\n"
     "             writes wl-xcon's word that the session whose xgaze/ folder this is is over, and ends: xgaze-run has it do so\n"
-    "             for a close with over while no tracker runs (docs/contracts/xeyes-files.md, the session-over marker)\n"
+    "             for a close with over while no tracker runs (docs/contracts/xgaze-files.md, the session-over marker)\n"
     "\n"
     "xgaze-track --back-ends\n"
     "             prints the camera back ends that were built in, NAME and its commit, one a line, or none, and ends\n";

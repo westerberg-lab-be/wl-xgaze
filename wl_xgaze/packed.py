@@ -1,6 +1,6 @@
 """Packed video: raw video made smaller without loss by `xgaze-copy`, read back as it was recorded.
 
-`docs/contracts/xeyes-files.md` ("Packed video") is the format; `src/packed.hpp` is the same in C++. Each block is one zstd
+`docs/contracts/xgaze-files.md` ("Packed video") is the format; `src/packed.hpp` is the same in C++. Each block is one zstd
 frame: some images, each less the picture they have in common, or bytes as they were."""
 
 from __future__ import annotations

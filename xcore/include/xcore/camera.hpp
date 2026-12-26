@@ -130,7 +130,7 @@ struct CameraFacts {
 };
 
 /// **What a camera says of itself**, read back from it once it is open: for the files (`camera_read` in the recording's description,
-/// `docs/contracts/xeyes-files.md`). **Never copied from its toml file**, which says what it should be. Each is nothing where the
+/// `docs/contracts/xgaze-files.md`). **Never copied from its toml file**, which says what it should be. Each is nothing where the
 /// camera does not say. A simulated camera answers from its own model.
 struct CameraReport {
   /// How it was read: "from the camera", "from the simulation's model", or why nothing is known.

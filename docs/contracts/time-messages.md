@@ -102,7 +102,7 @@ error again within about a second, for the error looks no further back. So:
 
 - **On line,** use the flag as it comes.
 - **For an analysis,** do not count as promised the second before the trust ends or the run number changes. `promised` in
-  `wl_xgaze.files` is that, from the recorded files alone (`docs/contracts/xeyes-files.md`).
+  `wl_xgaze.files` is that, from the recorded files alone (`docs/contracts/xgaze-files.md`).
 
 ## Changing it
 

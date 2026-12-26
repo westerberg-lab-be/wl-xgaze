@@ -1,7 +1,7 @@
 # wl-xgaze
 
 Named `wl-xeyes` until 2026-12-23. The files of a session say `xgaze` (their folder, their formats) from version 2 on; version 1's, which
-say `xeyes`, are refused. The page about version 1 is `docs/contracts/xeyes-files.md`, and version 2's comes next.
+say `xeyes`, are refused. Version 2's page is `docs/contracts/xgaze-files.md`; version 1's, `docs/contracts/xeyes-files.md`, is frozen.
 
 The lab's own eye tracker, for head-fixed macaques (a separate rig for people comes later, with the
 same software). On its own Linux PC it runs two eye cameras, finds each eye's pupil and two
@@ -17,7 +17,7 @@ be believed. The program, `xgaze-track`, runs it on two simulated cameras, pairs
 wl-xcon's simulated session has been played through it. Given the
 rig's answers to its time messages (`docs/contracts/time-messages.md`), it puts every sample on the rig's clock, with an error that has
 held on simulated clocks. It can record what it measures, with the video
-(`docs/contracts/xeyes-files.md`), says how many hours still fit and keeps less as the drive fills. After a session `xgaze-copy` packs the
+(`docs/contracts/xgaze-files.md`), says how many hours still fit and keeps less as the drive fills. After a session `xgaze-copy` packs the
 video without loss, copies it to the lab's storage, checks the copy there, and only then removes the original. A console can run the program
 and watch small pictures of both eyes (`docs/contracts/control.md`; mock-ups of its pages are in `docs/mockups/`). `xgaze-retrack` reads a recording again, with the same
 finder and perhaps better settings (`docs/contracts/improved.md`), and `python -m wl_xgaze.compare` sets the results against OpenIris's in the four tests

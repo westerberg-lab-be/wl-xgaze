@@ -64,8 +64,8 @@ where they were.
 
 ### Sessions: `open`, `close`, `video`
 
-`folder` is **the session's own `xgaze` folder**, from the disk's root on, never a recording's inside it: its last part is `xgaze` (`xeyes` with version 1
-of the files), and any other name is refused. The folder around it must be there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
+`folder` is **the session's own `xgaze` folder**, from the disk's root on, never a recording's inside it: its last part is `xgaze`,
+and any other name is refused, `xeyes` too, which version 1 of the files had. The folder around it must be there. `session` is the session's id as wl-xcon has it, and `animal` the animal's; both go into the files. `under` is the session's folder
 under the storage root (`xgaze-track --storage`), the session's id if left out. `video` is "full" or "condensed"; **condensed if left out**: real sessions record condensed video, and full video is for short bursts in testing
 and development, chosen on the console (PI, 2026-12-13).
 `viewing` is "both", "left" or "right": the eyes that see the screen, where a filter put by hand covers the other. It goes into the files
@@ -76,11 +76,11 @@ Each has a folder of its own, `xgaze/1/`, `xgaze/2/`. `from` is the first pulse
 recorded, and `until` the first that is not. **An `open` that is refused leaves nothing behind**, and the same can be asked again: while a
 copy to the lab's storage has the folder for itself, say, or when the drive is full.
 
-The recorder itself lets video go as the drive fills ([the steps](xeyes-files.md#eventsjsonl-and-settingsjsonl)). So `video` in an answer or
+The recorder itself lets video go as the drive fills ([the steps](xgaze-files.md#eventsjsonl-and-settingsjsonl)). So `video` in an answer or
 in `state` is what is kept now, whoever decided it: "full", "condensed" or "stopped".
 
 **`over`, true, says that nothing more of this session will be recorded**: the recording gets a `session_over` line after `closed_by`, and
-the copy tool may write the session's `DONE` once every recording is whole on the lab's storage (`xeyes-files.md`). **Where no recording can
+the copy tool may write the session's `DONE` once every recording is whole on the lab's storage (`xgaze-files.md`). **Where no recording can
 take the word, the session's folder does**, `session_over.json`: when the session is not recorded since a restart, when no tracker runs
 (`faults.md`), and when the recorder had no room left for the line. A close whose word could not be written anywhere is refused with the reason;
 the session is then still open where it was not recorded, and closed where it was, and either way `close` with `over` may be asked again. Left out or false, another
@@ -150,7 +150,7 @@ that is on. `facts`' `warn` describes it as `settings` describes the finder's, a
 the warning with P1 as bright as usual, `lamp_dim_part` and the band together above 1, is refused. 0.05 is an engineering default, set on
 simulated eyes and measured on no real one (XY-031).
 
-**Where a change is recorded** ([the files](xeyes-files.md#eventsjsonl-and-settingsjsonl)):
+**Where a change is recorded** ([the files](xgaze-files.md#eventsjsonl-and-settingsjsonl)):
 - While a recording is open: at once, as `lamp_dim_band` with `value` and `who`.
 - While the session is open and not recorded since a restart: only the last band asked is kept, with who asked it, how many asks it stands
   for and the times of the first and last, so that a slider's every step neither lengthens what a restart keeps nor writes a file. It is

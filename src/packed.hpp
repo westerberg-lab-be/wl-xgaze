@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-/// Raw video made smaller without loss, by `docs/contracts/xeyes-files.md` ("Packed video"): blocks of some images, each
+/// Raw video made smaller without loss, by `docs/contracts/xgaze-files.md` ("Packed video"): blocks of some images, each
 /// less the picture they have in common, and each block one zstd frame. `wl_xgaze/packed.py` reads it too.
 /// **Any bytes come back as they were**, whole records or not.
 namespace xgaze {
