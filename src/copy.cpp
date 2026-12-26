@@ -71,6 +71,10 @@ bool number(const std::string& name) {
   return !name.empty() && name[0] != '0' && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 bool ends(const std::string& name, std::string_view with) { return name.size() > with.size() && name.ends_with(with); }
+/// A video file of either eye, or what lies beside it, by its ending. **Not every name with that ending is one**: a Mac leaves its own notes on
+/// `left-0001.json` in `._left-0001.json`.
+bool of_an_eye(const std::string& name, std::string_view with) { return (name.starts_with("left-") || name.starts_with("right-")) && ends(name, with); }
+bool is_video(const std::string& name) { return of_an_eye(name, ".ximg"); }
 std::int64_t lab_now() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 /// Which file this is, and whether anybody has touched it since. A write changes the last time whatever is done to the others.
@@ -163,7 +167,7 @@ bool is_unfinished(const std::string& name) {
 // The lab's storage ---------------------------------------------------------------------------------------------------
 
 constexpr const char* kMakeReadable =
-    "It has to be a file or folder of its own, not a link, that this program may read. Make it so and run this again. Nothing is lost while it waits";
+    "Make it readable first, and run this again: it has to be a file or folder of its own, not a link. Nothing is lost while it waits";
 
 /// Why a file of that name stops the session, and what a person can do; empty if it does not. One that is not there says nothing: that
 /// recording was not begun. `set_aside`: what to do about one that is damaged.
@@ -179,7 +183,8 @@ std::string not_known(const Small& file, const std::string& called, const std::s
 }
 /// The same for the mark of the lab's storage, which has to have an `id` too. **What goes by it removes originals.**
 std::string mark_not_known(const Small& mark, const fs::path& folder) {
-  const std::string aside = "Nothing is copied there, and nothing removed from here, until a person has put it right";
+  const std::string aside = "If this folder is the lab's storage, give that file another name, as xgaze-lab-storage-damaged.json, keep it, and mark the storage again "
+                            "(xgaze-copy --mark). Nothing is copied there, and nothing removed from here, before that";
   const std::string called = (folder / kMark).string();
   const std::string why = not_known(mark, called, "xgaze-lab-storage", aside);
   return why.empty() && mark.json && text_of(*mark.json, "id").empty() ? called + " is damaged: it has no id. " + aside : why;
@@ -286,6 +291,7 @@ class Copying {
       throw CopyError(options.from + (one->name.empty() ? "" : "/" + one->name) + ": somebody has it: another copy is running, or it is being recorded");
     }
     known_version();
+    if (options_.session.empty()) say("NOTE: without --session nobody looked at the session's own files, live.json, nor is DONE written");
     if (identity(folder_.get()).drive == identity(lab_.folder()).drive) {
       say("NOTE: the lab's storage is on the same drive as the recording. A copy there is lost with the drive");
     }
@@ -294,6 +300,7 @@ class Copying {
   CopyCounts run() {
     try {
       for (const auto& one : recordings_) copy(*one);
+      known_version();
       if (!options_.session.empty()) done();
     } catch (const Over& over) {
       stopped(over.why);
@@ -366,8 +373,9 @@ class Copying {
 
   /// **Another version of the files has rules of its own for what may be removed and when `DONE` is written.** So one file of the session that
   /// says another, or does not say which, stops it all, before anything is written, there or here. So does what cannot be looked at: **only what
-  /// is not there may be passed over** (pitfall P59).
-  void known_version() const {
+  /// is not there may be passed over** (pitfall P59). Asked again before each original goes, but for the `descriptions` of the video, which may be
+  /// many (`copy` looks at the file's own); and with them at the end of a run, before `recordings.json` is written over, and just before `DONE`.
+  void known_version(bool with_descriptions = true) const {
     const auto refuse = [](const std::string& why) {
       if (!why.empty()) throw CopyError(why);
     };
@@ -381,8 +389,9 @@ class Copying {
                       kMakeReadable);
     };
     const auto descriptions = [&](int video, const std::string& called) {
+      if (!with_descriptions) return;
       for (const std::string& name : names(video)) {
-        if (ends(name, ".json")) refuse(description_not_known(small_in(video, name), called + name));
+        if (of_an_eye(name, ".json")) refuse(description_not_known(small_in(video, name), called + name));
       }
     };
     std::map<std::string, Json> stored, live;  // by the recordings' numbers
@@ -424,10 +433,7 @@ class Copying {
       const Descriptor video(opened(at.get(), "video", "on the lab's storage, " + (called / "video").string()));
       if (video) descriptions(video.get(), "on the lab's storage, " + r->called("video/"));
     }
-    if (options_.session.empty()) {
-      say("NOTE: without --session nobody looked at the session's own files, live.json, nor is DONE written");
-      return;
-    }
+    if (options_.session.empty()) return;
     if (!numbered(options_.session, "live.json", "xgaze-files", if_live, live)) {
       throw CopyError(options_.session + ": no recording in it, so it is not the session's folder. Say the one that holds 1, 2, ...");
     }
@@ -618,8 +624,13 @@ class Copying {
       r.stored["copied"]["whole"] = true;
       r.stored["copied"]["lab_ns"] = lab_now();
       lab_.still_there();
-      put(r.there.get(), "storage.json", r.stored);
+      put_stored(r);
     }
+  }
+  /// `storage.json` on the lab's storage, over the one that is there.
+  void put_stored(const Recording& r) const {
+    still_known(not_known(small_in(r.there.get(), "storage.json"), "on the lab's storage, " + r.called("storage.json"), "xgaze-storage", if_there(r)));
+    put(r.there.get(), "storage.json", r.stored);
   }
 
   /// How many files there hold something that was recorded.
@@ -633,7 +644,7 @@ class Copying {
     const Descriptor video(folder_in(folder, "video"));
     if (!video) return count + (errno != ENOENT);
     for (const std::string& name : names(video.get())) {
-      if (ends(name, ".ximg")) holds(video.get(), name);
+      if (is_video(name)) holds(video.get(), name);
     }
     return count;
   }
@@ -678,12 +689,11 @@ class Copying {
       }
     }
     for (const std::string& name : names(r.here_video.get())) {
-      const bool left = name.starts_with("left-");
-      if (!(left || name.starts_with("right-")) || !(ends(name, ".ximg") || ends(name, ".json"))) {
+      if (of_an_eye(name, ".json")) continue;
+      if (!is_video(name)) {
         others.push_back("video/" + name);
         continue;
       }
-      if (!ends(name, ".ximg")) continue;
       File file{.name = name, .video = true, .said = std::nullopt, .about = {}};
       const Small read = small_in(r.here_video.get(), file.description());
       still_known(description_not_known(read, r.called("video/" + file.description())));
@@ -695,7 +705,7 @@ class Copying {
           continue;
         }
       } else {
-        file.about = {{"format", "xgaze-video"}, {"version", kFilesVersion}, {"recording", r.id}, {"file", name}, {"eye", left ? "left" : "right"}, {"finished", false}};
+        file.about = {{"format", "xgaze-video"}, {"version", kFilesVersion}, {"recording", r.id}, {"file", name}, {"eye", name.starts_with("left-") ? "left" : "right"}, {"finished", false}};
       }
       out.push_back(std::move(file));
     }
@@ -716,8 +726,9 @@ class Copying {
     };
     if (!there(r.there.get(), "patches.bin", r.stored["copied"]["patches.bin"])) missing("patches.bin");
     for (const std::string& name : names(r.here_video.get())) {
+      if (!of_an_eye(name, ".json")) continue;
       const std::string stem = name.substr(0, name.size() - 5);
-      if (!ends(name, ".json") || look(r.here_video.get(), stem + ".ximg")) continue;
+      if (look(r.here_video.get(), stem + ".ximg")) continue;
       const auto about = json_in(r.here_video.get(), name);
       if (about && text_of(*about, "kept") == "for now") continue;  // the recorder let its video go, and was killed over it
       const auto copied = json_in(r.there_video.get(), name);
@@ -821,7 +832,7 @@ class Copying {
   Json stored_sums(Recording& r) {
     Json out = Json::object();
     const Json& copied = r.stored["copied"];
-    hash_all(r.there.get(), "", out, [](const std::string& path) { return path == "patches.bin" || (path.starts_with("video/") && ends(path, ".ximz")); },
+    hash_all(r.there.get(), "", out, [](const std::string& path) { return path == "patches.bin" || (path.starts_with("video/") && of_an_eye(path.substr(6), ".ximz")); },
              [&](int folder, const std::string& name, const std::string& path) -> Json {
                go_on();
                const auto is = look(folder, name);
@@ -911,8 +922,7 @@ class Copying {
     }
     if (!last) return not_done("no recording of the session was begun");
     const Descriptor newest(folder_in(session.get(), std::to_string(*last)));
-    // Again: what lies beside the recordings decides whether DONE is written, and recordings.json is written over.
-    for (const std::string& name : names(session.get())) still_known(beside_not_known(session.get(), name));
+    known_version();  // the sums took a while, and recordings.json is written over
     // In its last recording's events, or, where no recording could take it, in the session's own folder for those up to `after`.
     if (const auto after = over_after(session.get()); !(newest && says_over(newest.get())) && !(after && *after >= *last)) {
       return not_done("wl-xcon has not said that the session is over: recording " + std::to_string(*last) + " has no session_over" +
@@ -1004,6 +1014,7 @@ class Copying {
       text += "- path: " + quoted(path) + "\n  bytes: " + std::to_string(sum["bytes"].get<std::uint64_t>()) +
               "\n  blake3: " + quoted(sum["blake3"].get<std::string>()) + "\n";
     }
+    known_version();  // the sums took a while again
     if (!write_file(session, kDone, text, true)) return say("DONE is there already, and is never written again");
     counts_.done = true;
     say("DONE written: " + (fs::path(options_.session) / kDone).string());
@@ -1066,7 +1077,7 @@ class Copying {
     } else {
       r.stored["copied"][file.name] = {{"bytes", sum.bytes}, {"crc32", crc_text(sum.crc32)}, {"blake3", blake3},
                                        {"sum_taken", file.said ? "while it was recorded" : "when it was copied"}};
-      put(there, "storage.json", r.stored);
+      put_stored(r);
     }
 
     lab_.still_there();
@@ -1082,6 +1093,8 @@ class Copying {
     if (options_.keep) return say(called + ": copied and checked. It stays here too, as asked");
 
     go_on(true);
+    known_version(false);
+    if (file.video) still_known(description_not_known(small_in(here, file.description()), r.called("video/" + file.description())));
     const auto now = look(here, file.name);
     if (!now || !(Identity(*now) == was)) throw Stays{"it has changed since it was read"};
     if (unlinkat(here, file.name.c_str(), 0) != 0) throw Stays{"it cannot be removed: " + in_words(errno)};
@@ -1186,8 +1199,6 @@ class Copying {
 }  // namespace
 
 namespace {
-
-bool is_video(const std::string& name) { return (name.starts_with("left-") || name.starts_with("right-")) && ends(name, ".ximg"); }
 
 /// Of one recording.
 std::uint64_t waiting_in(int recording, const std::function<void()>& between) {
@@ -1295,7 +1306,9 @@ std::string write_session_over(const std::string& folder, const std::string& who
     if (plain(folder).filename() != kSessionFolder) return folder + ": the session's folder is named " + kSessionFolder;
     if (const auto why = unknown_in(folder, "live.json", "xgaze-files")) {
       return why->words + ". Nothing was written there. " +
-             (why->how == Unknown::How::other ? "Say it with the xgaze-track that knows that version" : "Put that right, and say it again");
+             (why->how == Unknown::How::other    ? "Say it with the xgaze-track that knows that version"
+              : why->how == Unknown::How::unread ? "Make it readable first, and say it again"
+                                                 : "Put that right, and say it again");
     }
   } catch (const std::exception& e) {
     return folder + ": " + e.what();

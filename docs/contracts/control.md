@@ -43,7 +43,7 @@ A request is one msgpack map, and so is its answer:
 | `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `first_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage`, `warn` (below); and `back_ends`, only in a program with camera back ends from outside built in: the `name` and `commit` of each ([more](../xcore.md#camera-back-ends-from-elsewhere)) | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
 | `open` | `who`, `session`, `animal`, `folder`; `under`, `video`, `viewing` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
-| `close` | `who`; `over` | `recording`, `until`; both null if the session was not being recorded any more, after a restart | No session is open |
+| `close` | `who`; `over` | `recording`, `until`; both null if the session was not being recorded any more, after a restart, or was closed by a refused `close` with `over` (below) | No session is open |
 | `restart` | `who` | | By an `xgaze-track` that runs by itself. [What it does](faults.md#restart) |
 | `speed` | `who`, `rate_hz` | `rate_hz` | Anything but 500 or 1000; during a session; a camera that cannot |
 | `lamp` | `who`, `level_w_m2` | `level_w_m2` | **Anything that is not on `facts`' list**; during a session; no lamp |
@@ -83,10 +83,19 @@ in `state` is what is kept now, whoever decided it: "full", "condensed" or "stop
 **`over`, true, says that nothing more of this session will be recorded**: the recording gets a `session_over` line after `closed_by`, and
 the copy tool may write the session's `DONE` once every recording is whole on the lab's storage (`xgaze-files.md`). **Where no recording can
 take the word, the session's folder does**, `session_over.json`: when the session is not recorded since a restart, when no tracker runs
-(`faults.md`), and when the recorder had no room left for the line. A close whose word could not be written anywhere, also because the folder holds a file of another version, is refused with the reason;
-the session is then still open where it was not recorded, and closed where it was, and either way `close` with `over` may be asked again. Left out or false, another
-`open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xgaze-copy --session` of it copies what it can, says
+(`faults.md`), and when the recorder had no room left for the line. A close whose word could not be written anywhere, also because the folder holds a file of another version, a damaged one or one that cannot be read,
+is refused with the reason. Left out or false, another `open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xgaze-copy --session` of it copies what it can, says
 that wl-xcon has not said the session is over, and ends with 1. Its files are all on the lab's storage, checked, all the same.
+
+**After such a refusal, `close` without `over` leaves no session open**, and `close` with `over` may be asked again once the file is put right:
+
+| Who refused | The session after the refusal | `close` without `over` then | `state` then |
+|---|---|---|---|
+| The tracker, with a recording | Closed by the refusal itself | Yes, with `recording` and `until` null, until the next `open` | `recording` with `closing` true until its files are finished, then null |
+| The tracker, the session not recorded since a restart | **Still open** | Yes, both null: this closes it. If it is recorded again by then, it is closed as any other | `recording` null, and `warnings` says that the session is not recorded, until it is closed or recorded again |
+| `xgaze-run`, while no tracker runs | Closed by the refusal itself | **Refused: "no session is open". After such a refusal that means that the session is closed** (XY-161) | `recording` null, `running` "restarting" or "stopped" |
+
+A tracker that was started since knows of no refusal: it answers both with "no session is open", and no session is. The word is then written by hand, with `xgaze-track --session-over`.
 
 `close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
 `last_recording`, whose `whole` says whether every file was closed in order.

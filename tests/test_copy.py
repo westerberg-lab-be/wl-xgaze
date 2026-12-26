@@ -985,7 +985,7 @@ def not_looked_at(bench: Bench, path: Path, how: str, says: str, *more, **where)
     with no_way_in(path, how):
         run = bench.copy(*more, **where)
     assert run.returncode == 1 and "nothing was copied and nothing removed" in run.stderr and says in run.stderr, run.stdout + run.stderr
-    assert "Make it so and run this again" in run.stderr and "damaged" not in run.stderr, run.stderr
+    assert "Make it readable first, and run this again" in run.stderr and "damaged" not in run.stderr, run.stderr
     assert everything(bench) == was and not list(bench.at.rglob("DONE"))
 
 
@@ -1310,8 +1310,126 @@ def test_one_that_changes_after_the_first_look_stops_it(ended, place, tmp_path):
     assert not other.exists() and "1/" in run.stdout and "removed here" in run.stdout, "too early or too late to test it"
     assert run.returncode == 1 and "STOPPED: " in run.stdout and "version 3, and this program knows" in run.stdout, run.stdout + run.stderr
     assert not list(bench.at.rglob("DONE")) and json.loads(path.read_text())["version"] == 3
+    if place not in ("video", "lab video"):  # of descriptions, a file's own is looked at before it goes, and all of them at the end
+        assert run.stdout.count("removed here") == 1, "everything else is looked at before each: " + run.stdout
     left = recorded(bench.pc / "2")
-    assert place in ("live", "over", "recordings") or f"video/{description[:-5]}.ximg" in left and (place == "lab video" or left == was)
+    assert f"video/{description[:-5]}.ximg" in left and (place == "lab video" or left == was)
+
+
+def swapped(ended, folder: Path, place: str, at, session: bool = True) -> tuple[Bench, Path, subprocess.CompletedProcess]:
+    """A run in which that file becomes another version's just before the call of the system that `at` finds in a whole run's trace."""
+    def begun(bench: Bench) -> Bench:
+        for file in ("session_over.json", "recordings.json"):
+            beside(bench, file)
+        (session_of(bench) / "DONE.1a2b3c4d.part").write_text("")  # its removal is the first call of the DONE's part
+        return bench
+
+    trace, first, second = folder / "trace", begun(fresh(ended, folder / "first")), begun(fresh(ended, folder / "second"))
+    more = [["--session", session_of(bench)] if session else [] for bench in (first, second)]
+    assert first.copy(*more[0], tool="xgaze_copy_tool", XGAZE_TRACE=trace).returncode == 0
+    lines = trace.read_text().splitlines()
+    description = sorted((second.pc / "2" / "video").glob("*.json"))[0].name
+    path = {"storage": second.pc / "2" / "storage.json", "lab": second.to / "2" / "storage.json", "live": session_of(second) / "2" / "live.json",
+            "video": second.pc / "2" / "video" / description, "lab video": second.to / "2" / "video" / description,
+            "over": session_of(second) / "session_over.json", "recordings": session_of(second) / "recordings.json"}[place]
+    kind = {"storage": "storage", "lab": "storage", "live": "files", "over": "session-over", "recordings": "recordings"}.get(place, "video")
+    other = folder / "other.json"
+    other.write_text(json.dumps({"format": f"xgaze-{kind}", "version": 3}))
+    run = second.copy(*more[1], tool="xgaze_copy_tool", XGAZE_AT=at(lines), XGAZE_DO="swap", XGAZE_ONE=path, XGAZE_OTHER=other)
+    assert not other.exists(), "too late to test it"
+    return second, path, run
+
+
+def after_the_last_removal(lines: list[str]) -> int:
+    return max(k for k, line in enumerate(lines, 1) if line.split(" ")[1] == "unlinkat" and "/pc/one/" in line) + 1
+
+
+def first_of(name: str):
+    return lambda lines: next(k for k, line in enumerate(lines, 1) if name in line)
+
+
+def stopped_by_version_3(bench: Bench, path: Path, run: subprocess.CompletedProcess) -> None:
+    assert run.returncode == 1 and "STOPPED: " in run.stdout and "version 3, and this program knows" in run.stdout, run.stdout + run.stderr
+    assert not (session_of(bench) / "DONE").exists() and json.loads(path.read_text())["version"] == 3
+
+
+@pytest.mark.parametrize(("place", "session"), [(place, True) for place in ("storage", "video", "lab", "lab video", "live", "over", "recordings")]
+                         + [(place, False) for place in ("storage", "video", "lab", "lab video")])
+def test_one_that_changes_after_the_last_original_went_is_said(ended, tmp_path, place, session):
+    """Every file had been read for the last time before. There is no `DONE`, and the end is no good one. Without `--session` nobody looks at the
+    session's own files, and it says so."""
+    stopped_by_version_3(*swapped(ended, tmp_path, place, after_the_last_removal, session))
+
+
+@pytest.mark.parametrize("place", ["storage", "video", "lab", "lab video", "live", "over"])
+def test_one_that_changes_while_the_sums_are_taken_gets_no_done(ended, tmp_path, place):
+    """While `recordings.json` is written, just before the last sums."""
+    stopped_by_version_3(*swapped(ended, tmp_path, place, first_of("recordings.json.")))
+
+
+def test_an_original_whose_description_changes_while_it_is_copied_stays(ended, tmp_path):
+    """Its description had been read before the copying of the recording's video began."""
+    bench, path, run = swapped(ended, tmp_path, "video", first_of("/lab/animal/one/2/video/"))
+    stopped_by_version_3(bench, path, run)
+    assert path.with_suffix(".ximg").exists(), run.stdout
+
+
+def test_a_recordings_json_that_changes_late_is_not_written_over(ended, tmp_path):
+    stopped_by_version_3(*swapped(ended, tmp_path, "recordings", first_of("DONE.1a2b3c4d.part")))
+
+
+APPLE_DOUBLE = bytes.fromhex("0005160700020000") + b"Mac OS X        "
+
+
+def test_what_a_mac_leaves_beside_the_files_is_none_of_them(over):
+    """`._left-0001.json` holds a Mac's own notes on `left-0001.json`, on a drive that has no room for them. Before, it kept `DONE` away for ever."""
+    before = over.here()
+    assert over.copy("--keep").returncode == 0
+    video = sorted((over.pc / "2" / "video").glob("left-*.ximg"))[0]
+    lab = over.to / "2" / "video"
+    for path in (video, video.with_suffix(".json"), lab / f"{video.stem}.ximz", lab / f"{video.stem}.json"):
+        path.with_name(f"._{path.name}").write_bytes(APPLE_DOUBLE)
+    alone = sorted((over.pc / "2" / "video").glob("right-*.json"))[0]  # notes on the description only
+    alone.with_name(f"._{alone.name}").write_bytes(APPLE_DOUBLE)
+    with no_way_in(video.with_name(f"._{video.stem}.json"), "a folder"), no_way_in(lab / f"._{video.stem}.json", "a folder"):
+        run = over.copy("--keep")  # nor does one that cannot be read stop anything
+        assert run.returncode == 0 and "could not be read" not in run.stdout + run.stderr, run.stdout + run.stderr
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0 and "KEPT" not in run.stdout and "DONE written" in run.stdout, run.stdout + run.stderr
+    assert f"left where it is, as nothing a recording is made of: 2/video/._{video.name}" in run.stdout
+    assert not [name for name in files.recordings_json(session_of(over))["recordings"][1]["stored"]["files"] if "._" in name]
+    assert files.check_done(session_of(over), over.lab) == [] and [name for name in over.here() if "._" not in name] == []
+    for left in list(over.at.rglob("._*")):
+        left.unlink()
+    all_there(over, before)
+
+
+def test_what_a_mac_leaves_alone_in_a_folder_is_no_recording(over):
+    (over.pc / "3" / "video").mkdir(parents=True)
+    (over.pc / "3" / "video" / "._left-0001.ximg").write_bytes(APPLE_DOUBLE)
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0 and "KEPT" not in run.stdout and "DONE written" in run.stdout, run.stdout + run.stderr
+
+
+def test_what_it_says_to_do_about_a_damaged_mark_works(over):
+    before = over.here()
+    (over.lab / MARK).write_text("{")
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 1 and (
+        "If this folder is the lab's storage, give that file another name, as xgaze-lab-storage-damaged.json, keep it, and mark the storage again "
+        "(xgaze-copy --mark). Nothing is copied there, and nothing removed from here, before that") in run.stderr, run.stderr
+    (over.lab / MARK).rename(over.lab / "xgaze-lab-storage-damaged.json")
+    subprocess.run([program("xgaze-copy"), "--mark", over.lab], check=True, capture_output=True)
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0 and "DONE written" in run.stdout, run.stdout + run.stderr
+    all_there(over, before)
+
+
+def test_what_cannot_be_read_is_to_be_made_readable_first(over):
+    for path in (over.lab / MARK, over.pc / "2" / "storage.json", session_of(over) / "2" / "live.json"):
+        with no_way_in(path, "mode 000"):
+            said = over.copy("--session", session_of(over)).stderr
+            assert ". Make it readable first, and run this again: it has to be a file or folder of its own, not a link. Nothing is lost while it waits" in said, said
 
 
 @pytest.mark.parametrize("file", ["live.json", "storage.json"])

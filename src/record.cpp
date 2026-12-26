@@ -782,7 +782,10 @@ void refuse_unknown(const Places& places) {
     const auto [session, storage] = folders(places);
     auto why = unknown_in(session, "live.json", "xgaze-files");
     if (!why) why = unknown_in(storage, "storage.json", "xgaze-storage");
-    if (why) no(why->words + ". Nothing is recorded beside it, for xgaze-copy would refuse the new recording with it. Record in folders that hold no such file");
+    if (why) {
+      no(why->words + ". Nothing is recorded beside it, for xgaze-copy would refuse the new recording with it. " +
+         (why->how == Unknown::How::unread ? "Make it readable first, or record" : "Record") + " in folders that hold no such file");
+    }
   } catch (const fs::filesystem_error& e) {
     throw RecordError(e.what());
   }
