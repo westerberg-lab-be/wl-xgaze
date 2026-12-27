@@ -52,6 +52,7 @@ What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-
    **Tell it `settling`** on every step, true or false (added 2026-12-25, agreed; your XC-978, [the rules](../contracts/joining.md#while-fine-settles-stept-fine-coarse-pupil_mm-settling)): true from
    your detector's report of a saccade until a fixed time after its end, a setting of yours that has not been measured. Mark it in your files too. The traces are `settling_*.json`.
    **Bound it by time yourselves.** If its end is never told, gaze stays on coarse for good and the joiner cannot notice. Show "settling" apart from "P4 lost", and warn when it lasts too long.
+   **Between trials: go on stepping, or call `pause()`** (added 2026-12-27, agreed; [the rules](../contracts/joining.md)). The traces are `pause_*.json`. A hold that begins with a trial and must be certain at once needs steps before it, until fine was good for 50 ms without a break.
    **Measure your detector's delay:** `settle_wait_s`, 20 ms, must be longer, and by the count in 6 (16 ms at 500/s) it is at the edge there.
 2. **A hold where only coarse holds is judged, whatever the reason that fine is missing**, in a window widened by that eye's coarse noise, sample by sample; a landing keeps its plain window. For each trial, record how much of the hold
    rested on coarse and the widening used ([the PI's rule and what we agreed](../contracts/joining.md#what-each-may-decide-the-pis-decisions-docsdecisionsmd),
@@ -61,7 +62,8 @@ What was read there first: `saccade.py` (its version 11) and `gaze.py`, on 2026-
    past a line. All of these numbers are console settings. They may change the screen. **Score always by the sure rule.**
 4. **Count false starts and show them**: a firing at `t` with no sure saccade that began by `t` and had not ended before
    the first of the samples it fired on. Judge that at the trial's end, when the sure rule has seen all it needs.
-5. **Feed the sure rule every sample,** in order. Today it is fed one for each displayed frame.
+5. **Feed the sure rule every sample,** in order. Today it is fed one for each displayed frame. So are the joiner, a hold's windows and the wait after a
+   blink (wl-xcon, 2026-12-27). Until its compiled trial engine feeds every sample to all of them, wl-xcon refuses our tracker in a session.
 6. **Set the sure rule's sample counts again, with wl-xsavefile**, so both detect alike. It needs 8 samples (`HALF_WINDOW`
    2 and `min_duration_samples` 6): 16 ms at 500/s but 8 ms at 1000/s, half of what it was set for. `warmup_samples` 50,
    `refresh_every` 50 and `history` 1000 halve as well. Better in ms than in samples.

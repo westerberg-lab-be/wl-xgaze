@@ -2,8 +2,9 @@
 
 `docs/contracts/joining.md` is the contract; `tests/golden/join-v1/` holds traces and their answers.
 **One of each for each eye. One `step` for every image pulse, in order, a pulse with no sample included**
-(as a lost one). Gaze is in degrees after the maps: across (right positive) and up, each along its own
-axis of a flat screen, as wl-xcon has it. Times are seconds on the rig's clock.
+(as a lost one). A program that steps nothing between trials calls `pause` on each of them instead.
+Gaze is in degrees after the maps: across (right positive) and up, each along its own axis of a flat
+screen, as wl-xcon has it. Times are seconds on the rig's clock.
 
 This fixes the answers, not the method: a session's version must not allocate, and this one does.
 Set on simulated eyes only. The 50 ms wait before an answer is scored is not here: wl-xcon builds it.
@@ -66,6 +67,8 @@ class Joiner(_Timed):
       in use again at the later of the end of settling and `back_s` of good fine, which may run inside settling. What was compared while
       settling, or in the `settle_wait_s` before it was told, is in neither `shift` nor `slope`. A step not told has the last one's word.
       Never told, every answer is as it would be without all this.
+    - **Told that no samples will come for a while** (`pause`), it does not take the time without steps for fine lost: after `back_s` or more the
+      first sample's fine is given at once. Never called, every answer is as it would be without this.
     """
 
     def __init__(self, keep_s: float = 0.5, back_s: float = 0.050, settle_wait_s: float = 0.020) -> None:
@@ -85,6 +88,9 @@ class Joiner(_Timed):
         self._good_since: float | None = None  # the first of the good fine samples in a row
         self._unsure_since: float | None = None  # the first sample compared of a P4 that has not yet been good for `back_s`
         self._settling: bool | None = None  # the last word told
+        self._paused = False  # `pause` was called since the last step
+        self._at_once_from: float | None = None  # the first step after a long pause, while no signal has come since
+        self._on_trust = False  # fine is in use because of a pause, and has not yet been good for `back_s`
         self._apart: deque[tuple[float, float, float, float]] = deque()  # (time, fine − coarse, the pupil's size or NaN)
         # Compared, but not yet `settle_wait_s` old: the same, and whether to learn from it. At most that time's samples.
         self._waiting: deque[tuple[tuple[float, float, float, float], bool]] = deque()
@@ -97,16 +103,26 @@ class Joiner(_Timed):
         self._mean = [0.0, 0.0, 0.0]
         self._sums = [0.0, 0.0, 0.0]
 
+    def pause(self) -> None:
+        """No samples will be told for a while, and that says nothing about the eye. Only the next step shows how long it was, so nothing changes here."""
+        self._paused = True
+
     def step(
         self, t: float, fine: tuple[float, float] | None, coarse: tuple[float, float] | None,
         pupil_mm: float | None = None, settling: bool | None = None,
     ) -> tuple[float, float, str | None]:
         """Gaze at `t`, and the signal it came from: "fine", "coarse", or None beside two NaN."""
+        before = self._t
         if not self._takes(t):
             return _NOWHERE
+        if self._paused:  # not so if the clock was set anew: all is forgotten then
+            self._paused = False
+            if before is not None and t - before >= self.back_s - _ROUNDING_S:
+                self._after_a_long_pause(t)
         if settling is not None:
             self._settling = bool(settling)
         if self._settling:
+            self._at_once_from = None
             self._drop_what_waits(t)
             if self._on_fine:
                 self._leave_fine()
@@ -119,16 +135,22 @@ class Joiner(_Timed):
             self._stop_waiting()
             if coarse is None:
                 return _NOWHERE
+            self._at_once_from = None
             if self._on_fine:
                 self._leave_fine()
             return self._moved(coarse)
+        if self._at_once_from is not None:
+            if t - self._at_once_from <= self.back_s + _ROUNDING_S:
+                self._on_fine = self._on_trust = True
+                self._fine_at = t
+            self._at_once_from = None
         if self._on_fine and self._fine_at is not None and t - self._fine_at > self.back_s + _ROUNDING_S:
+            self._stop_waiting()
             self._leave_fine()
-            self._good_since = None
         if self._good_since is None:
             self._good_since = t
-        if not self._on_fine and t - self._good_since >= self.back_s - _ROUNDING_S:
-            self._on_fine, self._unsure_since = not self._settling, None
+        if (not self._on_fine or self._on_trust) and t - self._good_since >= self.back_s - _ROUNDING_S:
+            self._on_fine, self._on_trust, self._unsure_since = not self._settling, False, None
         if coarse is not None and not self._settling:
             self._compare(t, fine, coarse, size)
         if self._on_fine:
@@ -136,11 +158,24 @@ class Joiner(_Timed):
             return (*fine, "fine")
         return _NOWHERE if coarse is None else self._moved(coarse)
 
+    def _after_a_long_pause(self, t: float) -> None:
+        """Nobody saw what the eye did since the last step. What was sure by then stays, and `shift` is set from it if fine was in use."""
+        self._stop_waiting()
+        self._waiting.clear()
+        if self._settling:
+            self._settling = False  # not None: the differences to come wait for their `settle_wait_s` as before
+        if self._on_fine:
+            if self._fine_at is None:
+                return  # no signal was given yet: the very first fine sample is given at once, whenever it comes
+            self._leave_fine()
+        self._at_once_from = t
+
     def _compare(self, t: float, fine: tuple[float, float], coarse: tuple[float, float], size: float | None) -> None:
-        if not self._on_fine and self._unsure_since is None:
+        sure = self._on_fine and not self._on_trust
+        if not sure and self._unsure_since is None:
             self._unsure_since = t
         apart = t, fine[0] - coarse[0], fine[1] - coarse[1], math.nan if size is None else size
-        self._waiting.append((apart, self._on_fine and size is not None))  # nothing is learned from a P4 that is still waited for
+        self._waiting.append((apart, sure and size is not None))  # nothing is learned from a P4 that is still waited for
         self._count_what_waited(t)
 
     def _count_what_waited(self, t: float, longer_by: float = -_ROUNDING_S) -> None:
@@ -188,10 +223,12 @@ class Joiner(_Timed):
             self._unsure_since = None
 
     def _leave_fine(self) -> None:
-        self._on_fine = False
-        if self._apart:
-            self.shift = tuple(math.fsum(a[axis] for a in self._apart) / len(self._apart) for axis in (1, 2))
-            sizes = [a[3] for a in self._apart if not math.isnan(a[3])]
+        self._on_fine = self._on_trust = False
+        # All of them, but where settling is told in the first `back_s` after a pause: that P4 may yet be a false one.
+        sure = [a for a in self._apart if self._unsure_since is None or a[0] < self._unsure_since]
+        if sure:
+            self.shift = tuple(math.fsum(a[axis] for a in sure) / len(sure) for axis in (1, 2))
+            sizes = [a[3] for a in sure if not math.isnan(a[3])]
             self._size_then = math.fsum(sizes) / len(sizes) if sizes else None
             self.slope = self._slope()
 
@@ -224,6 +261,10 @@ class _Running(_Timed):
 
     def _restart(self) -> None:
         self._yes = self._no = 0
+
+    def pause(self) -> None:
+        """No samples will be told for a while, however short: the counts start again, as after a missing one."""
+        self._restart()
 
     def _count(self, yes: bool, t: float) -> float | None:
         if not yes:
