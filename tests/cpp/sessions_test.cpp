@@ -464,6 +464,46 @@ TEST_P(EndRefused, the_next_session_knows_nothing_of_a_refusal_after_a_restart) 
   EXPECT_FALSE(fs::exists(left.over));
 }
 
+/// The next session is opened while the refused one is still open, before any plain `close` of it.
+TEST_P(EndRefused, a_session_opened_before_the_plain_close_ends_only_itself) {
+  Left left(GetParam());
+  EXPECT_FALSE(left.close_over()["ok"]);
+  Program& program = *left.program;
+  program.gone = false;
+  ASSERT_TRUE(comes([&] { return program.open("b")["ok"].get<bool>(); }));
+  program.images(3);
+  EXPECT_TRUE(left.close()["until"].is_number());
+  program.images(1);
+  ASSERT_TRUE(comes([&] {
+    program.control->serve(1ms);
+    return program.state()["recording"].is_null();
+  }));
+  fs::remove(left.over);
+  EXPECT_EQ(left.close_over()["why"], "no session is open");
+  EXPECT_FALSE(fs::exists(left.over)) << "the word would be on a session that nobody asked about";
+}
+
+/// The file is put right before any plain `close`: `over` again writes the word and closes the session, and nothing is left to say.
+TEST_P(EndRefused, put_right_at_once_the_end_is_said_once) {
+  Left left(GetParam());
+  EXPECT_FALSE(left.close_over()["ok"]);
+  fs::remove(left.over);
+  nothing_more(left.close_over());
+  EXPECT_EQ(Json::parse(text(left.over))["event"], "session_over");
+  EXPECT_EQ(left.close()["why"], "no session is open");
+  EXPECT_EQ(left.close_over()["why"], "no session is open");
+}
+
+/// The tracker is killed again between the refusal and the plain `close`: the session is still open and is closed, and the refusal is forgotten.
+TEST_P(EndRefused, the_next_restart_forgets_it_and_the_session_is_still_open) {
+  Left left(GetParam());
+  EXPECT_FALSE(left.close_over()["ok"]);
+  left.kept.starting({2, "it was killed", "", 1});
+  left.program.emplace(&left.kept, nullptr, nullptr, nullptr, true);
+  nothing_more(left.close());
+  EXPECT_EQ(left.close_over()["why"], "no session is open");
+}
+
 TEST(Restarted, a_close_that_nobody_refused_is_answered_once) {
   Left left("version");
   nothing_more(left.close());
