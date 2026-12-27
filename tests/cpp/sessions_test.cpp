@@ -652,6 +652,105 @@ TEST(Restarted, the_same_session_can_be_opened_while_it_is_not_recorded) {
   EXPECT_EQ(std::count(names.begin(), names.end(), "restarted"), 0);
 }
 
+/// It is not opened in another folder, nor with its video in another, nor with another animal: its files would lie in two places, and one of them
+/// would never hear that it is over.
+TEST(Restarted, the_open_session_is_not_opened_somewhere_else) {
+  Left left("version");
+  fs::remove(left.over);
+  Program& program = *left.program;
+  program.gone = false;
+  const std::string there = left.over.parent_path().string(), elsewhere = (program.folder.at / "elsewhere" / "xgaze").string();
+  fs::create_directories(program.folder.at / "elsewhere");
+  const auto refuses = [&](const Json& more, const std::string& why) {
+    open_already(program.open("a", more), why, "a");
+    EXPECT_EQ(program.state()["open"], open_now("a", false)) << why;
+    EXPECT_FALSE(fs::exists(elsewhere) || fs::exists(program.folder.at / "storage" / "a2")) << "nothing is left behind";
+  };
+  refuses({{"folder", elsewhere}}, "session a is open in " + there + ": open it there, or close it first");
+  refuses({{"under", "a2"}}, "session a is open with its video under a: open it there, or close it first");
+  refuses({{"animal", "another"}}, "session a is open with the animal simulated, not another: open it with that one, or close it first");
+  open_already(program.open("b", {{"folder", elsewhere}}), "session a is open, not recorded since the restart: close it first", "a");
+  EXPECT_TRUE(program.open("a")["ok"]) << "as it was opened before";
+}
+
+/// The same place in other words is the same place.
+TEST(Restarted, the_open_session_can_be_opened_by_another_way_to_its_folder) {
+  for (const std::string how : {"a dot", "a link", "a slash after under", "a link under the storage"}) {
+    SCOPED_TRACE(how);
+    Left left("version");
+    fs::remove(left.over);
+    Program& program = *left.program;
+    program.gone = false;
+    Json more = Json::object();
+    const fs::path at = program.folder.at, storage = at / "storage";
+    if (how == "a dot") more["folder"] = (at / "a" / "." / "xgaze").string();
+    if (how == "a link") fs::create_directory_symlink(at / "a", at / "link"), more["folder"] = (at / "link" / "xgaze").string();
+    if (how == "a slash after under") more["under"] = "a/";
+    if (how == "a link under the storage") {
+      fs::create_directories(storage / "a");
+      fs::create_directory_symlink(storage / "a", storage / "link");
+      more["under"] = "link";
+    }
+    const Json answer = program.open("a", more);
+    EXPECT_TRUE(answer["ok"]) << answer;
+  }
+}
+
+/// And nobody is locked out by that: where the old folder is gone, or its end cannot be written, the plain `close` frees the program, and the
+/// session can then be opened in another folder.
+TEST(Restarted, closed_first_the_session_can_be_opened_somewhere_else) {
+  for (const std::string how : {"gone", "damaged"}) {
+    SCOPED_TRACE(how);
+    Left left("damaged");
+    Program& program = *left.program;
+    if (how == "gone") fs::remove_all(left.over.parent_path().parent_path());
+    program.gone = false;
+    const fs::path elsewhere = program.folder.at / "elsewhere" / "xgaze";
+    fs::create_directories(elsewhere.parent_path());
+    const Json more{{"folder", elsewhere.string()}, {"under", "a2"}};
+    ASSERT_TRUE(program.ask("warn", {{"who", "a tester"}, {"lamp_dim_band", 0.1}})["ok"]);
+    EXPECT_EQ(program.open("a", more)["open"], "a");
+    EXPECT_FALSE(left.close_over()["ok"]);
+    EXPECT_EQ(program.open("a", more)["open"], "a") << "still open";
+    nothing_more(left.close({{"session", "a"}}));
+    const Json answer = program.open("a", more);
+    ASSERT_TRUE(answer["ok"]) << answer;
+    program.images(3);
+    EXPECT_TRUE(program.close({{"over", true}})["whole"]);
+    EXPECT_NE(text(elsewhere / "1" / "events.jsonl").find("session_over"), std::string::npos);
+    EXPECT_EQ(text(elsewhere / "1" / "events.jsonl").find("lamp_dim_band"), std::string::npos) << "asked for the recordings in the old folder";
+  }
+}
+
+/// A recording that a person began without a session's name (`--record`) is open too, and the answers say so in words: `open` can only be null.
+TEST(Restarted, a_session_without_a_name_is_open_in_words) {
+  Left left("version");
+  fs::remove(left.over);
+  Json all = Json::parse(*left.kept.text());
+  all["session"]["session"] = "";
+  left.program.reset();
+  ASSERT_TRUE(left.kept.keep(all.dump()));
+  left.kept.starting({2, "it was killed", "", 1});
+  left.program.emplace(&left.kept, nullptr, nullptr, nullptr, true);
+  Program& program = *left.program;
+  fs::create_directories(program.folder.at / "a");
+  const auto refused_by_it = [](const Json& answer, const std::string& why) {
+    EXPECT_EQ(answer, (Json{{"v", 1}, {"id", 1}, {"ok", false}, {"why", why}, {"open", nullptr}}));
+  };
+  const Json open{{"session", nullptr}, {"animal", "simulated"}, {"recorded", false}};
+  EXPECT_EQ(program.state()["open"], open);
+  refused_by_it(program.open("b"), "a session without a name is open, not recorded since the restart: close it first");
+  refused_by_it(left.close({{"session", "b"}}), "a session without a name is open, not \"b\": nothing was closed");
+  program.gone = false;
+  ASSERT_TRUE(comes([&] {
+    program.control->serve(1ms);
+    return !program.state()["recording"].is_null();
+  })) << program.state();
+  refused_by_it(program.open("b"), "a session without a name is open already");
+  refused_by_it(left.close({{"session", "b"}}), "a session without a name is open, not \"b\": nothing was closed");
+  EXPECT_TRUE(left.close()["ok"]) << "without a name it is closed";
+}
+
 TEST(Restarted, a_close_that_nobody_refused_is_answered_once) {
   Left left("version");
   nothing_more(left.close());
@@ -1526,7 +1625,13 @@ TEST(Restarted, a_band_asked_while_not_recorded_stays_with_its_session) {
       program->images(3);
     }
     EXPECT_EQ(in_a, how == "closed by xgaze-run" ? 0U : 1U) << "XY-078";
+    EXPECT_TRUE(Json::parse(*kept.text())["owed_warn"].is_null()) << "no session's any more";
     ASSERT_TRUE(comes([&] { return program->open("b")["ok"].get<bool>(); }));
+    program->images(3);
+    ASSERT_TRUE(program->tells("b", "opened_by"));
+    EXPECT_FALSE(program->close().is_null());
+    EXPECT_TRUE(lines_of(program->events("b"), "lamp_dim_band").empty()) << "a's, in b's files";
+    ASSERT_TRUE(program->open("b")["ok"]);
     program->images(3);
     program.reset();
     kept.starting({3, "it was killed", "", 1});

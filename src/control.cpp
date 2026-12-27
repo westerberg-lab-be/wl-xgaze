@@ -250,7 +250,24 @@ struct Control::Work {
   }
   /// Why what waits for a session's end waits, while the session is owed.
   std::string not_recorded_yet() const {
-    return "session " + owed->places.session_id + " is open, not recorded since the restart: close it first";
+    return (owed->places.session_id.empty() ? kNoName : "session " + owed->places.session_id) + " is open, not recorded since the restart: close it first";
+  }
+  /// One place, though perhaps in other words: another way to it, a link, a slash at its end. Neither need be there. **It asks the drive.**
+  static bool same_place(fs::path a, fs::path b) {
+    for (fs::path* const one : {&a, &b}) {
+      if (!one->has_filename()) *one = one->parent_path();
+    }
+    std::error_code error;
+    return a == b || fs::equivalent(a, b, error) || (a.filename() == b.filename() && fs::equivalent(a.parent_path(), b.parent_path(), error));
+  }
+  /// Why the owed session is not opened at this place: its recordings would lie in two, and one of them would never hear that it is over.
+  std::string somewhere_else(const Places& asked) const {
+    const Places& is = owed->places;
+    const std::string then = ": open it there, or close it first";
+    if (!same_place(is.session, asked.session)) return "session " + is.session_id + " is open in " + is.session + then;
+    const fs::path root(parts.storage_root);
+    if (!same_place(root / is.storage_path, root / asked.storage_path)) return "session " + is.session_id + " is open with its video under " + is.storage_path + then;
+    return {};
   }
   /// `state`'s `open`: the session that keeps another from being opened, so also one whose files are still being closed, and one that is
   /// not recorded since a restart. Null: none.
@@ -524,7 +541,7 @@ struct Control::Work {
   std::uint64_t open(const Places& places, Keep keep, bool goes_on = false) {
     if (recording) {
       const std::string& is = recording->places.session_id;
-      throw AnotherIsOpen(recording->stage == Recording::Stage::open ? "a session is open already: " + in_quotes(is) : "the session before is still being closed", is);
+      throw AnotherIsOpen(recording->stage == Recording::Stage::open ? (is.empty() ? kNoName + " is open already" : "a session is open already: " + in_quotes(is)) : "the session before is still being closed", is);
     }
     if (tracker->over(Eye::left) && tracker->over(Eye::right)) throw No("both cameras have ended: nothing comes to be recorded");
     if (!settled()) throw No("a change of settings waits for its pulse: open the session once it has come");
@@ -1023,8 +1040,13 @@ struct Control::Work {
     const Json* const video = asked.maybe("video");
     const Keep keep = video ? kept(*video) : Keep::condensed;  // real sessions record condensed video (PI, 2026-12-13)
     asked.nothing_else();
-    // The open one is not dropped for another. Its own `open` is taken: it is recorded again from here on.
+    // The open one is not dropped for another. Its own `open` is taken, at the same place: it is recorded again from here on.
     if (owed && owed->places.session_id != places.session_id) throw AnotherIsOpen(not_recorded_yet(), owed->places.session_id);
+    if (owed && owed->places.animal != places.animal) {
+      const std::string& is = owed->places.animal;
+      throw AnotherIsOpen("session " + places.session_id + " is open " + (is.empty() ? "without an animal's name: close it first"
+                              : "with the animal " + is + ", not " + places.animal + ": open it with that one, or close it first"), places.session_id);
+    }
     const fs::path folder(places.session);
     if (!folder.is_absolute()) throw No("folder is the session's xgaze folder, from the disk's root on");
     if (folder.filename() != kSessionFolder) throw No("folder is the session's own folder, so it ends in /" + std::string(kSessionFolder));
@@ -1034,6 +1056,9 @@ struct Control::Work {
     if (!fs::is_directory(folder.parent_path(), error)) throw No("the session's own folder is not there: " + in_quotes(folder.parent_path().string()));
     if (parts.storage_root.empty()) throw No("this program was not told where video goes, and records nothing");
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
+    if (owed) {
+      if (const std::string why = somewhere_else(places); !why.empty()) throw AnotherIsOpen(why, places.session_id);
+    }
     const std::uint64_t from = open(places, keep);
     owed.reset();
     refused.reset(), unsaid.reset();

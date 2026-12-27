@@ -9,6 +9,7 @@ import random
 import re
 import signal
 import subprocess
+import sys
 from itertools import pairwise
 from pathlib import Path
 
@@ -593,7 +594,7 @@ def test_the_open_session_is_named_through_restarts(folder):
     """From the kill to the next recording every `state` names the session, whoever answers, and says whether it is recorded."""
     with Console(folder, run=("--again-after", "2")) as console:
         assert console.state()["open"] is None
-        console.opened("through")
+        console.opened("through", under="day/through")  # as it was opened, it goes on: the tracker opens it again itself
         wait_for(lambda: console.state()["recording"]["rows"] > 10)
         for start in (1, 2):
             killed(console, start)
@@ -635,6 +636,66 @@ def test_a_session_whose_drive_is_gone_after_a_restart_is_open_and_not_recorded(
             assert console.state()["open"] is None and (folder / "waits" / "xgaze" / "session_over.json").exists()
         finally:
             (folder / "elsewhere").rename(folder / "storage")
+
+
+def test_a_session_whose_folder_is_gone_after_a_restart_moves_only_once_it_is_closed(folder):
+    """`open` with another folder would split it. `close` frees the program, though its end cannot be written, and then another folder is taken."""
+    with Console(folder, run=("--again-after", "2")) as console:
+        console.opened("moves")
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        (folder / "moves").rename(folder / "taken away")
+        (folder / "moves").write_text("in the way")  # a folder that is only missing is made again
+        killed(console, 1)
+        wait_for(lambda: (s := console.state())["restarts"] == 1 and s["running"] == "running")
+        (folder / "new").mkdir()
+        new = {"who": WHO, "session": "moves", "animal": "simulated", "folder": str(folder / "new" / "xgaze")}
+        answer = console.ask("open", **new)
+        assert answer["why"] == f"session moves is open in {folder / 'moves' / 'xgaze'}: open it there, or close it first" and answer["open"] == "moves"
+        assert list((folder / "new").iterdir()) == [] and console.state()["open"]["recorded"] is False
+        assert "the session is still open" in console.no("close", who=WHO, session="moves", over=True)
+        assert console.do("close", who=WHO, session="moves")["recording"] is None and console.state()["open"] is None
+        console.do("open", **new)
+        assert console.state()["open"] == {"session": "moves", "animal": "simulated", "recorded": True}
+
+
+#: `xgaze-track` with a process beside it that takes `recorded` out of what is kept, as a tracker of before kept it.
+BEFORE = """#!{python}
+import mmap, os, sys, time
+from pathlib import Path
+fd, said = int(sys.argv[sys.argv.index("--kept-by") + 1]), Path({folder!r})
+if tracker := os.fork():
+    os.execv({program!r}, [{program!r}, *sys.argv[1:]])
+parent = os.getppid()
+with mmap.mmap(fd, os.fstat(fd).st_size) as kept:
+    os.close(fd)
+    while os.getppid() == parent and not (said / "ask").exists():
+        time.sleep(0.01)
+    count = 0
+    while (at := kept.find(b'"recorded":true')) >= 0:
+        kept[at:at + 10] = b'"recordex"'
+        count += 1
+    (said / "done").write_text(str(count))
+"""
+
+
+def test_a_kept_session_that_does_not_say_whether_it_is_recorded_is_said_not_to_be(folder):
+    """As a tracker of before kept it."""
+    before = folder / "before"
+    before.write_text(BEFORE.format(python=sys.executable, folder=str(folder), program=str(program("xgaze-track"))))
+    before.chmod(0o755)
+    with Console(folder, run=("--answer-within", "0.2", "--still", "60", "--program", str(before))) as console:
+        process = int(wait_for(lambda: re.findall(r"started \S+, process (\d+)", "".join(console.said)))[0])
+        console.opened("old")
+        os.kill(process, signal.SIGSTOP)
+        try:
+            silent = wait_for(lambda: (s := console.state()) and "eyes" not in s and s)
+            assert silent["open"]["recorded"] is True
+            (folder / "ask").touch()
+            assert int(wait_for(lambda: (folder / "done").exists() and (folder / "done").read_text())) >= 1
+            assert console.state()["open"] == {"session": "old", "animal": "simulated", "recorded": False}
+        finally:
+            os.kill(process, signal.SIGCONT)
+            wait_for(lambda: "eyes" in console.state())
 
 
 def test_a_tracker_that_does_not_answer_leaves_the_open_session_named(folder):
