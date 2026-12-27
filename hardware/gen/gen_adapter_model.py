@@ -4,10 +4,10 @@
 
     eye-box-adapter.stl      GitHub shows it in 3D; one color
     eye-box-adapter.glb      the same in color, with copper, mask and print
-    top.png, bottom.png      both sides, labeled
+    top.png, bottom.png      both sides, with numbered parts
 
 Needs kicad-cli, and playwright (a developer's dependency already) for the labels. The labels' places come from the
-board's own part list, so a moved part takes its label along; labels that meet each other stop the run.
+board's own part list, so a moved part takes its mark along; marks that meet each other stop the run.
 """
 
 from __future__ import annotations
@@ -26,41 +26,44 @@ import adapter_kicad  # noqa: E402
 FOLDER = HERE.parent / "adapter"
 NAME = "eye-box-adapter"
 BOARD = FOLDER / f"{NAME}.kicad_pcb"
-W, H, TOP, SIDE = 1600, 1150, 150, 0
+W, H = 1568, 1120        # kicad-cli rounds a render's size down to multiples of 32
+SHIFT, LEGEND, TALL = -120, 850, 1010       # the render moved up under the title; the legend's first line; the picture's height
 AT = adapter_board.AT
-#: Top: (text, the part or parts it points to, where the label stands: x in mm along the board, over or under it).
-LABELS = [("USB-C clamps", ["tvs"], 9, "over"), ("Electronic fuse", ["fuse"], 22.5, "over"), ("5 V converter", ["buck"], 37, "over"),
-          ("Switch for the fibers", ["switch"], 53, "over"), ("Light's resistor", ["tx_r"], 69.5, "over"),
-          ("USB-C to the PC", ["usb"], 6, "under"), ("USB to serial", ["bridge"], 22, "under"), ("Test pads", ["tp_5v"], 36, "under"),
-          ("Light's gate", ["gate"], 50, "under"), ("Fiber from the box", ["rx"], 71, "under")]
-BOTTOM = [("Fiber ports' pins", ["rx"], 10, "under"), ("USB-C socket's stakes", ["usb"], 71, "under")]
+#: A number stands on each part, and the legend under the picture says what it is: no line crosses the board's own print.
+TOP = [("USB-C to the PC", "usb"), ("Clamp of the 5 V", "tvs"), ("Electronic fuse", "fuse"), ("5 V converter", "buck"),
+       ("USB to serial bridge", "bridge"), ("Switch that feeds the fibers", "switch"), ("Gate: light only if the PC asks", "gate"),
+       ("Resistor that sets the light", "tx_r"), ("Fiber out, to the eye box", "tx"), ("Fiber in, from the eye box", "rx"),
+       ("Schmitt buffer of the receiver", "buffer")]
+BOTTOM = [("Fiber out: pins", "tx"), ("Fiber in: pins", "rx"), ("USB-C socket: stakes", "usb")]
+MARK = 12       # a mark's radius, px
 
 
-def _html(png: bytes, scale: float, title: str, labels, mirrored: bool) -> str:
-    """The render, with a line from each label to its part. `scale`: picture px per mm; the board stands in the middle."""
-    cx, cy = W / 2, H / 2 + 30
-    lines, words, taken = [], [], []
-    for text, roles, x, where in labels:
-        px, py = AT[roles[0]][0], AT[roles[0]][1]
-        px = adapter_board.LENGTH - px if mirrored else px
-        tx = cx + (x - adapter_board.LENGTH / 2) * scale
-        ty = cy + (-1 if where == "over" else 1) * (adapter_board.WIDTH / 2 * scale + 56)
-        half = 6.2 * len(text) + 8
-        box = (tx - half, ty - 20, tx + half, ty + 20)
-        if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in taken) or box[0] < 4 or box[2] > W - 4:
-            raise RuntimeError(f"label {text!r} meets another or the picture's edge")
-        taken.append(box)
-        ex, ey = cx + (px - adapter_board.LENGTH / 2) * scale, cy + (py - adapter_board.WIDTH / 2) * scale
-        lines.append(f'<line x1="{tx:.1f}" y1="{ty + (20 if where == "over" else -20):.1f}" x2="{ex:.1f}" y2="{ey:.1f}"/>'
-                     f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="6"/>')
-        words.append(f'<text x="{tx:.1f}" y="{ty + 7:.1f}">{text}</text>')
+def _html(png: bytes, title: str, labels, mirrored: bool) -> str:
+    """The render, a numbered mark on each part, and the legend."""
+    cx, cy = W / 2, H / 2 + SHIFT
+    marks, legend, at = [], [], []
+    for k, (text, role) in enumerate(labels, 1):
+        x, y = AT[role][0], AT[role][1]
+        x = adapter_board.LENGTH - x if mirrored else x
+        px, py = cx + (x - adapter_board.LENGTH / 2) * PX_PER_MM, cy + (y - adapter_board.WIDTH / 2) * PX_PER_MM
+        if any(abs(px - a) < 2 * MARK and abs(py - b) < 2 * MARK for a, b in at):
+            raise RuntimeError(f"mark {text!r} meets another")
+        at.append((px, py))
+        marks.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{MARK}"/><text class="n" x="{px:.1f}" y="{py + 5.5:.1f}">{k}</text>')
+        lx, ly = 60 + 490 * ((k - 1) % 3), LEGEND + 42 * ((k - 1) // 3)
+        legend.append(f'<circle cx="{lx}" cy="{ly - 8}" r="{MARK}"/><text class="n" x="{lx}" y="{ly - 2.5}">{k}</text>'
+                      f'<text x="{lx + 24}" y="{ly}">{text}</text>')
+    # The render's holes let the page shine through; a dark area behind the board, 1 mm inside its edge, keeps them dark.
+    behind = "".join(f'<div class="d" style="left:{cx - w * PX_PER_MM / 2:.0f}px;top:{cy - h * PX_PER_MM / 2:.0f}px;'
+                     f'width:{w * PX_PER_MM:.0f}px;height:{h * PX_PER_MM:.0f}px"></div>'
+                     for w, h in ((adapter_board.LENGTH - 2, 38), (75.6, adapter_board.WIDTH - 2)))
     return f"""<!doctype html><meta charset="utf-8"><style>
-body{{margin:0;background:#FAF8F3;font-family:"Helvetica Neue",Arial,sans-serif;width:{W}px;height:{H}px;position:relative;overflow:hidden}}
-img{{position:absolute;left:0;top:30px;width:{W}px;height:{H}px}} svg{{position:absolute;left:0;top:0}}
-line{{stroke:#C9187B;stroke-width:2.5}} circle{{fill:#C9187B;stroke:#FAF8F3;stroke-width:2}}
-text{{font-size:23px;fill:#16202E;text-anchor:middle}} .t{{font-size:30px;font-weight:600;text-anchor:start}}</style>
+body{{margin:0;background:#FAF8F3;font-family:"Helvetica Neue",Arial,sans-serif;width:{W}px;height:{TALL}px;position:relative;overflow:hidden}}
+img{{position:absolute;left:0;top:{SHIFT}px;width:{W}px;height:{H}px}} svg{{position:absolute;left:0;top:0}}
+circle{{fill:#C9187B;stroke:#FAF8F3;stroke-width:1.5}} text{{font-size:23px;fill:#16202E}}
+.n{{font-size:15px;font-weight:600;fill:#FAF8F3;text-anchor:middle}} .t{{font-size:30px;font-weight:600}}.d{{position:absolute;background:#1D3527}}</style>{behind}
 <img src="data:image/png;base64,{base64.b64encode(png).decode()}">
-<svg width="{W}" height="{H}">{''.join(lines)}{''.join(words)}<text class="t" x="40" y="52">{title}</text></svg>"""
+<svg width="{W}" height="{TALL}">{''.join(marks)}{''.join(legend)}<text class="t" x="48" y="58">{title}</text></svg>"""
 
 
 def pictures(out: Path) -> None:
@@ -68,18 +71,18 @@ def pictures(out: Path) -> None:
     zoom = 1.0
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": W, "height": H})
-        for side, title, labels in (("top", "Top, with the parts", LABELS), ("bottom", "Bottom (turned over like a page)", BOTTOM)):
+        page = browser.new_page(viewport={"width": W, "height": TALL})
+        for side, title, labels in (("top", "Top, with the parts", TOP), ("bottom", "Bottom (turned over like a page)", BOTTOM)):
             raw = Path(tmp) / f"{side}.png"
-            adapter_kicad.run("pcb", "render", "--side", side, "-w", str(W), "--height", str(H), "--zoom", str(zoom), "--quality", "high",
+            adapter_kicad.run("pcb", "render", "--side", side, "-w", str(W), "--height", str(H), "--zoom", str(zoom), "--quality", "basic",
                               "--background", "transparent", "-o", str(raw), str(BOARD))
-            page.set_content(_html(raw.read_bytes(), PX_PER_MM, title, labels, side == "bottom"))
+            page.set_content(_html(raw.read_bytes(), title, labels, side == "bottom"))
             page.screenshot(path=str(out / f"{side}.png"))
         browser.close()
 
 
 #: Picture pixels per mm of `kicad-cli pcb render` at this size and zoom 1: measured on a render of this board's outline.
-PX_PER_MM = 14.4
+PX_PER_MM = 13.6
 
 
 def model(out: Path) -> None:
