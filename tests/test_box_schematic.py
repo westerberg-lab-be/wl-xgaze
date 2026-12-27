@@ -622,13 +622,26 @@ def test_led_current_and_the_drivers_15_v_pass_the_second_limits_board(box) -> N
 def test_the_leds_number_has_a_line_of_its_own_that_stands_the_lamps_voltage(box) -> None:
     """WELFARE item 2: one wire and its 0 V in the signal plug, away from the LED's pair; a strand of the pair on it harms no pin."""
     j = box.refs(mpn="181-026-213R561")[0]
-    assert box.net[(j, "15")] == "LED_ID_P" and box.net[(j, "24")] == "GND"
+    assert box.net[(j, "15")] == "LED_ID_P" and box.net[(j, "24")] == "LED_ID_GND"
     assert [sum(box.net[(j, str(n))] == net for n in range(1, 27)) for net in ("LED_A", "LED_K")] == [2, 2]
     assert len(box.between("LED_ID_P", "LED_ID_P_C", "F")) == 1
     assert [box.parts[d]["mpn"] for d in box.between("LED_ID_P_C", "GND", "D")] == ["SMAJ5.0A-E3/61"]
     up, series = (ohms(box.parts[box.between(a, "LED_ID_P_C", "R")[0]]["value"]) for a in ("+3V3", "LED_ID"))
     assert 3.47 * series / (series + up) < 0.3 and 3.47 / up < 0.004  # our low is low for the chip, and the chip can pull it low
     assert (9.2 - 3.3) / series < 0.05 and "LED_ID" in {box.net[(d, "3")] for d in box.refs(sym="BAT54S")}
+
+
+def test_the_chip_in_the_leds_plug_meets_our_0_v_only_while_the_driver_has_no_supply(box) -> None:
+    """WELFARE item 2: its 0 V may be the LED's minus. Joined while lit, the lamp's current could pass the driver's own measurement by."""
+    ways = [r for r in box.on("LED_ID_GND") if not r.startswith(("J", "D"))]
+    link = [r for r in ways if r.startswith("R")]
+    gate = [r for r in ways if r.startswith("Q")]
+    assert len(ways) == 2 and box.parts[link[0]]["dnp"] and box.ends(link[0]) == {"LED_ID_GND", "GND"}
+    assert [box.net[(gate[0], n)] for n in "123"] == ["LED_ID_JOIN", "GND", "LED_ID_GND"]
+    off = [q for q in box.on("LED_ID_JOIN", mpn="BSS138") if q != gate[0]]
+    assert [box.net[(off[0], n)] for n in "123"] == ["LED_ID_OFF", "GND", "LED_ID_JOIN"]
+    a, b = (ohms(box.parts[box.between(x, "LED_ID_OFF", "R")[0]]["value"]) for x in ("E15V_SW", "GND"))
+    assert 1.5 * (a + b) / b < 3.1 and 15.75 * b / (a + b) < 20  # open from under the LED's own voltage on; the gate stands 20 V
 
 
 def test_a_behavior_camera_never_gets_30_v(box) -> None:

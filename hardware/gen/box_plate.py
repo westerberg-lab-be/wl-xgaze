@@ -54,7 +54,7 @@ def build(s: BoxSheet) -> None:
     s.own(HD26, {"1": "EL_TRIG", "2": "GND", "3": "ER_TRIG", "4": "GND", "5": "LOOP_SIG_P", "6": "GND", "7": None, "8": "LED_A", "9": "LED_A",
                  "10": "EL_EXP_P", "11": "EL_CAMGND", "12": "ER_EXP_P", "13": "ER_CAMGND", "14": "SETUP_SRC", "15": "LED_ID_P", "16": None,
                  "17": None, "18": "LED_K", "19": "SETUP0_P", "20": "SETUP1_P", "21": "SETUP2_P", "22": "SETUP3_P", "23": None,
-                 "24": "GND", "25": None, "26": "LED_K", "SH": "CHASSIS"},
+                 "24": "LED_ID_GND", "25": None, "26": "LED_K", "SH": "CHASSIS"},
           "181-026-213R561", "NorComp", value="PLATE: SIGNALS")
     s.r("470", "+3V3", "SETUP_SRC")
     for i in range(4):
@@ -72,7 +72,15 @@ def build(s: BoxSheet) -> None:
     line(s, "LED_ID", "LED_ID_P", "150")
     s.r("2.2k", "+3V3", "LED_ID_P_C")
     s.bought("Diode", "BAT54S", "BAT54S", {"1": "GND", "3": "LED_ID", "2": "+3V3"}, SOT23, "D", "BAT54SLT1G", "onsemi")
-    s.esd("LED_ID_P", "LED_ID_P", "CHASSIS")
+    s.esd("LED_ID_P", "LED_ID_GND", "CHASSIS")
+    # The chip's 0 V may be the LED's minus, inside the LED's plug (UNVERIFIED). Joined to ours, it would lead the lamp's current past the driver's own
+    # measurement. So it is joined only while the driver has no supply: from about 3 V on, less than the LED needs, it is open.
+    s.r("10k", "E15V_SW", "LED_ID_OFF")
+    s.r("10k", "LED_ID_OFF", "GND")
+    s.r("10k", "+3V3", "LED_ID_JOIN")
+    s.bought("Transistor_FET", "Q_NMOS_GSD", "BSS138", {"1": "LED_ID_OFF", "2": "GND", "3": "LED_ID_JOIN"}, SOT23, "Q", "BSS138", "onsemi")
+    s.bought("Transistor_FET", "Q_NMOS_GSD", "BSS138", {"1": "LED_ID_JOIN", "2": "GND", "3": "LED_ID_GND"}, SOT23, "Q", "BSS138", "onsemi")
+    s.r("0", "LED_ID_GND", "GND", dnp=True)  # only once an ohmmeter has shown that the two are apart in the LED; then it can be read while lit
     s.newline()
     d = ("11", "12", "13", "14", "3", "4", "5", "6")  # D0 .. D7
     for k in range(CHIPS):
