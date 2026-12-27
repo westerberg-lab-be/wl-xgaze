@@ -652,7 +652,7 @@ def test_the_one_seen_first_is_not_kept_where_two_share_a_p4(engine, apart):
 @both
 @pytest.mark.parametrize("apart", [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0])
 def test_no_fine_value_beside_a_p1_that_could_have_been_the_other_spot(engine, apart):
-    """XY-122: a P1 taken by a guess put fine off too, its mark good. Whichever of the two was seen first, or both at once, and with P4 bright, faint,
+    """XY-122, from 0.3 mm on; nearer it is open. A P1 taken by a guess put fine off too, its mark good. Whichever of the two was seen first, or both at once, and with P4 bright, faint,
     hidden and back: a fine value is that of the true P1, and where nothing tells the two apart there is none, and `p1_two` says why."""
     cam, rng, state = camera(300, 280), np.random.default_rng(31), State(0.0, 0.0, 5.0, 3.6, -4.0)
     truth = simeyes.truth(cam, EYE, state)

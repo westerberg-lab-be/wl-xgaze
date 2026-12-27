@@ -327,6 +327,7 @@ class Copying {
     bool video = false;
     std::optional<Sum> said;  // as it was recorded; nothing for a file that a killed program left unfinished
     Json about;
+    std::optional<Json> described = std::nullopt;  // its description here, as it was read; a program that was killed left none
     /// Packed or as it is, what the lab's storage has it as.
     std::string stored_as() const { return video ? name.substr(0, name.size() - 5) + ".ximz" : name; }
     std::string description() const { return name.substr(0, name.size() - 5) + ".json"; }
@@ -699,6 +700,7 @@ class Copying {
       still_known(description_not_known(read, r.called("video/" + file.description())));
       if (const auto& about = read.json) {
         file.about = *about;
+        file.described = *about;
         file.said = sum_of(*about);
         if (!file.said || text_of(*about, "recording") != r.id || text_of(*about, "file") != name) {
           stays(r, "video/" + name, "its description is damaged, or is another file's");
@@ -1094,7 +1096,11 @@ class Copying {
 
     go_on(true);
     known_version(false);
-    if (file.video) still_known(description_not_known(small_in(here, file.description()), r.called("video/" + file.description())));
+    if (file.video) {
+      const Small description = small_in(here, file.description());
+      still_known(description_not_known(description, r.called("video/" + file.description())));
+      if (description.json != file.described) throw Stays{"its description is damaged, or is not the one that was read"};
+    }
     const auto now = look(here, file.name);
     if (!now || !(Identity(*now) == was)) throw Stays{"it has changed since it was read"};
     if (unlinkat(here, file.name.c_str(), 0) != 0) throw Stays{"it cannot be removed: " + in_words(errno)};

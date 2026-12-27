@@ -90,9 +90,6 @@ TEST(Recorder, a_whole_session_is_written_and_closed) {
   EXPECT_EQ(rig.recorder.trouble(), "");
 }
 
-/// **The program never waits for the disk**: here every thread of the recorder stands still, as at a drive that
-/// does not answer, and the caller goes on through far more than there is memory for. If it waited, this would
-/// never end.
 /// Version 2's bytes in the row that version 1 kept free: each is where the page says, and the row is as long as it was.
 TEST(Recorder, the_row_is_440_bytes_and_each_new_byte_is_where_the_page_says) {
   ASSERT_EQ(bytes_of_row<Row>(), 440U);
@@ -148,6 +145,9 @@ TEST(Recorder, a_row_without_a_sample_names_an_image_that_came_though_its_arriva
   }
 }
 
+/// **The program never waits for the disk**: here every thread of the recorder stands still, as at a drive that
+/// does not answer, and the caller goes on through far more than there is memory for. If it waited, this would
+/// never end.
 TEST(Recorder, the_caller_goes_on_though_every_writer_stands_still) {
   const Folder folder;
   Gate gate;

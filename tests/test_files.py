@@ -1642,14 +1642,19 @@ def rows_with(copied, change) -> list[str]:
 
 @pytest.mark.parametrize("field, value, says", [
     ("left_came", 0, "time_of names an eye whose image did not come"), ("time_of", 3, "time_of is above 2"), ("time_of", 255, "time_of is above 2"),
-    ("time_of", 0, "time_of is 0, and an image came")])
+    ("right_came", 0, "time_of names an eye whose image did not come"), ("time_of", 0, "time_of is 0, and an image came"),
+    ("only left_came", 0, "time_of is 0, and an image came"), ("only right_came", 0, "time_of is 0, and an image came")])
 def test_check_refuses_time_of_an_eye_that_did_not_come(copied, field, value, says):
     """And one that is no eye, or none where an image came: the design's §6."""
     def change(rows):
-        rows["time_of"][20] = 1
+        rows["time_of"][20] = 2 if field == "right_came" else 1
+        if field.startswith("only"):  # one image came, and the row names neither
+            other = "right" if "left" in field else "left"
+            rows["time_of"][20], rows[f"{other}_came"][20], rows[f"{other}_in_doubt"][20] = 0, 0, 254
+            return
         rows[field][20] = value
-        if field == "left_came":
-            rows["left_in_doubt"][20] = 254
+        if field.endswith("came"):
+            rows[field.replace("came", "in_doubt")][20] = 254
 
     assert f"live.bin: {says}, in 1 rows, first in row 20" in rows_with(copied, change)
 
@@ -1664,6 +1669,66 @@ def test_time_of_is_0_only_where_neither_eye_s_image_came(copied):
     assert not any("time_of" in one or "in_doubt" in one for one in rows_with(copied, lambda rows: neither(rows, 0)))
     assert named in rows_with(copied, lambda rows: neither(rows, 1))
     assert named in rows_with(copied, lambda rows: neither(rows, 2))
+
+
+@pytest.mark.parametrize("sent, left, right, marks, is_of", [
+    (0, 5, 7, (0, 0), 1), (0, 7, 5, (0, 0), 2), (0, 5, 5, (0, 0), 1), (0, None, 7, (0, 0), 2), (0, 7, None, (0, 0), 1), (0, None, None, (0, 0), 1),
+    (0, 7, 5, (5, 7), 2),
+    (1, 5, 7, (0, 0), 1), (1, 7, 5, (0, 0), 2), (1, 5, 5, (0, 0), 1), (2, 7, 5, (0, 0), 2), (1, 5, 7, (5, 0), 2), (1, 5, 7, (7, 0), 2), (1, 7, 5, (0, 5), 1),
+    (1, 7, 5, (0, 7), 1), (1, 5, 7, (1, 1), 1)])
+def test_check_refuses_the_arrival_of_the_other_eye(copied, sent, left, right, marks, is_of):
+    """Both images came. Without a sample the time is the first one's to arrive (None: not known); with an arrival, the first of those in the sample."""
+    def change(rows, of, flags=4):
+        for eye, arrived, mark in (("left", left, marks[0]), ("right", right, marks[1])):
+            rows[f"{eye}_arrived_ns"][20] = 0 if arrived is None else sessions.START_NS + arrived
+            rows[f"{eye}_fine_mark"][20] = rows[f"{eye}_coarse_mark"][20] = mark
+        rows["sent"][20], rows["time_of"][20], rows["sample_flags"][20] = sent, of, flags
+
+    def said(of, flags=4):
+        return [one for one in rows_with(copied, lambda rows: change(rows, of, flags)) if "time_of" in one]
+
+    assert said(is_of) == []
+    assert said(3 - is_of) == ["live.bin: time_of is not the eye whose image arrived first, in 1 rows, first in row 20"]
+    if sent:  # the exposure's middle: the row does not show whose clock was the surer
+        assert said(1, flags=0) == said(2, flags=0) == []
+
+
+def test_an_arrival_that_is_not_known_shows_nothing_of_a_sample_s_time(copied):
+    def change(rows, of):
+        rows["left_arrived_ns"][20], rows["time_of"][20] = 0, of
+
+    for of in (1, 2):
+        assert not any("time_of" in one for one in rows_with(copied, lambda rows, of=of: change(rows, of)))
+
+
+@pytest.mark.parametrize("value", ["gone", None, "cameras", 1, ["camera"]])
+def test_check_refuses_a_recording_that_does_not_say_what_counted_its_pulses(copied, value):
+    session = changed(copied, {} if value == "gone" else {"pulse_from": value})
+    if value == "gone":
+        del session.about["pulse_from"]
+    assert session.check() == [f"live.json: pulse_from is {None if value == 'gone' else value!r}, and neither camera nor box"]
+
+
+def test_check_refuses_a_reason_for_no_p1_beside_a_p1_or_without_an_image(copied):
+    was = np.array(opened(copied).rows)
+
+    def change(rows, eye, flags, how):
+        rows[:] = was
+        rows[f"{eye}_found_flags"][20] = flags
+        if how != "there":
+            rows[f"{eye}_found_p1_x"][20] = rows[f"{eye}_found_p1_y"][20] = np.nan
+        if how == "not come":
+            rows[f"{eye}_came"][20], rows[f"{eye}_in_doubt"][20], rows["time_of"][20] = 0, 254, 2 if eye == "left" else 1
+
+    def said(*how):
+        return [one for one in rows_with(copied, lambda rows: change(rows, *how)) if "found_flags" in one]
+
+    for eye, _ in EYES:
+        for flags in (1, 2, 3, 5):
+            assert said(eye, flags, "none") == []
+            assert said(eye, flags, "there") == [f"live.bin: {eye}_found_flags says why there is no P1, beside a P1, in 1 rows, first in row 20"]
+            assert said(eye, flags, "not come") == [f"live.bin: {eye}_found_flags says why there is no P1, and no image came, in 1 rows, first in row 20"]
+        assert said(eye, 4, "there") == [], "a bit that this reader does not know may say anything"
 
 
 def test_in_doubt_without_a_box_is_255_or_254(ran, copied):
