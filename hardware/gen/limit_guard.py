@@ -27,8 +27,10 @@ def build(s: LimitSheet) -> None:
     s.newline()
 
     s.note("THE BOARD'S OWN SUPPLIES. Across the 15 V every ceramic is two in series.")
-    s.regulator("E15V_LATCH", "+10V5", "78.7k", "V10")
-    s.regulator("E15V_LATCH", "+3V3", "17.8k", "V33")
+    s.schottky("E15V_LATCH", "E15V_IN")  # a short in the cable then can't pull the regulators' inputs under 0 V (they bear -0.3), nor empty their capacitors
+    s.flag("E15V_IN")
+    s.regulator("E15V_IN", "+10V5", "78.7k", "V10")
+    s.regulator("E15V_IN", "+3V3", "17.8k", "V33")
     s.ti(REF3425T, {"4": "+10V5", "1": None, "3": None, "5": None, "6": "REF25", "2": "GND"}, "REF3425TIDBVR")
     s.c("100n", "+10V5", "GND")
     s.c("1u", "REF25", "GND")
@@ -52,7 +54,11 @@ def build(s: LimitSheet) -> None:
     s.c("100n", "+3V3", "GND")
     s.r("10k", "HOT_OK", "GND")
     s.r("1k", "HOT_OK", "LED_LIMIT_HOT_N")
-    s.high_side("E15V_SW", "E15V_COOL", "HOT_OK", "QCOOL")
+    # Ahead of both transistors a Schottky: a short in the cable to the main board would else empty the driver's own capacitors through them, some 40 A (SIMULATED; they
+    # bear 27). It costs the driver 0.3 to 0.5 V of its 15. The other one keeps the driver's lead from swinging far under 0 V when a transistor opens.
+    s.schottky("E15V_SW", "E15V_FWD")
+    s.high_side("E15V_FWD", "E15V_COOL", "HOT_OK", "QCOOL")
+    s.schottky("GND", "DRV_15V")
     s.newline()
     for net in ("E15V_SW", "E15V_LATCH", "+10V5", "+3V3", "COOL_N", "HOT_OK", "GND", "GND"):
         s.tp(net)

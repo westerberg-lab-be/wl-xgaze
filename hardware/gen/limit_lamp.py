@@ -19,6 +19,7 @@ FULL low or open joins 20 Ohm from behind the 1.00k to VOFS: the threshold falls
 **The peak catcher:** an NPN across both 0.075 Ohm takes the gate down from about 4 A on, faster than the loop.
 **The damper:** 2.2 Ohm and 47 uF, twice. Without one the loop swings when the driver is shorted through its coil (SIMULATED).
 **OVER:** a chip and a threshold of its own (80 uA x R), from the second 0.075 Ohm. Fixed 26.1k alone is 1.39 A; the chosen one beside it takes it down to 105 % of the limit. It warns only (the PI).
+Its inputs bear only -0.3 V: a Schottky at the plug, 10 Ohm, and a second one at each input. Both amplifiers of the 1.5 V/A bear -12 V and stand at the resistors directly.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ def build(s: LimitSheet) -> None:
     s.plug("J4", "DRIVER: LED", ("LED_DRV", "LED_DRV", "LED_DRV", None, "LED_K", "LED_K", "LED_K"))
     header(s, 3, "LAMP'S PAIR", {"1": "LED_A", "2": "LED_K", "3": "CHASSIS"})
     s.esd("LED_A", "LED_K", "CHASSIS")
+    s.schottky("GND", "LED_A")  # a short in the LED's lead, let go, swings LED_A under 0 V; one chip here bears no more than -0.3 V
     for i in (1, 2):
         s.bought("Device", "R", "2.2", {"1": "LED_DRV", "2": f"DAMP{i}"}, R2512, "R", "CRCW25122R20FKEGHP", "Vishay Dale", note="pulse-proof")
         s.bought("Device", "C_Polarized", "47u 35V", {"1": f"DAMP{i}", "2": "GND"}, "Capacitor_SMD:CP_Elec_6.3x5.8", "C", "EEH-ZA1V470P", "Panasonic Electronic Components")
@@ -87,8 +89,11 @@ def build(s: LimitSheet) -> None:
     s.ti(INA299, {"3": "LED_M", "4": "LED_A", "5": "VOFS", "6": "+3V3", "1": "I_MON", "2": "GND"}, "INA299A1IDBVR")
     s.c("100n", "+3V3", "GND")
     s.r("1k", "I_MON", "I_LED")
-    s.ti(INA301, {"8": "LED_M", "7": "LED_A", "3": "OVER_SET", "5": "GND", "1": "+3V3", "2": None, "6": "OVER_N", "4": "GND"}, "INA301A1IDGKR")
+    s.ti(INA301, {"8": "OVER_P", "7": "OVER_M", "3": "OVER_SET", "5": "GND", "1": "+3V3", "2": None, "6": "OVER_N", "4": "GND"}, "INA301A1IDGKR")
     s.c("100n", "+3V3", "GND")
+    for net, pin in (("LED_M", "OVER_P"), ("LED_A", "OVER_M")):
+        s.r("10", net, pin)
+        s.diode("GND", pin)
     s.r01("26.1k", "OVER_SET", "GND")
     s.chosen("R_OVER", "OVER_SET", "GND", "chosen at sealing, 105 % of the limit; empty it warns from 1.39 A on")
     s.r("2.2k", "+3V3", "OVER_N")

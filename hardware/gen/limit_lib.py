@@ -115,6 +115,10 @@ class LimitSheet(BoxSheet):
         self.c10(out, "GND")
         return u
 
+    def schottky(self, a: str, k: str) -> str:
+        """3 A, 60 V, the type the main board has."""
+        return self.bought("Device", "D_Schottky", "PMEG6030EP", {"1": k, "2": a}, "Diode_SMD:D_SOD-128", "D", "PMEG6030EP", "Nexperia USA Inc.")
+
     def esd(self, a: str, b: str, to: str) -> str:
         return self.ti(hub_lib.ESD2CAN24, {"1": a, "2": b, "3": to}, "ESD2CAN24DBZRQ1")
 

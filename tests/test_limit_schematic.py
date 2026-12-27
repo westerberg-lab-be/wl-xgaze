@@ -154,8 +154,9 @@ def test_full_low_or_open_is_the_low_level(limit) -> None:
 
 def test_two_transistors_from_two_latches_stand_in_the_drivers_15_v(limit) -> None:
     heat, led = (next(r for r in limit.refs(sym="Q_PMOS_GSD") if limit.net[(r, "3")] == d) for d in ("E15V_COOL", "DRV_15V"))
-    assert limit.net[(heat, "2")] == "E15V_SW" and limit.net[(led, "2")] == "E15V_COOL"
-    assert set(limit.on("DRV_15V")) == {led, one(limit, value="DRIVER: 15 V"), one(limit, value="DRV_15V")}
+    assert limit.net[(heat, "2")] == "E15V_FWD" and limit.net[(led, "2")] == "E15V_COOL"
+    clamp = next(r for r in limit.refs(sym="D_Schottky") if limit.net[(r, "1")] == "DRV_15V")
+    assert set(limit.on("DRV_15V")) == {led, clamp, one(limit, value="DRIVER: 15 V"), one(limit, value="DRV_15V")}
     pulls = {}
     for fet in (heat, led):
         gate, source = limit.net[(fet, "1")], limit.net[(fet, "2")]
@@ -208,11 +209,22 @@ def test_the_flags_reach_the_main_boards_inputs(limit, box) -> None:
 
 
 def test_no_single_ceramic_stands_across_the_15_v(limit) -> None:
-    hot = {"E15V_SW", "E15V_LATCH", "E15V_COOL", "DRV_15V", "LED_DRV"}
+    hot = {"E15V_SW", "E15V_LATCH", "E15V_IN", "E15V_FWD", "E15V_COOL", "DRV_15V", "LED_DRV"}
     for r in limit.refs(sym="C"):
         assert not (limit.ends(r) & hot and "GND" in limit.ends(r)), r
-    middles = [n for r in limit.on("E15V_LATCH", sym="C") for n in limit.ends(r) - {"E15V_LATCH"}]
+    middles = [n for r in limit.on("E15V_IN", sym="C") for n in limit.ends(r) - {"E15V_IN"}]
     assert len(middles) == 2 and all(len(limit.between(mid, "GND", "C")) == 1 for mid in middles)
+
+
+def test_a_shorted_cable_cannot_pull_a_chip_under_0_v(limit) -> None:
+    """A Schottky ahead of the regulators, and one ahead of the driver's 15 V, so that a short does not empty the driver through two small transistors; one at the LED's plug, 10 Ohm and one at each input of the chip that bears only -0.3 V."""
+    both = {limit.net[(r, "1")]: limit.net[(r, "2")] for r in limit.refs(sym="D_Schottky")}  # cathode: anode
+    assert both == {"LED_A": "GND", "E15V_IN": "E15V_LATCH", "E15V_FWD": "E15V_SW", "DRV_15V": "GND"}
+    chip = one(limit, sym="INA301")
+    for pin, net in (("8", "LED_M"), ("7", "LED_A")):
+        at = limit.net[(chip, pin)]
+        assert value(limit, net, at) == [10] and [limit.net[(r, "1")] for r in limit.on(at, sym="BAT54")] == ["GND"]
+    assert {limit.parts[r]["sym"] for r in limit.on("E15V_LATCH")} == {"D_Schottky", "Conn_01x04", "TestPoint"}
 
 
 def test_every_chip_has_its_capacitor(limit) -> None:
