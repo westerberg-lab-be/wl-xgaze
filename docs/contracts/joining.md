@@ -17,7 +17,8 @@ and joins nothing. wl-xcon owns this contract once it adopts it; until then this
 - **Fine** is P1 − P4 through its map if its mark is 0, else missing. **Coarse** is pupil − P1 through its
   own map, the same way. A position wl-xcon itself does not believe (over 2° off the screen) is missing too.
 - **One step for every pulse, in order.** A pulse with no sample is a step with both missing. For several in a
-  row one such step is enough, at any time between its neighbors.
+  row one such step is enough, at any time between its neighbors. That holds between trials too. A program that cannot do it there
+  calls [`pause()`](#between-trials-pause), on the joiner and on the fast rules.
 - **A new run number means new ones of all three.** The shift is not carried over a restart.
 
 ## Joining: `step(t, fine, coarse)` gives x, y and the signal's name
@@ -88,6 +89,48 @@ Before the report nobody can know: the first samples of a saccade are given as f
 **A P4 missed in one image costs 50 ms of fine.** At 1000/s, misses scattered over 1% of images leave about 40%
 of samples on coarse. So scattered misses matter far more than their number says.
 
+### Between trials: `pause()`
+
+Added 2026-12-27, agreed with wl-xcon. **`pause()`: no samples will be told for a while, and that says nothing about the eye.** Without it, time
+with no steps counts as fine lost, and a trial that begins after such time begins with 50 ms of coarse. One step for every pulse, between trials too,
+is still better: `pause` is for a program that cannot do that.
+
+1. **The shift, the pupil's slope and what they were learned from stay.** Differences still waiting for their 20 ms (`settle_wait_s`) are dropped, since
+   nobody saw whether a saccade followed.
+2. **A run of good fine samples that was still waiting for its 50 ms is dropped**, with what was compared meanwhile, as in rule 3.
+3. **After a pause of at least 50 ms** (`back_s`), from the last step before it to the first after it: if the first sample has fine, fine is given at once,
+   as in rule 4. If it has only coarse, coarse is given with the shift of rule 2, and fine then waits its 50 ms as always.
+4. **After a shorter pause the joiner goes on as if `pause` had not been called.**
+5. **`settling` is not carried over:** it counts as false after a pause until told again. A saccade still settling as the trial begins is told with the
+   first step.
+6. **The fast rules start their counts again**, as after a missing sample.
+7. **Never called, no answer changes.** So it is still version 1.
+
+**What it costs:** as with rule 4, the first 50 ms after a pause can rest on a false P4, for instance under a lid that is just opening. A hold that begins
+with the trial needs samples stepped for 50 ms before it if it must be certain at once.
+
+What follows from these words, and how the reference reads them where they leave something open:
+
+- **How long a pause was is known only at the next step.** So `pause()` itself changes nothing in the joiner but to note that it was called, and 1, 2, 3 and 5
+  are done at the next step, if the pause was long. After a short one the waiting differences and the run stand, and so does the last word of `settling`:
+  a short pause while settling, and settling goes on. wl-xcon reads it the same way.
+- **Called twice before a step, it is called once.** Each pause is judged from the step just before it, so short ones do not add up: a fine just lost
+  still waits its 50 ms.
+- **A refused sample is not a step.** The pause goes on, and nothing of the sample is told. **A clock set anew** in a pause forgets everything, the pause too.
+  Before any signal was given a pause changes nothing: rule 4 still holds.
+- **The first step after a long pause has neither signal:** it ends the pause, and says nothing about P4, as in rule 6. Fine counts as in use, as if last
+  given at that step. So it is given at once if its first good sample comes at most 50 ms (`back_s`) after that step; after longer, a blink as the trial
+  begins, it waits its 50 ms like any other return. If only coarse comes first, coarse is given and fine waits. If settling is told first, fine waits too.
+- **A long pause that began on coarse:** the shift from before it stays, for it stands still until fine has come back and gone again, as in rule 2. **Fine was
+  in use as it began:** `shift` is the mean of what counted by then, as rule 2 has it, and the slope and the mean size are set with it.
+- **A P4 given at once after a pause is not proven until it was good for 50 ms.** If it goes sooner, what was compared of it is dropped as in rule 3. The
+  next shift is then the mean of what is left from before the pause, and if nothing is, `shift` stays. The same if settling is told before then. An image lost whole starts the 50 ms again, though fine goes on.
+  Until it is proven no slope is learned from it.
+- **Toward the 10 s of the slope** a pause counts as any gap does, 50 ms at most. The pupil's last size stands until another is told.
+- **After a long pause with `settling` once told**, true or false, new differences still wait for their 20 ms.
+- **The fast rules do not ask how long the pause was:** pulses were missed, so they start again at once. One that has fired does not fire again because of a
+  pause, and a line's near side seen before the pause still counts. For a new line in a new trial, take a new `Crossed`.
+
 ## The fast rules: `step(t, x, y)` gives the time it fired, or nothing
 
 They take the joined gaze, missing where the joiner gave nothing. `t` is the sample they fired on, not the
@@ -101,7 +144,7 @@ movement's start.
   line drawn straight in degrees bends slightly on the screen. It fires once, then not before two running are
   back on the near side. Coming back to fine can carry gaze over a line with the eye still.
 - **A missing sample starts the count again**, either way: after it, the speed rule needs four more samples. It
-  does not make a movement that has fired fire again.
+  does not make a movement that has fired fire again. `pause()` does the same, however short the pause.
 - **A jump is one speed, however great**, so coming back to fine does not fire the speed rule by itself.
 
 The counts are of samples, so they last half as long at 1000/s as at 500. **In simulation**, for a 10° saccade, the
@@ -152,7 +195,9 @@ the rules are fed in one chain, as in a session. An answer may differ from the r
 signal's name or a firing may not differ at all. **Read the columns by the names in the head:** the traces `settling_*` have one more, `settling`,
 after `coarse` (`true`, `false`, or `null` for not told), and `settle_wait_s` in the head. **Take that value from each trace's head:** it is a
 setting, 20 ms is only its starting value, and `settling_lost_image_before` has 35 ms. `settling_pupil` has `pupil_mm` between the two
-(`null`: no size). The others were told neither, and have not changed by a byte. The swing and the false P4s are made up. `tools/try_joining.py --golden` writes them, `--check` compares.
+(`null`: no size). **The traces `pause_*` have all three, `pupil_mm`, `settling` and `pause`:** `true` on a step
+before which `pause()` was called on the joiner and both fast rules, else `null`. The others were told none of these, and have not
+changed by a byte. The swing and the false P4s are made up. `tools/try_joining.py --golden` writes them, `--check` compares.
 
 ## Not here
 
@@ -169,5 +214,5 @@ The settings (0.5 s, 50 ms, 20 ms, 60°/s, the counts) are starting values, to b
 until the delay of wl-xcon's detector is measured, and they must be longer than it. At 500 a second they are at the edge already: the sure rule needs 8
 samples, 16 ms, by the count in [the ask](../asks/wl-xcon.md#2-joining-fine-and-coarse-and-the-fast-saccade-rule-the-designs-45).
 
-**An input that may be left out, and changes nothing where it is, is no such change:** `pupil_mm` and `settling` were both added within version 1.
-So the traces for settling stand in `join-v1` beside the old ones. A new directory would say that an old answer had changed.
+**An input that may be left out, and changes nothing where it is, is no such change:** `pupil_mm`, `settling` and `pause()` were all added within version 1.
+So the traces for settling and for pauses stand in `join-v1` beside the old ones. A new directory would say that an old answer had changed.
