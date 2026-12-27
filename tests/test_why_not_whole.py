@@ -68,8 +68,8 @@ def wrong_answers(session, counts) -> tuple[list[str], dict[str, int]]:
     without_row = 0
     for k, side in enumerate(("left", "right")):
         came = rows[f"{side}_came"] == 1
-        # XY-165: an image of a new count that this eye had not seen begin may lie in a row of the old one, also after its real end. What is
-        # wrong there is the row.
+        # An image of a new count may still lie in a row of the old one, also after its real end, if it is looked at before the other eye's first
+        # of that count (these two cameras go up to two images apart). What is wrong there is the row.
         its = START_NS + (places[rows.restarts] + rows.pulse.astype(np.int64)) * (10**9 // RATE)
         beyond = rows.pulse >= np.array([len(left) for left, _ in counts])[rows.restarts]
         strange = {int(c) for c in rows.restarts[came & (beyond | (rows[f"{side}_arrived_ns"] != its))]}

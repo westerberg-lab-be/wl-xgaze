@@ -1,0 +1,375 @@
+// The camera's count starts over, and one eye has no whole image just then (XY-165): it goes over to the new count with its first whole
+// image, in the live samples and in the files, and nobody goes over who should not.
+#include <gtest/gtest.h>
+
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "../../src/count_began.hpp"
+#include "folder.hpp"
+#include "hand_rig.hpp"
+#include "plain_eye.hpp"
+#include "roomy.hpp"
+#include "rows.hpp"
+#include "xgaze/track.hpp"
+
+namespace xgaze {
+namespace {
+
+using live::Mark;
+
+/// One count of pulses: a letter a pulse for each eye, its image whole (w) or incomplete (b).
+struct Count {
+  std::string left, right;
+  std::int64_t gap = 0;  ///< periods without a pulse before it
+};
+
+std::string times(char letter, std::size_t many) { return std::string(many, letter); }
+
+/// Two cameras on one trigger, a pulse at a time: the next is given when both have taken this one. So one eye's threads never run ahead of
+/// the other's, and each test says itself what happens in what order.
+struct Played {
+  static constexpr std::int64_t kStart = 5'000 * kMs;
+  Folder folder;
+  SteppedClock clock{kStart};
+  std::unique_ptr<Recorder> recorder;
+  std::unique_ptr<Rig> rig;
+  const Picture picture = eye();
+  double ppm = 0;  ///< how much longer the trigger's period is than the cameras' files say, by this PC's clock
+  std::vector<live::Message> messages;
+  std::array<std::uint64_t, 2> given{};
+  bool together = true;
+
+  static Setup setup() {
+    Setup out;
+    for (auto& eye : out.eyes) eye.camera = at_rate();
+    return out;
+  }
+  explicit Played(bool recorded_from_the_start = true) {
+    recorder = std::make_unique<Recorder>(folder.places(), setup(), Keep::full, roomy(), clock);
+    recorder->stop_video("a test");
+    rig = std::make_unique<Rig>(Tracker::Options{.in_step = true, .clock = clock, .recorder = recorded_from_the_start ? recorder.get() : nullptr});
+  }
+  std::int64_t arrives(std::int64_t place) const {
+    return kStart + std::llround(static_cast<double>(place * kMs) * (1 + ppm * 1e-6));
+  }
+  void read() {
+    while (const auto message = rig->cable.take()) messages.push_back(*message);
+  }
+  std::uint64_t taken(std::size_t eye) const {
+    const auto counts = rig->tracker->counts();
+    return counts.eyes[eye].images + counts.eyes[eye].incomplete;
+  }
+  void give(std::size_t eye, char letter, std::uint64_t pulse, std::int64_t place, std::int64_t late_ns = 0) {
+    HandCamera& camera = eye == 0 ? *rig->left : *rig->right;
+    if (letter == 'w') camera.give(pulse, arrives(place) + late_ns, picture, live::Barcode::unknown, place * kMs);
+    else camera.give_broken(arrives(place) + late_ns);
+    ++given[eye];
+  }
+  void both_have_them() {
+    // Else one eye waits for an image of the other's that is not taken for one of its pulse. The rest is then given all the same, to see what comes of it.
+    const auto had = [&] { return taken(0) >= given[0] && taken(1) >= given[1]; };
+    for (int ms = 0; together && !had(); ++ms) {
+      if (ms == 20'000) ADD_FAILURE() << "the two eyes no longer go together", together = false;
+      std::this_thread::sleep_for(1ms);
+    }
+    read();
+  }
+  /// Plays the counts; `before` is called ahead of each pulse.
+  void play(const std::vector<Count>& counts, const std::function<void(std::size_t count, std::uint64_t pulse)>& before = {}) {
+    std::int64_t place = 0;
+    for (std::size_t count = 0; count < counts.size(); ++count) {
+      const Count& one = counts[count];
+      place += one.gap;
+      for (std::uint64_t pulse = 0; pulse < one.left.size(); ++pulse, ++place) {
+        if (before) before(count, pulse);
+        give(0, one.left[pulse], pulse, place), give(1, one.right[pulse], pulse, place);
+        ASSERT_NO_FATAL_FAILURE(both_have_them()) << count << " " << pulse;
+      }
+    }
+  }
+  void end() {
+    rig->end();
+    read();
+    recorder->close();
+    ASSERT_TRUE(recorder->wait(30s));
+  }
+
+  /// The samples and the rows say of every pulse from `count`, `pulse` on what was played: whose image came, under its own count and pulse.
+  void says_the_truth(const std::vector<Count>& counts, std::size_t recorded_count = 0, std::uint64_t recorded_pulse = 0) {
+    // Of the runs, in order, each is a count.
+    std::map<std::uint32_t, std::size_t> runs;
+    std::map<std::pair<std::size_t, std::uint64_t>, std::array<Mark, 2>> sent;
+    for (const live::Message& message : messages) {
+      const std::size_t count = runs.try_emplace(message.run, runs.size()).first->second;
+      EXPECT_TRUE(sent.try_emplace({count, message.samples[0].pulse}, std::array{message.samples[0].left.coarse_mark, message.samples[0].right.coarse_mark}).second);
+    }
+    std::map<std::pair<std::size_t, std::uint64_t>, std::array<bool, 2>> rows;
+    const RowsOnDisk there(folder.session());
+    for (std::size_t k = 0; k < there.size(); ++k) {
+      rows[{there.at<std::uint32_t>(k, "restarts") + recorded_count, there.at(k, "pulse")}] = {there.at(k, "left_came") == 1, there.at(k, "right_came") == 1};
+    }
+    std::size_t wrong_samples = 0, wrong_rows = 0, extra = 0;
+    std::string first;
+    for (std::size_t count = 0; count < counts.size(); ++count) {
+      const std::array<const std::string*, 2> eyes{&counts[count].left, &counts[count].right};
+      for (std::uint64_t pulse = 0; pulse < eyes[0]->size(); ++pulse) {
+        const std::array<bool, 2> whole{(*eyes[0])[pulse] == 'w', (*eyes[1])[pulse] == 'w'};
+        const auto sample = sent.find({count, pulse});
+        const auto row = rows.find({count, pulse});
+        const bool in_the_files = std::pair(count, pulse) >= std::pair(recorded_count, recorded_pulse);
+        for (std::size_t eye = 0; eye < 2; ++eye) {
+          const bool came = sample != sent.end() && sample->second[eye] != Mark::no_image && sample->second[eye] != Mark::late;
+          if (came != whole[eye]) ++wrong_samples;
+          const bool in_row = row != rows.end() && row->second[eye];
+          if (in_the_files && in_row != whole[eye]) ++wrong_rows;
+          if (first.empty() && (came != whole[eye] || (in_the_files && in_row != whole[eye])))
+            first = "count " + std::to_string(count) + ", pulse " + std::to_string(pulse) + (eye == 0 ? ", left" : ", right");
+        }
+      }
+    }
+    for (const auto& [at, came] : rows) extra += at.first >= counts.size() || at.second >= counts[at.first].left.size();
+    EXPECT_EQ(wrong_samples, 0U) << "the first wrong: " << first;
+    EXPECT_EQ(wrong_rows, 0U) << "the first wrong: " << first;
+    EXPECT_EQ(extra, 0U) << "rows of pulses that never were";
+    EXPECT_EQ(rig->tracker->counts().new_runs, counts.size() - 1);
+    EXPECT_EQ(text(folder.session() / "events.jsonl").find("\"no_row\""), std::string::npos);
+  }
+};
+
+TEST(TrackerCounts, an_eye_with_no_whole_image_in_the_old_count_is_in_the_new_one_from_its_first) {
+  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 120), times('b', 5) + times('w', 115), 20}};
+  Played played;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  played.says_the_truth(counts);
+}
+
+/// The camera's clock goes on, so without the other eye the silence reads as 320 triggers missed.
+TEST(TrackerCounts, an_eye_that_comes_back_at_a_higher_number_is_in_the_new_count) {
+  const std::vector<Count> counts{{times('w', 320), times('w', 10) + times('b', 310)}, {times('w', 160), times('b', 50) + times('w', 110), 10}};
+  Played played;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  played.says_the_truth(counts);
+  EXPECT_EQ(text(played.folder.session() / "events.jsonl").find("trigger_unsure"), std::string::npos);
+}
+
+/// Its first image after is the one numbered as its last before: that is no image twice.
+TEST(TrackerCounts, an_eye_that_comes_back_at_the_same_number_is_in_the_new_count) {
+  const std::vector<Count> counts{{times('w', 60), times('w', 10) + times('b', 50)}, {times('w', 40), times('b', 9) + times('w', 31), 10}};
+  Played played;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  played.says_the_truth(counts);
+  EXPECT_EQ(played.rig->tracker->counts().eyes[1].repeated, 0U);
+}
+
+TEST(TrackerCounts, counts_that_started_over_more_than_once_are_all_passed) {
+  const std::vector<Count> counts{{times('w', 40), times('w', 5) + times('b', 35)},
+                                  {times('w', 60), times('b', 60), 10},
+                                  {times('w', 50), times('b', 50), 30},
+                                  {times('w', 60), times('b', 20) + times('w', 40), 5},
+                                  {times('b', 12) + times('w', 40), times('w', 52), 5}};
+  Played played;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  played.says_the_truth(counts);
+}
+
+/// A tenth of a second without a whole image, and an eye goes over to a change that the other has reached.
+TEST(TrackerCounts, a_recording_begun_before_its_first_whole_image_loses_none_of_that_eye) {
+  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 220), times('b', 130) + times('w', 90), 20}};
+  Played played(false);
+  std::optional<std::uint64_t> from;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts, [&](std::size_t count, std::uint64_t pulse) {
+    if (count == 1 && pulse == 10) from = played.rig->tracker->record(played.recorder.get());
+  }));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  ASSERT_EQ(from, 10U);
+  played.says_the_truth(counts, 1, 10);
+  EXPECT_EQ(played.rig->tracker->counts().eyes[1].late, 0U);
+}
+
+TEST(TrackerCounts, nor_does_a_change_of_settings_before_it) {
+  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 220), times('b', 130) + times('w', 90), 20}};
+  Played played;
+  std::optional<std::uint64_t> from;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts, [&](std::size_t count, std::uint64_t pulse) {
+    if (count == 1 && pulse == 10) from = played.rig->tracker->change({.number = 8});
+  }));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  ASSERT_EQ(from, 10U);
+  played.says_the_truth(counts);
+  EXPECT_EQ(played.messages.back().settings, 8U);
+  EXPECT_EQ(played.rig->tracker->counts().eyes[1].late, 0U);
+}
+
+/// The trigger's period is 500 ppm longer than the files say, the most this code allows for: at pulse 1600 the count and this PC's clock are
+/// 0.8 ms apart. The eye goes over, and nobody says that the cameras started on different triggers.
+TEST(TrackerCounts, late_in_a_count_whose_clock_runs_off_too) {
+  const std::vector<Count> counts{{times('w', 40), times('b', 40)}, {times('w', 1700), times('b', 1600) + times('w', 100), 20}};
+  Played played;
+  played.ppm = 500;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  played.says_the_truth(counts);
+  EXPECT_NE(played.messages.back().samples[0].flags & live::kInStep, 0);
+  EXPECT_EQ(played.rig->tracker->counts().apart, 0U);
+}
+
+/// Its camera missed 3 triggers while it was away, so its count is 3 behind. It is in the new count all the same, and that the two do not go
+/// together is seen once 32 images of each have come since.
+TEST(TrackerCounts, one_that_missed_triggers_meanwhile_is_not_called_together) {
+  Played played;
+  const std::vector<Count> counts{{times('w', 40), times('b', 40)}, {times('w', 100), times('b', 100), 20}};
+  ASSERT_NO_FATAL_FAILURE(played.play(counts));
+  for (std::int64_t k = 0; k < 60; ++k) {
+    played.give(0, 'w', static_cast<std::uint64_t>(100 + k), 160 + k), played.give(1, 'w', static_cast<std::uint64_t>(97 + k), 160 + k);
+    ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+  }
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  EXPECT_EQ(played.rig->tracker->counts().new_runs, 1U);
+  EXPECT_GT(played.rig->tracker->counts().apart, 0U);
+}
+
+// Where nobody goes over -----------------------------------------------------------------------------------------------------
+
+/// Images of the old count that this PC takes up only after the other eye's new count has begun, and that came late besides, by almost half of
+/// what lies between the two counts' beginnings. The eye then sees its own count fall. Gone over before, it would begin a third run.
+TEST(TrackerCounts, an_eye_that_is_merely_late_stays_until_its_own_count_falls) {
+  for (const bool seen_before : {true, false}) {
+    Played played;
+    const std::vector<Count> old{{times('w', 20), times(seen_before ? 'w' : 'b', 20)}};
+    ASSERT_NO_FATAL_FAILURE(played.play(old));
+    played.give(0, 'w', 20, 20), played.give(0, 'w', 21, 21);
+    // The new count begins 30 periods after the old one did. The right eye's from 20 on are still on their way.
+    played.give(1, seen_before ? 'w' : 'b', 20, 20), played.give(1, 'b', 21, 21), played.give(1, 'b', 22, 22);
+    played.give(0, 'w', 0, 30);
+    ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+    played.give(1, 'w', 23, 23, 14 * kMs);
+    ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+    for (std::int64_t k = 10; k < 40; ++k) {
+      played.give(0, 'w', static_cast<std::uint64_t>(k), 30 + k), played.give(1, 'w', static_cast<std::uint64_t>(k), 30 + k);
+      ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+    }
+    ASSERT_NO_FATAL_FAILURE(played.end());
+    EXPECT_EQ(played.rig->tracker->counts().new_runs, 1U) << seen_before;
+    const live::Sample last = played.messages.back().samples[0];
+    EXPECT_EQ(last.pulse, 39U);
+    EXPECT_EQ(last.left.coarse_mark, Mark::good);
+    EXPECT_EQ(last.right.coarse_mark, Mark::good);
+  }
+}
+
+TEST(TrackerCounts, both_that_start_over_at_once_begin_one_run_each_time) {
+  const std::vector<Count> counts{{times('w', 30), times('w', 30)}, {times('w', 7), times('w', 7), 3}, {times('w', 40), times('w', 40), 300}, {times('w', 3), times('w', 3), 1}, {times('w', 9), times('w', 9), 1}};
+  Played played;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  played.says_the_truth(counts);
+}
+
+TEST(TrackerCounts, one_eye_alone_goes_by_its_own_count) {
+  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 30), times('b', 30), 20}, {times('w', 30), times('b', 30), 400}};
+  Played played;
+  ASSERT_NO_FATAL_FAILURE(played.play(counts));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  played.says_the_truth(counts);
+}
+
+/// The pulses stop for 200 periods and go on in the same count, one eye away from shortly before, once until the pause ends and once for longer. The two stay on one
+/// trigger, and no run begins.
+TEST(TrackerCounts, a_pause_in_the_pulses_is_no_new_count) {
+  for (const std::int64_t back_at : {40, 55}) {
+    Played played;
+    for (std::int64_t k = 0; k < 80; ++k) {
+      const std::int64_t place = k < 40 ? k : k + 200;
+      played.give(0, 'w', static_cast<std::uint64_t>(k), place), played.give(1, k < 35 || k >= back_at ? 'w' : 'b', static_cast<std::uint64_t>(k), place);
+      ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+    }
+    ASSERT_NO_FATAL_FAILURE(played.end());
+    EXPECT_EQ(played.rig->tracker->counts().new_runs, 0U);
+    const live::Sample last = played.messages.back().samples[0];
+    EXPECT_EQ(last.pulse, 279U);
+    EXPECT_EQ(last.left.coarse_mark, Mark::good);
+    EXPECT_EQ(last.right.coarse_mark, Mark::good);
+  }
+}
+
+// The two pieces alone ----------------------------------------------------------------------------------------------------
+
+/// Two counts, whose beginnings lie 400 ms apart: an image is of the one whose beginning it fits better.
+TEST(TrackerCounts, an_image_is_of_the_count_whose_beginning_its_arrival_fits_better) {
+  constexpr double kPeriod = 1e6;
+  constexpr std::int64_t kOld = 7'000 * kMs, kNew = kOld + 400 * kMs;
+  CountBegan began;
+  EXPECT_EQ(began.holds(0, kOld, kPeriod), std::nullopt) << "nothing said yet";
+  for (std::uint64_t pulse = 0; pulse < 390; ++pulse) began.image(0, pulse, kOld + static_cast<std::int64_t>(pulse) * kMs, kPeriod);
+  began.image(1, 2, kNew + 2 * kMs, kPeriod);
+  const auto late = [&](std::int64_t count_began, std::uint64_t pulse, std::int64_t ns) {
+    return began.holds(pulse, count_began + static_cast<std::int64_t>(pulse) * kMs + ns, kPeriod);
+  };
+  EXPECT_EQ(late(kNew, 50, 0), 1U);
+  EXPECT_EQ(late(kNew, 50, -199 * kMs), 1U);
+  EXPECT_EQ(late(kNew, 50, 3'600'000 * kMs), 1U) << "a pause is no reason to stay behind";
+  EXPECT_EQ(late(kOld, 389, 0), std::nullopt);
+  EXPECT_EQ(late(kOld, 389, 199 * kMs), std::nullopt);
+  EXPECT_EQ(late(kOld, 389, 201 * kMs), 1U);
+  EXPECT_EQ(began.holds(50, 0, kPeriod), std::nullopt) << "nobody knows when it came";
+  EXPECT_EQ(began.holds(std::uint64_t{1} << 63, kNew, kPeriod), std::nullopt);
+  began.image(1, 3, 0, kPeriod);  // nor is anything said by one of whose arrival nobody knows
+  EXPECT_EQ(late(kNew, 50, 0), 1U);
+  EXPECT_EQ(late(kOld, 389, 199 * kMs), std::nullopt);
+}
+
+TEST(TrackerCounts, a_number_is_not_raised_twice) {
+  CountNumber number;
+  EXPECT_EQ(number.go_over(2), 2U);
+  EXPECT_EQ(number.go_over(2), std::nullopt);
+  EXPECT_FALSE(number.believe(0, 2)) << "its images have the number since";
+  EXPECT_EQ(number.of(2), 2U);
+  EXPECT_TRUE(number.believe(2, 5));
+  EXPECT_EQ(number.of(2), 5U);
+  EXPECT_EQ(number.go_over(5), std::nullopt);
+  EXPECT_EQ(number.fell(), 3U);
+  EXPECT_EQ(number.of(3), 6U);
+  EXPECT_EQ(number.go_over(8), 5U);
+  EXPECT_EQ(number.of(5), 8U);
+}
+
+/// The receiving thread goes over as the pairing thread believes the eye again: one of them does.
+TEST(TrackerCounts, a_number_is_not_raised_twice_by_two_threads) {
+  CountNumber number;
+  std::atomic<std::uint32_t> seen{0}, to{0}, answered{0};
+  constexpr std::uint32_t kTimes = 20'000;
+  std::thread pairing([&] {
+    for (std::uint32_t k = 1; k <= kTimes; ++k) {
+      while (to.load() < k) std::this_thread::yield();
+      number.believe(seen.load(), k);
+      answered.store(k);
+    }
+  });
+  std::uint32_t wrong = 0;
+  for (std::uint32_t k = 1; k <= kTimes; ++k) {
+    to.store(k);
+    if (const auto now = number.go_over(k)) seen.store(*now);
+    while (answered.load() < k) std::this_thread::yield();
+    wrong += number.of(seen.load()) != k;
+  }
+  pairing.join();
+  EXPECT_EQ(wrong, 0U);
+}
+
+}  // namespace
+}  // namespace xgaze

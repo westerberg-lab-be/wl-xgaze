@@ -94,9 +94,12 @@ TEST_F(Changing, an_eye_that_is_believed_again_says_nothing_with_old_settings) {
   rig->left->give(1, at += kMs, picture);
   ASSERT_TRUE(comes([&] { return rig->tracker->counts().new_runs == 1; }));
   ASSERT_EQ(rig->tracker->change(blind(8)), 2U);
-  for (std::uint64_t pulse = 4; pulse <= 75; ++pulse) give(pulse);
+  for (std::uint64_t pulse = 4; pulse <= 75; ++pulse) {
+    rig->left->give(pulse - 2, at += kMs, picture);
+    rig->right->give(pulse, at, picture);
+  }
   std::uint64_t pulse = 0, believed = 0;
-  while (pulse < 75 && !HasFailure()) {
+  while (pulse < 74 && !HasFailure()) {  // 75 waits for the left eye, whose count is behind
     const live::Message message = read();
     if (message.settings != 8) continue;
     pulse = message.samples[0].pulse;
@@ -105,6 +108,36 @@ TEST_F(Changing, an_eye_that_is_believed_again_says_nothing_with_old_settings) {
   }
   EXPECT_GT(believed, 3U);
   EXPECT_LT(believed, 10U);
+  rig->end();
+}
+
+/// Nor to go over to a count that this eye did not see begin.
+TEST_F(Changing, the_path_asks_for_no_memory_to_go_over_to_a_new_count) {
+  const auto asked_by = [&](std::uint64_t left, std::uint64_t right) {
+    const std::size_t before = allocations();
+    rig->left->give(left, at += kMs, picture);
+    rig->right->give(right, at, picture);
+    const live::Message message = read();
+    EXPECT_EQ(message.samples[0].pulse, left);
+    return allocations() - before;
+  };
+  for (std::uint64_t pulse = 1; pulse <= 10; ++pulse) one(pulse);
+  const std::size_t usual = asked_by(11, 11);
+  at += 20 * kMs;
+  // The right eye's numbers never fall: 11, and then 12 of the count whose 1 to 11 it did not have.
+  for (std::uint64_t pulse = 1; pulse <= 11; ++pulse) {
+    rig->left->give(pulse, at += kMs, picture);
+    rig->right->give_broken(at);
+  }
+  for (std::uint64_t pulse = 1; pulse <= 10; ++pulse) read();
+  const std::size_t before = allocations();
+  rig->both(12, at += kMs, picture);
+  EXPECT_EQ(read().samples[0].pulse, 11U);
+  const live::Message over = read();
+  EXPECT_EQ(over.samples[0].pulse, 12U);
+  EXPECT_NE(over.samples[0].right.coarse_mark, Mark::no_image);
+  EXPECT_LE(allocations() - before, usual);
+  EXPECT_EQ(rig->tracker->counts().new_runs, 1U);
   rig->end();
 }
 

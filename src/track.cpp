@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "at_one_pulse.hpp"
+#include "count_began.hpp"
 #include "incomplete.hpp"
 #include "trigger_match.hpp"
 #include "path.hpp"
@@ -143,9 +144,10 @@ struct Tracker::Path {
     std::uint64_t taken = 0;
     std::atomic<std::uint64_t> done{0};
 
-    // The pairing thread's to set: how far this count's starts are behind the shared one, and since how many images.
-    std::atomic<std::uint32_t> ahead{0};
-    std::size_t apart = 0;
+    // The number of the count this eye is in, and since when that count runs, for the other eye.
+    CountNumber number;
+    CountBegan began;
+    std::size_t apart = 0;  // the pairing thread's: for how many images this eye has been behind the shared count
     // And the middles of its last exposures, each at its pulse's place.
     struct Exposed {
       std::uint64_t pulse = 0;
@@ -327,8 +329,9 @@ struct ClockNotes {
 void Tracker::Path::receive(Side& side) noexcept {
   std::optional<std::uint64_t> last;  // the back end's count of the last image
   std::uint64_t pulse = 0;            // and its place by the camera's clock
-  std::uint32_t starts = 0;
+  std::uint32_t starts = 0;           // of its count, as this thread saw them: `number` has them too, with what the pairing thread adds
   std::uint64_t given = 0;
+  const double period_ns = 1e9 / side.camera->facts().rate_hz;
   while (!armed.load(std::memory_order_acquire) && !stopping.load(std::memory_order_relaxed)) side.for_receiver.wait();
   TriggerMatch match(side.camera->facts().rate_hz);
   ClockNotes notes;
@@ -340,7 +343,7 @@ void Tracker::Path::receive(Side& side) noexcept {
   };
   // A line with no whole image just now. Has this eye's count been numbered anew since its last one, nobody can say of which count the line is.
   const auto tell_unfinished = [&](std::optional<Incomplete::Line> line, Recorder* to) {
-    if (line && line->start != starts + side.ahead.load(std::memory_order_relaxed)) line->start.reset();
+    if (line && line->start != side.number.of(starts)) line->start.reset();
     tell_incomplete(line, to);
   };
   // With no recording, no line is due: those since the last whole image may yet belong to the next one.
@@ -415,16 +418,25 @@ void Tracker::Path::receive(Side& side) noexcept {
     header.eye = side.eye;
     // The back end's count says when a count starts over and when an image came twice; the camera's clock says which trigger
     // an image is, so that a trigger one camera missed leaves a gap in that eye alone (trigger_match.hpp).
-    const bool same = last == header.pulse;
-    if (last && header.pulse < *last) {
+    const bool fell = last && header.pulse < *last;
+    if (fell) {
       // A counter of 16 or 32 bits that went round, by as many images as the clock says, is no new count (XY-050).
       if (const std::uint64_t modulus = match.wrapped(*last, header.pulse, header.camera_ns)) {
         unwrap += modulus;
       } else {
         notes.tell(recorder(notes.recording), side.eye);
-        ++starts, unwrap = 0, recorded_from = 0, match.start_over();  // its first image says nothing of the clock, even one armed again with it
+        starts = side.number.fell(), unwrap = 0, recorded_from = 0, match.start_over();  // its first image says nothing of the clock, even one armed again with it
       }
     }
+    // A count that started over while this eye had no whole image need not have fallen for it: then the other eye's knows (XY-165, count_began.hpp).
+    bool gone_over = false;
+    if (const std::optional<std::uint32_t> there = other(side).began.holds(header.pulse, header.arrived_ns, period_ns)) {
+      if (const std::optional<std::uint32_t> seen = side.number.go_over(*there)) {
+        notes.tell(recorder(notes.recording), side.eye);
+        starts = *seen, gone_over = true, unwrap = 0, recorded_from = 0, match.start_over();
+      }
+    }
+    const bool same = !gone_over && last == header.pulse;
     last = header.pulse;
     const std::uint64_t count = header.pulse + unwrap;
     CameraClock::Forgot forgot = CameraClock::Forgot::nothing;
@@ -436,12 +448,13 @@ void Tracker::Path::receive(Side& side) noexcept {
       pulse = matched.pulse;
     }
     header.pulse = pulse;  // an image twice is the first one's
-    const AtOnePulse::Place at = AtOnePulse::place(starts + side.ahead.load(std::memory_order_relaxed), header.pulse);
+    const std::uint32_t of = side.number.of(starts);  // as the pairing thread tells the recorder
+    if (!same) side.began.image(of, pulse, header.arrived_ns, period_ns);
+    const AtOnePulse::Place at = AtOnePulse::place(of, header.pulse);
     const std::uint16_t settings = settings_change.pass(at), recording = recording_change.pass(at);
     if (!same) {
       if (recording != in_recording) in_recording = recording, recorded_from = pulse;
       const std::int64_t now = in_step() ? header.arrived_ns : options.clock.now();  // as the pairing thread is told it came
-      const std::uint32_t of = starts + side.ahead.load(std::memory_order_relaxed);  // as the pairing thread tells the recorder
       if (forgot == CameraClock::Forgot::silent) {  // once in 2 s at most: no run to wait for
         if (Recorder* const to = recorder(recording))
           to->event({.event = "camera_clock_set", .why = "no image for more than 2 s by the camera's clock: its rate to this PC's is learned again",
@@ -695,7 +708,7 @@ void Tracker::Path::pair() noexcept {
 }
 
 void Tracker::Path::take(Side& side, const Came& came) noexcept {
-  const std::uint32_t of = came.start + side.ahead;
+  const std::uint32_t of = side.number.of(came.start);
   if (of > start) start_over(of);
   if (Recorder* const to = recorder(came.recording)) to->came(side.eye, came.header, came.place, {of, of == start ? run : 0});
   if (of != start) return;
@@ -710,14 +723,13 @@ void Tracker::Path::take(Side& side, const Measured& measured) noexcept {
   Recorder* const to = recorder(measured.recording);
   const auto not_paired = [&] {
     side.too_late.fetch_add(1, std::memory_order_relaxed);
-    if (to) to->measured(side.eye, measured.header, {measured.start + side.ahead, 0}, measured.found, measured.sample, measured.patches);
+    if (to) to->measured(side.eye, measured.header, {side.number.of(measured.start), 0}, measured.found, measured.sample, measured.patches);
   };
-  if (measured.start + side.ahead == start) {
+  if (side.number.of(measured.start) == start) {
     side.apart = 0;
-  } else if (++side.apart > kOnTheWay) {
+  } else if (++side.apart > kOnTheWay && side.number.believe(measured.start, start)) {
     // More than could have been on their way when the other count started over, so this one did not: the
     // other camera slipped alone. Believed again, or one bad count would cost this eye for good.
-    side.ahead = start - measured.start;
   } else {
     return not_paired();
   }
@@ -754,6 +766,9 @@ void Tracker::Path::new_run() noexcept {
 /// One more of this count's first images: once both cameras have `kFirstImages`, whether their counts started on one trigger.
 void Tracker::Path::time_the_start(Side& side, const ImageHeader& header, std::int64_t at_ns) noexcept {
   if (side.timed >= kFirstImages) return;
+  // An eye that comes to the count long after the other: that one is timed again beside it, for since its first images the clocks may have
+  // drifted apart by whole periods.
+  if (Side& there = other(side); side.timed == 0 && there.timed >= kFirstImages) there.timed = 0;
   const double period = 1e9 / side.camera->facts().rate_hz;
   const std::int64_t arrived = header.arrived_ns > 0 ? header.arrived_ns : at_ns;
   const std::int64_t way = arrived - header.exposure_ns - std::llround(static_cast<double>(header.pulse) * period);

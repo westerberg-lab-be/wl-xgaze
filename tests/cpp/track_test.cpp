@@ -422,7 +422,7 @@ TEST(Tracker, images_that_belong_to_no_run_are_counted_in_the_events) {
   Rig rig({.in_step = true, .clock = to.clock, .recorder = &to.recorder});
   const Picture picture = eye();
   to.recorder.stop_video("a test");
-  // The left's count slips once, which starts a run; the right's does not fall, and is left out until it is believed.
+  // The left's count slips once, which starts a run; the right's does not fall, and is left out until the two number alike again.
   for (std::uint64_t pulse = 900; pulse < 1000; ++pulse) {
     rig.left->give(pulse == 902 ? 3 : pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
     rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
@@ -446,7 +446,7 @@ TEST(Tracker, images_that_belong_to_no_run_are_counted_in_the_events) {
   EXPECT_LE(to.recorder.counts().not_noted, 1U);
 }
 
-/// Otherwise one wrong count from one camera would cost the other eye for the rest of the day.
+/// Otherwise one wrong count from one camera would cost the other eye for the rest of the day. With the next image the two number alike again.
 TEST(Tracker, one_wrong_count_does_not_cost_the_other_eye_for_good) {
   SteppedClock clock;
   // Both images of 902's moment come at once. The left one, with the wrong count, is heard of first here: the other way round the
@@ -457,12 +457,13 @@ TEST(Tracker, one_wrong_count_does_not_cost_the_other_eye_for_good) {
            }});
   running = rig.tracker.get();
   const Picture picture = eye();
-  for (std::uint64_t pulse = 900; pulse < 1000; ++pulse) {
-    rig.left->give(pulse == 902 ? 3 : pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
-    rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
-  }
   int both = 0, last_alone = 0;
-  for (int k = 0; k < 100; ++k) {
+  for (std::uint64_t k = 0; k < 100; ++k) {
+    // Read as they are given, for the socket holds few. What the wrong count's sample waits for is the next image.
+    for (std::uint64_t pulse = 900 + k; pulse <= (k == 2 ? 903 : 900 + k) && k != 3; ++pulse) {
+      rig.left->give(pulse == 902 ? 3 : pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
+      rig.right->give(pulse, static_cast<std::int64_t>(pulse) * kMs, picture);
+    }
     const auto message = rig.message();
     ASSERT_TRUE(message) << k;
     const Sample& sample = message->samples[0];
@@ -475,10 +476,40 @@ TEST(Tracker, one_wrong_count_does_not_cost_the_other_eye_for_good) {
     }
   }
   rig.end();
-  EXPECT_EQ(last_alone, 902 + 63);
-  EXPECT_EQ(both, 100 - 64);
+  EXPECT_EQ(last_alone, 3) << "902 of the right eye is of the old count";
+  EXPECT_EQ(both, 100 - 1);
   EXPECT_EQ(rig.tracker->counts().new_runs, 1U);
-  EXPECT_EQ(rig.tracker->counts().eyes[1].late, 64U);
+  EXPECT_EQ(rig.tracker->counts().eyes[1].late, 1U);
+}
+
+/// Where nobody knows when an image came, nobody can say of which count it is. After 64 images, which is more than are ever on their way, the
+/// eye is believed all the same.
+TEST(Tracker, without_arrivals_an_eye_is_believed_again_after_64_images) {
+  Rig rig({});
+  const Picture picture = eye();
+  std::uint64_t given = 0;
+  const auto both = [&](std::uint64_t left, std::uint64_t right) {
+    rig.left->give(left, 0, picture), rig.right->give(right, 0, picture);
+    ++given;
+    const auto done = [&](std::size_t eye) {
+      std::uint64_t marked = 0;
+      for (const auto& of : {rig.tracker->counts().eyes[eye].fine}) for (std::size_t mark = 0; mark < of.size(); ++mark) marked += of[mark];
+      return marked;
+    };
+    // One sample a pulse of the left's, which is never behind.
+    ASSERT_TRUE(comes([&] { return done(0) >= given; })) << left;
+    while (rig.cable.take()) {
+    }
+  };
+  for (std::uint64_t pulse = 900; pulse < 902; ++pulse) both(pulse, pulse);
+  both(3, 902);
+  for (std::uint64_t pulse = 903; pulse < 903 + 63 && !HasFatalFailure(); ++pulse) both(pulse, pulse);
+  const std::uint64_t late = rig.tracker->counts().eyes[1].late;
+  EXPECT_GE(late, 63U);
+  for (std::uint64_t pulse = 966; pulse < 1000 && !HasFatalFailure(); ++pulse) both(pulse, pulse);
+  rig.end();
+  EXPECT_LT(rig.tracker->counts().eyes[1].late, late + 30);
+  EXPECT_EQ(rig.tracker->counts().new_runs, 1U);
 }
 
 /// A counter that stands still would otherwise be a new run a thousand times a second.
