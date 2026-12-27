@@ -757,6 +757,21 @@ def test_a_lone_p1_keeps_its_p4_without_a_pupil(engine):
 
 
 @both
+@pytest.mark.parametrize("az, el, apart, turn", [(-2.7, 0.6, 1.5, 1.9), (1.6, 1.1, 1.4, 1.0), (0.5, -1.1, 1.6, 1.8), (-1.8, -2.6, 1.6, 3.1)])
+def test_without_a_pupil_a_bump_nobody_believed_does_not_say_where_p4_is(engine, az, el, apart, turn):
+    """A wrong spot was seen alone, too far off to have P4: all it was given is a bump of the noise. Then P1 is there alone, and the pupil is lost. P4
+    was looked for as far from P1 as that bump lay from the wrong spot; a bright place there was taken for it, and fine was good, about 20 degrees off."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(39), State(az, el, 5.5, 3.6, -4.0)
+    truth, wrong = simeyes.truth(cam, EYE, state), two_p1s(cam, EYE, state, apart, turn, both=False)
+    alone = without_a_pupil(simeyes.light(cam, EYE, state), EYE, state, truth)
+    for _ in range(6):
+        found, judged = look([simeyes.expose(cam, light, rng) for light in [wrong] * 4 + [alone] * 4], engine, rate_hz=500.0)
+        assert not any(f.p4_height >= finder.P4_SEEN_NOISES * f.noise_dn for f in found[:4]) and math.isfinite(found[3].p1[0])
+        assert all(math.isnan(f.pupil[0]) and math.dist(f.p1, truth.p1) < 0.5 for f in found[4:])
+        assert not any(j.fine_mark == Mark.GOOD for j in judged[4:])
+
+
+@both
 @pytest.mark.parametrize("snr, lid, glints", [
     (45.0, -1.23, [0.0]), (45.0, -1.23, [0.3]), (45.0, -1.23, [0.45, 0.9]), (45.0, -1.23, [0.2, 1.3]), (0.0, 2.0, [0.6, 1.2]), (0.0, 2.0, [-0.6, 0.0])],
     ids=["below", "beside", "two beside each other", "two far apart", "two above, no P4", "two more, no P4"])

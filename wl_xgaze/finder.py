@@ -920,12 +920,13 @@ class _Look:
         return [at for _, at in kept]
 
     def p4_place(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None) -> tuple[float, float] | None:
-        """Where this spot's P4 should be. Without a pupil, as far from P1 as it last was."""
+        """Where this spot's P4 should be. Without a pupil, as far from P1 as it was in the image before, if that P4 was seen (`P4_SEEN_NOISES`),
+        and nowhere else: a bump of the noise says nothing of where P4 is. Ours (2026-12-27, XY-164)."""
         if pupil is not None:
             u, v = ((at - to) * self.um / 1000 for at, to in ((p1.x, pupil.x), (p1.y, pupil.y)))
             a, b, c, d, e, f = self.s.p4_model
             return pupil.x + self.px(a + b * u + c * v), pupil.y + self.px(d + e * u + f * v)
-        if previous is not None and math.isfinite(previous.p4[0]) and math.isfinite(previous.p1[0]):
+        if previous is not None and previous.p4_height >= P4_SEEN_NOISES * previous.noise_dn:  # False with a NaN
             return p1.x + previous.p4[0] - previous.p1[0], p1.y + previous.p4[1] - previous.p1[1]
         return None
 

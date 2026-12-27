@@ -964,14 +964,15 @@ struct Finder::Work {
     return place && std::hypot(p1.x - (*place)[0], p1.y - (*place)[1]) <= px(kDimNearMm);
   }
 
-  /// Where this spot's P4 should be. Without a pupil, as far from P1 as it last was.
+  /// Where this spot's P4 should be. Without a pupil, as far from P1 as it was in the image before, if that P4 was seen, and nowhere else: a bump of
+  /// the noise says nothing of where P4 is (XY-164).
   std::optional<Point> p4_place(const Spot& p1, const std::optional<Ellipse>& pupil) const {
     if (pupil) {
       const double u = (p1.x - pupil->x) * um / 1000, w = (p1.y - pupil->y) * um / 1000;
       const auto& [a, b, c, d, e, f] = s.p4_model;
       return Point{pupil->x + px(a + b * u + c * w), pupil->y + px(d + e * u + f * w)};
     }
-    if (std::isfinite(last.p4[0]) && std::isfinite(last.p1[0])) return Point{p1.x + last.p4[0] - last.p1[0], p1.y + last.p4[1] - last.p1[1]};
+    if (last.p4_height >= kP4SeenNoises * last.noise_dn) return Point{p1.x + last.p4[0] - last.p1[0], p1.y + last.p4[1] - last.p1[1]};
     return {};
   }
 
