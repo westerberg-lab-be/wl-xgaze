@@ -40,7 +40,7 @@ class CountBegan {
   std::optional<std::uint32_t> holds(std::uint64_t count, std::int64_t arrived_ns, double period_ns) const noexcept {
     const std::uint64_t word = word_.load(std::memory_order_acquire);
     const std::optional<std::int64_t> began = moment(count, arrived_ns, period_ns);
-    if (word == 0 || !began || *began / 1000 <= static_cast<std::int64_t>(word & (std::uint64_t{1} << kBits) - 1) - kZero) return std::nullopt;
+    if (word == 0 || !began || *began / 1000 <= static_cast<std::int64_t>(word & ((std::uint64_t{1} << kBits) - 1)) - kZero) return std::nullopt;
     return static_cast<std::uint32_t>(word >> kBits);
   }
 
