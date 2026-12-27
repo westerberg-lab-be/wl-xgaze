@@ -7,6 +7,9 @@ everything it does not name stands. **Nothing is ordered, and nothing here appro
 Marks: **PI** = the PI decided. **MAKER** = Basler's documentation, read 2026-12-23. **COMPUTED** = our arithmetic. **[call]** = an
 engineering choice the PI was not asked about. **ASSUMED**, **ESTIMATE** and **UNVERIFIED** as in the design.
 
+
+**Changed by the PI on 2026-12-27** (`docs/decisions.md` has the words): eight behavior camera outputs, not five; two plugs to the plate, both coded, not one keyed connector; one line to each behavior lamp and no mode line; a switch on the case that cuts lamps and motors; 65 W/m² as the eye lamp's highest level. Where a sentence below says otherwise, those rows win.
+
 ## 1. In short
 
 | | The design of 2026-12-19 | Now |
