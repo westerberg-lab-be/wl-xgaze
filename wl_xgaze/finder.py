@@ -175,25 +175,33 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
             p1, unsure = _Spot(*at, math.nan, math.nan, math.nan), True
         else:
             unsure = math.dist((p1.x, p1.y), at) > look.px(P1_OFF_PATCH_MM)
-        if pupil is None or not look.on_a_lid(p1, pupil, levels):
-            spots.append((p1, look.p4(p1, pupil, previous, levels, upper, [other for other, _ in full]), unsure))
+        # On a lid, it is not P1. But where the lid is only another spot's light, it may be: if it has a P4, that proves no other spot, and it is not
+        # taken for P1 itself (`without_spots`). Without one it is left out, as anything on a lid.
+        edges = None if pupil is None else look.beside_lids(p1, pupil, levels)
+        on_lid = edges is not None and look.is_on_a_lid(p1, pupil, edges)
+        if not on_lid or not look.is_on_a_lid(p1, pupil, look.without_spots(edges, p1, pupil, [other for other, _ in full if other != at])):
+            to = look.p4_place(p1, pupil, previous)
+            p4 = look.p4(p1, to, pupil, levels, upper, [other for other, _ in full])
+            if not on_lid or _p4_seen(p4, levels.noise):
+                spots.append((p1, p4, unsure or on_lid, to))
     too_dim = False
     dim = not full  # and only then: a full patch that is not P1 may be the lid's, over P1
     if dim:
         for at in look.dim_spots(middle, levels):
             p1 = look.fit(at, look.half(settings.p1_patch_mm), levels.noise, leave_full_out=True)
-            if p1 is None or p1.sigma < look.px(DIM_NARROWEST_MM) or (pupil is not None and look.on_a_lid(p1, pupil, levels)):
+            if p1 is None or p1.sigma < look.px(DIM_NARROWEST_MM) or (pupil is not None and look.is_on_a_lid(p1, pupil, look.beside_lids(p1, pupil, levels))):
                 continue
-            p4 = look.p4(p1, pupil, previous, levels, upper, [])
+            to = look.p4_place(p1, pupil, previous)
+            p4 = look.p4(p1, to, pupil, levels, upper, [])
             if _dim_is_p1(p1, p4, place, was, p4_was, look, levels):
-                spots.append((p1, p4, False))
+                spots.append((p1, p4, False, to))
             elif _p4_tells(p4, look, levels.noise) and p4.height < p1.height:
                 too_dim = True  # only its brightness was against it
     chosen = _choose(spots, place, look, levels.noise)
     if chosen is None or chosen[2]:
         seen |= dict(p1_two=len(spots) > 1, p1_too_dim=too_dim)
     else:
-        p1, p4, _ = chosen
+        p1, p4, *_ = chosen
         seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear), p1_dim=dim)
         if p4 is not None:
             seen |= dict(p4=(p4.x, p4.y), p4_height=p4.height, p4_sigma_px=p4.sigma, p4_misfit=p4.misfit, p4_smear_px=math.hypot(*p4.smear), p4_stretch_px=p4.stretch)
@@ -485,6 +493,10 @@ def _tells(height: float, misfit: float, sigma: float, look: _Look, noise: float
     return height >= P4_TELLS_NOISES * noise and misfit <= P4_TELLS_MISFIT and sigma >= look.px(DIM_NARROWEST_MM)  # False with a NaN
 
 
+def _p4_seen(p4: _Spot | None, noise: float) -> bool:
+    return p4 is not None and p4.height >= P4_SEEN_NOISES * noise
+
+
 def _p4_tells(p4: _Spot | None, look: _Look, noise: float) -> bool:
     return p4 is not None and _tells(p4.height, p4.misfit, p4.sigma, look, noise)
 
@@ -493,16 +505,22 @@ def _choose(spots, place: tuple[float, float] | None, look: _Look, noise: float)
     """Which of several spots is P1. The one with a good P4 where P4 should be (`_p4_tells`). If none has, the one that is clearly where P1 was in the
     image before (`place`), believed. **Else none is: there is no signal, and no guess between them** (the PI, 2026-12-23), for as long as both are there.
     Two that share a P4 are never told apart by the place: the one seen first may be the wrong one, as when a lid opens on it first.
-    Each is a spot, its P4, and whether it is unsure: a patch that is no one spot, such as P1 and another grown into one. It counts, or it would
-    leave a third as the only one; and if it is the one chosen, `find` gives no P1, since nothing says where in its patch P1 is."""
-    with_p4 = [one for one in spots if one[1] is not None and one[1].height >= P4_SEEN_NOISES * noise]
-    if len(with_p4) == 1 and _p4_tells(with_p4[0][1], look, noise):
+    Two share a P4 also where only one was given it, if it lies where the other's was looked for. The other's may have been dropped: a neighbor 0.2 to
+    0.3 mm away spoils P1's fit, which is then a streak toward it, and a P4 at rest is none for a streak. Ours (2026-12-27, XY-122).
+    Each is a spot, its P4, whether it is unsure, and where its P4 was looked for. Unsure is a patch that is no one spot, such as P1 and another
+    grown into one. It counts, or it would leave a third as the only one; and if it is the one chosen, `find` gives no P1, since nothing says where
+    in its patch P1 is."""
+    with_p4 = [one for one in spots if _p4_seen(one[1], noise)]
+    shared = len(with_p4) > 1 or any(
+        one is not with_p4[0] and one[3] is not None and math.dist((with_p4[0][1].x, with_p4[0][1].y), one[3]) <= look.px(look.s.p4_search_mm)
+        for one in spots if with_p4)
+    if with_p4 and not shared and _p4_tells(with_p4[0][1], look, noise):
         return with_p4[0]
     if len(spots) < 2:
         return spots[0] if spots else None
-    if len(with_p4) > 1 or place is None:
+    if shared or place is None:
         return None
-    off = [math.dist((p1.x, p1.y), place) for p1, _, _ in spots]
+    off = [math.dist((p1.x, p1.y), place) for p1, *_ in spots]
     nearest, next_ = sorted(off)[:2]
     return spots[off.index(nearest)] if nearest <= look.px(FOLLOW_MM) and nearest <= FOLLOW_NEARER * next_ else None
 
@@ -823,12 +841,25 @@ class _Look:
                    if 0 <= k < self.wide]
         return float(_ranked(self.image[rows.start : rows.stop, columns].ravel(), 2)) if columns else levels.around
 
-    def on_a_lid(self, spot: _Spot, pupil: _Ellipse, levels: _Levels) -> bool:
-        """Whether the spot sits on a lid's edge, or past it, where P1 cannot be. The lid is measured to
-        each side of the spot, whose own light would hide it."""
-        up = (pupil.y - spot.y) * self.um / 1000
+    def beside_lids(self, spot: _Spot, pupil: _Ellipse, levels: _Levels) -> tuple[tuple[float, float], tuple[float, float]]:
+        """The lids to the left and to the right of the spot, whose own light would hide them, as `lids` gives them."""
         side = self.px(BESIDE_SPOT_MM)
-        (a, c), (b, d) = self.lids(pupil, spot.x - side, levels), self.lids(pupil, spot.x + side, levels)
+        return self.lids(pupil, spot.x - side, levels), self.lids(pupil, spot.x + side, levels)
+
+    def without_spots(self, edges, spot: _Spot, pupil: _Ellipse, others: list[tuple[float, float]]):
+        """The same lids, but NaN where one of `others` shines within `LID_CLEAR_MM` of the edge: its light is then taken for the lid's. It happens
+        with a wide spot 0.3 to 0.7 mm to one side of P1. Ours (2026-12-27, XY-122)."""
+
+        def lit(edge: float, x: float) -> bool:
+            return any(abs(other[0] - x) <= self.px(LID_STRIP_MM) and abs((pupil.y - other[1]) * self.um / 1000 - edge) <= LID_CLEAR_MM for other in others)
+
+        return tuple(tuple(math.nan if lit(edge, spot.x + way * self.px(BESIDE_SPOT_MM)) else edge for edge in pair)
+                     for way, pair in zip((-1, 1), edges, strict=True))
+
+    def is_on_a_lid(self, spot: _Spot, pupil: _Ellipse, edges) -> bool:
+        """Whether the spot sits on a lid's edge, or past it, where P1 cannot be, by the lids beside it (`beside_lids`)."""
+        up = (pupil.y - spot.y) * self.um / 1000
+        (a, c), (b, d) = edges
         upper = (a + b) / 2 if math.isfinite(a + b) else a if math.isfinite(a) else b
         lower = (c + d) / 2 if math.isfinite(c + d) else c if math.isfinite(c) else d
         return up > upper - LID_CLEAR_MM or up < lower + LID_CLEAR_MM  # False beside a NaN
@@ -885,19 +916,24 @@ class _Look:
                 kept[least] = (top, at)
         return [at for _, at in kept]
 
-    def p4(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None, levels: _Levels, upper: float,
-           full: list[tuple[float, float]]) -> _Spot | None:
-        """The brightest spot near where P4 should be, fitted, and clear of the upper lid, which is `upper` mm above the pupil's
-        center and may be brighter (XY-110), and of every spot in `full`, which may be P1 itself: the P4 of a second reflection can be
-        looked for just there. Without a pupil, P4 should be as far from P1 as it last was."""
+    def p4_place(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None) -> tuple[float, float] | None:
+        """Where this spot's P4 should be. Without a pupil, as far from P1 as it last was."""
         if pupil is not None:
             u, v = ((at - to) * self.um / 1000 for at, to in ((p1.x, pupil.x), (p1.y, pupil.y)))
             a, b, c, d, e, f = self.s.p4_model
-            x, y = pupil.x + self.px(a + b * u + c * v), pupil.y + self.px(d + e * u + f * v)
-        elif previous is not None and math.isfinite(previous.p4[0]) and math.isfinite(previous.p1[0]):
-            x, y = p1.x + previous.p4[0] - previous.p1[0], p1.y + previous.p4[1] - previous.p1[1]
-        else:
+            return pupil.x + self.px(a + b * u + c * v), pupil.y + self.px(d + e * u + f * v)
+        if previous is not None and math.isfinite(previous.p4[0]) and math.isfinite(previous.p1[0]):
+            return p1.x + previous.p4[0] - previous.p1[0], p1.y + previous.p4[1] - previous.p1[1]
+        return None
+
+    def p4(self, p1: _Spot, to: tuple[float, float] | None, pupil: _Ellipse | None, levels: _Levels, upper: float,
+           full: list[tuple[float, float]]) -> _Spot | None:
+        """The brightest spot near `to`, where P4 should be (`p4_place`), fitted, and clear of the upper lid, which is `upper` mm above the
+        pupil's center and may be brighter (XY-110), and of every spot in `full`, which may be P1 itself: the P4 of a second reflection can be
+        looked for just there."""
+        if to is None:
             return None
+        x, y = to
         half, reach = self.half(self.s.p4_patch_mm), self.px(self.s.p4_search_mm)
         x0, x1 = max(math.ceil(x - reach), half), min(math.floor(x + reach), self.wide - 1 - half)
         y0, y1 = max(math.ceil(y - reach), half), min(math.floor(y + reach), self.high - 1 - half)

@@ -677,6 +677,99 @@ def test_no_fine_value_beside_a_p1_that_could_have_been_the_other_spot(engine, a
     assert given > 100 if apart > 0.5 else given == 0
 
 
+#: Two spots alike, and how P1 and its neighbor lie on the pixels, where the wrong one was given P4 alone (XY-122): mm apart, the lamp's width in um,
+#: the eye's angles, the way to the neighbor and P4's height in noises. Chosen for failing with nearly every noise; of scenes drawn at random 1 in 80 did.
+SPOILED = [(0.22, 35.0, -1.16, 0.59, 3.38, 45.0), (0.22, 35.0, 3.78, -0.97, 2.89, 12.0), (0.24, 40.0, 3.3, -1.4, 3.33, 45.0), (0.25, 40.0, 1.16, 0.03, 5.63, 25.0),
+           (0.25, 40.0, -1.78, -2.2, 6.19, 25.0), (0.26, 40.0, -1.9, 2.0, 3.96, 45.0), (0.28, 45.0, 3.86, 0.53, 4.98, 25.0), (0.28, 45.0, -1.83, 2.96, 3.23, 25.0)]
+#: The same of two wide spots, where the light of the wrong one was taken for the lid's edge, and P1 left out as a spot on a lid. 1 scene in 3500 did.
+LIT = [(0.36, 53.0, -1.2, -2.1, 0.44, 45.0), (0.37, 54.0, -1.8, -2.5, 2.62, 45.0), (0.38, 55.0, 0.2, -1.4, 2.5, 45.0)]
+
+
+@both
+@pytest.mark.parametrize("scene", SPOILED + LIT, ids=lambda scene: f"{scene[0]} mm, {scene[4]:.1f}")
+@pytest.mark.parametrize("first", ["wrong", "true", "both"])
+def test_a_p4_that_either_spot_could_have_proves_neither(engine, scene, first):
+    """A neighbor 0.2 to 0.3 mm away spoils P1's fit, which was then a streak toward the one seen first; a P4 at rest is none for a streak, so only
+    the other had one, and that was taken for proof: up to 2 degrees off and called good, for as long as both were there. So too where P1 was left out."""
+    apart, width, az, el, turn, snr = scene
+    cam, rng, eye = camera(300, 280), np.random.default_rng(32), replace(EYE, p1_sigma_um=width)
+    for height in (snr, 7.0):  # seen, but too faint to tell by: then the place where the wrong one was says nothing either
+        state = State(az, el, 5.0, 3.6, -4.0, p4_snr=height)
+        two = two_p1s(cam, eye, state, apart, turn)
+        alone = {"wrong": [two_p1s(cam, eye, state, apart, turn, both=False)] * 3, "true": [simeyes.light(cam, eye, state)] * 3, "both": []}[first]
+        for _ in range(count(engine, False, 0, 6, 2)):
+            found, judged = look([simeyes.expose(cam, light, rng) for light in alone + [two] * 4], engine, rate_hz=500.0)
+            assert all(math.isfinite(f.p1[0]) for f in found[: len(alone)]), "alone it cannot be told from P1: what this test is about"
+            for f, j in list(zip(found, judged, strict=True))[len(alone):]:
+                assert j.fine_mark != Mark.GOOD and not np.isfinite(j.fine).any()
+                assert not f.p4_height >= finder.P4_SEEN_NOISES * f.noise_dn, "P1 was given by a P4 that the other spot could have as well"
+                assert f.p1_two != math.isfinite(f.p1[0]), "what is refused is said"
+
+
+@both
+@pytest.mark.parametrize("snr, lid, glints", [
+    (45.0, -1.23, [0.0]), (45.0, -1.23, [0.3]), (45.0, -1.23, [0.45, 0.9]), (45.0, -1.23, [0.2, 1.3]), (0.0, 2.0, [0.6, 1.2]), (0.0, 2.0, [-0.6, 0.0])],
+    ids=["below", "beside", "two beside each other", "two far apart", "two above, no P4", "two more, no P4"])
+def test_glints_on_a_real_lid_still_count_for_nothing(engine, snr, lid, glints):
+    """A spot on a lid is not left out where the lid is only another spot's light. Where it is a lid, P1 keeps its signal, though the glints would find
+    P1's P4 too, and though two of them on the lid shine beside each other."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(33), State(0.0, 0.0, 5.0, 3.6, -4.0, p4_snr=snr)
+    truth = simeyes.truth(cam, EYE, state)
+    light = simeyes.light(cam, EYE, replace(state, **{"lid_lower_mm" if lid < 0 else "lid_upper_mm": lid}))
+    for aside in glints:
+        (rows, columns), spot = simeyes.spot(light.shape, truth.p1[0] + aside * 1000 / UM, truth.pupil[1] - (lid + (0.05 if lid < 0 else -0.1)) * 1000 / UM, EYE.p1_sigma_um / UM)
+        light[rows, columns] += EYE.p1_over_p4 * 45 * simeyes.pupil_noise_e(cam, EYE) * spot
+    found, judged = look([simeyes.expose(cam, light, rng) for _ in range(6)], engine)
+    assert all(math.dist(f.p1, truth.p1) < 0.2 and not f.p1_two for f in found)
+    assert all(j.coarse_mark == Mark.GOOD and (j.fine_mark == Mark.GOOD) == (snr > 0) for j in judged)
+
+
+@both
+@pytest.mark.parametrize("apart, width, az, el, turn", [(0.66, 54.0, -2.4, -1.4, 2.83), (0.70, 61.0, 0.6, -2.7, 0.16), (0.75, 70.0, -2.0, -1.4, 3.02)])
+def test_a_spot_beside_anothers_light_is_neither_left_out_nor_taken(engine, apart, width, az, el, turn):
+    """P1 was left out as on a lid, which was only the wrong spot's light, and the wrong one was then the only one and given. P1 alone has a P4 here, but
+    what lies on a lid by any measure is not taken for P1 either: there is none, and `p1_two` says why."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(34), State(az, el, 5.0, 3.6, -4.0)
+    light = two_p1s(cam, replace(EYE, p1_sigma_um=width), state, apart, turn)
+    found, judged = look([simeyes.expose(cam, light, rng) for _ in range(6)], engine, rate_hz=500.0)
+    assert all(f.p1_two and math.isnan(f.p1[0]) for f in found)
+    assert all(j.fine_mark == j.coarse_mark == Mark.P1_LOST for j in judged)
+
+
+@pytest.mark.long
+@pytest.mark.parametrize("rate_hz", [500.0, 1000.0])
+@pytest.mark.parametrize("engine", ["cpp", "numpy"])
+def test_no_fine_value_is_the_wrong_spots_wherever_the_two_lie(engine, rate_hz):
+    """Two spots alike or nearly, 0.15 to 1.2 mm apart, any way round: P4 bright, faint, or hidden and back; the eye at rest, drifting or in a saccade;
+    in focus and out of it; either seen first, or both. Nearer than about 0.14 mm the two are
+    one round patch, and a fit that settles on one of them can lie within `P1_OFF_PATCH_MM` of its middle: not told here, and not mended."""
+    cam, rng, right = camera(300, 280), np.random.default_rng(round(rate_hz)), 0
+    for k in range(3000 if engine == "cpp" else 240):
+        apart = rng.uniform(0.2, 0.32) if k % 2 else rng.uniform(0.15, 1.2)
+        kind, first = ("rest", "hidden", "drift", "saccade", "blurred")[k // 2 % 5], ("wrong", "true", "both", "wrong")[k // 10 % 4]
+        turn, part, wide = rng.uniform(0, 2 * math.pi), rng.choice([1.0, 1.0, 0.9, 0.8, 0.7]), rng.uniform(1.2, 2.0) if kind == "blurred" else 1.0
+        eye = replace(EYE, p1_sigma_um=wide * rng.choice([35.0, 40.0, 45.0]), p4_sigma_um=wide * EYE.p4_sigma_um)
+        start = State(rng.uniform(-6, 6), rng.uniform(-5, 5), rng.uniform(3.5, 6.0), 3.6, -4.0, p4_snr=rng.choice([7.0, 9.0, 12.0, 25.0, 45.0]))
+        speed = {"drift": 20.0, "saccade": 400.0}.get(kind, 0.0) / rate_hz * rng.uniform(-1, 1, 2)  # degrees an image
+        pictures, truths = [], []
+        for n in range(-3, 9):
+            on, turning = first == "both" or n >= 0, kind == "drift" or 2 <= n < 6
+            gone = n if kind == "drift" else min(max(n - 1.5, 0.0), 4.0)
+            state = replace(start, az_deg=start.az_deg + gone * speed[0], el_deg=start.el_deg + gone * speed[1],
+                            p4_snr=0.0 if kind == "hidden" and (1 <= n < 5 or k % 4 == 0 and n < 0) else start.p4_snr)
+            parts = [replace(state, az_deg=state.az_deg + t * speed[0], el_deg=state.el_deg + t * speed[1]) for t in (-0.4, -0.2, 0.0, 0.2, 0.4)]
+            lights = [two_p1s(cam, eye, one, apart, turn, part, both=on) if on or first == "wrong" else simeyes.light(cam, eye, one)
+                      for one in (parts if turning and speed.any() else [state])]
+            pictures.append(simeyes.expose(cam, sum(lights) / len(lights), rng))
+            truths.append(simeyes.truth(cam, eye, state) if on else None)
+        for n, (j, truth) in enumerate(zip(look(pictures, engine, rate_hz=rate_hz)[1], truths, strict=True)):
+            if truth is not None and j.fine_mark == Mark.GOOD:
+                off = math.dist(j.fine, np.subtract(truth.p1, truth.p4)) * UM / 1000 / 0.144
+                assert off < 0.33, (k, n, kind, first, round(apart, 3), round(off, 2))
+                right += 1
+    assert right > (3500 if engine == "cpp" else 250), "a test without right values proves little"
+
+
 @both
 def test_p1_is_followed_when_a_second_spot_comes(engine):
     """By where it was in the image before, as long as it was there in each; once lost, it is not picked up again beside the other."""

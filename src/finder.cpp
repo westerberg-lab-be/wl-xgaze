@@ -836,13 +836,34 @@ struct Finder::Work {
     return counts.all ? counts.ranked(2) : levels.around;
   }
 
-  bool on_a_lid(const Spot& spot, const Ellipse& pupil, const Levels& levels) {
-    const double up = (pupil.y - spot.y) * um / 1000, side = px(kBesideSpotMm);
-    const auto a = lids(pupil, spot.x - side, levels), b = lids(pupil, spot.x + side, levels);
+  bool is_on_a_lid(const Spot& spot, const Ellipse& pupil, const std::array<Point, 2>& edges) const {
+    const double up = (pupil.y - spot.y) * um / 1000;
+    const auto& [a, b] = edges;
     const auto joined = [](double p, double q) {
       return std::isfinite(p + q) ? (p + q) / 2 : std::isfinite(p) ? p : q;
     };
     return up > joined(a[0], b[0]) - kLidClearMm || up < joined(a[1], b[1]) + kLidClearMm;
+  }
+
+  /// The lids to the left and to the right of the spot, whose own light would hide them.
+  std::array<Point, 2> beside_lids(const Spot& spot, const Ellipse& pupil, const Levels& levels) {
+    const double side = px(kBesideSpotMm);
+    return {lids(pupil, spot.x - side, levels), lids(pupil, spot.x + side, levels)};
+  }
+
+  /// The same lids, but NaN where a spot with full pixels other than `self` shines so near the edge that its light is taken for the lid's
+  /// (wl_xgaze/finder.py, `without_spots`).
+  std::array<Point, 2> without_spots(std::array<Point, 2> edges, std::size_t self, const Spot& spot, const Ellipse& pupil) const {
+    for (std::size_t way = 0; way < 2; ++way) {
+      const double x = spot.x + (way == 0 ? -1 : 1) * px(kBesideSpotMm);
+      for (double& edge : edges[way]) {
+        for (std::size_t k = 0; k < spot_count; ++k) {
+          if (k == self || std::abs(spots[k][0] - x) > px(kLidStripMm)) continue;
+          if (std::abs((pupil.y - spots[k][1]) * um / 1000 - edge) <= kLidClearMm) edge = kNotFound;
+        }
+      }
+    }
+    return edges;
   }
 
   // ---------------------------------------------------------------------------- 4. and 5. the reflections
@@ -943,18 +964,22 @@ struct Finder::Work {
     return place && std::hypot(p1.x - (*place)[0], p1.y - (*place)[1]) <= px(kDimNearMm);
   }
 
-  /// `other`: the spots with full pixels, any of which may be P1: a P4 is looked for clear of each (wl_xgaze/finder.py).
-  std::optional<Spot> p4(const Spot& p1, const std::optional<Ellipse>& pupil, const Levels& levels, double upper_mm, std::span<const Point> other) {
-    double x, y;
+  /// Where this spot's P4 should be. Without a pupil, as far from P1 as it last was.
+  std::optional<Point> p4_place(const Spot& p1, const std::optional<Ellipse>& pupil) const {
     if (pupil) {
       const double u = (p1.x - pupil->x) * um / 1000, w = (p1.y - pupil->y) * um / 1000;
       const auto& [a, b, c, d, e, f] = s.p4_model;
-      x = pupil->x + px(a + b * u + c * w), y = pupil->y + px(d + e * u + f * w);
-    } else if (std::isfinite(last.p4[0]) && std::isfinite(last.p1[0])) {
-      x = p1.x + last.p4[0] - last.p1[0], y = p1.y + last.p4[1] - last.p1[1];
-    } else {
-      return {};
+      return Point{pupil->x + px(a + b * u + c * w), pupil->y + px(d + e * u + f * w)};
     }
+    if (std::isfinite(last.p4[0]) && std::isfinite(last.p1[0])) return Point{p1.x + last.p4[0] - last.p1[0], p1.y + last.p4[1] - last.p1[1]};
+    return {};
+  }
+
+  /// P4 near `to` (`p4_place`). `other`: the spots with full pixels, any of which may be P1: a P4 is looked for clear of each (wl_xgaze/finder.py).
+  std::optional<Spot> p4(const Spot& p1, const std::optional<Point>& to, const std::optional<Ellipse>& pupil, const Levels& levels, double upper_mm,
+                         std::span<const Point> other) {
+    if (!to) return {};
+    const auto [x, y] = *to;
     const int half_px = half(s.p4_patch_mm);
     const double reach = px(s.p4_search_mm), clear = px(kP4ClearOfP1Mm), in = px(kP4InsideMm);
     // Compared as numbers with a fraction first: a place far outside does not fit a whole number.
@@ -1407,7 +1432,8 @@ struct Finder::Work {
     struct Pair {
       Spot p1;
       std::optional<Spot> p4;
-      bool unsure = false;  // it may be P1, and where P1 would then be is not known: if this one is chosen, there is none
+      std::optional<Point> to;  // where its P4 was looked for
+      bool unsure = false;      // it may be P1, and where P1 would then be is not known: if this one is chosen, there is none
     };
     std::array<Pair, kSpots> pairs;
     std::size_t count = 0;
@@ -1424,8 +1450,17 @@ struct Finder::Work {
       const bool shapeless = !p1 || (spot_long[k] && p1->length() == 0);
       const Spot spot = shapeless ? Spot{spots[k][0], spots[k][1], kNotFound, kNotFound, kNotFound} : *p1;
       const bool unsure = shapeless || std::hypot(p1->x - spots[k][0], p1->y - spots[k][1]) > px(kP1OffPatchMm);
-      if (edge_of && on_a_lid(spot, *edge_of, levels)) continue;
-      pairs[count] = {spot, p4(spot, edge_of, levels, out.lid_upper_mm, std::span(spots).first(spot_count)), unsure};
+      // On a lid, it is not P1. But where the lid is only another spot's light, it may be: if it has a P4, that proves no other spot, and it is
+      // not taken for P1 itself. Without one it is left out, as anything on a lid.
+      bool on_lid = false;
+      if (edge_of) {
+        const auto edges = beside_lids(spot, *edge_of, levels);
+        on_lid = is_on_a_lid(spot, *edge_of, edges);
+        if (on_lid && is_on_a_lid(spot, *edge_of, without_spots(edges, k, spot, *edge_of))) continue;
+      }
+      const auto to = p4_place(spot, edge_of);
+      pairs[count] = {spot, p4(spot, to, edge_of, levels, out.lid_upper_mm, std::span(spots).first(spot_count)), to, unsure || on_lid};
+      if (on_lid && !has_p4(pairs[count])) continue;
       with_p4 += has_p4(pairs[count++]);
     }
     bool too_dim = false;
@@ -1434,13 +1469,14 @@ struct Finder::Work {
       dim_spots(middle, levels);
       for (std::size_t k = 0; k < spot_count; ++k) {
         const auto p1 = fit(spots[k], half(s.p1_patch_mm), levels.noise, true);
-        if (!p1 || p1->sigma < px(kDimNarrowestMm) || (edge_of && on_a_lid(*p1, *edge_of, levels))) continue;
-        const auto its_p4 = p4(*p1, edge_of, levels, out.lid_upper_mm, {});
+        if (!p1 || p1->sigma < px(kDimNarrowestMm) || (edge_of && is_on_a_lid(*p1, *edge_of, beside_lids(*p1, *edge_of, levels)))) continue;
+        const auto to = p4_place(*p1, edge_of);
+        const auto its_p4 = p4(*p1, to, edge_of, levels, out.lid_upper_mm, {});
         if (!dim_is_p1(*p1, its_p4, place, was, p4_was, levels)) {
           too_dim = too_dim || (p4_tells(its_p4, levels.noise) && its_p4->height < p1->height);  // then only its brightness was against it
           continue;
         }
-        pairs[count] = {*p1, its_p4};
+        pairs[count] = {*p1, its_p4, to};
         with_p4 += has_p4(pairs[count++]);
       }
     }
@@ -1448,11 +1484,16 @@ struct Finder::Work {
     // The one with a good P4; if none has, the one that is clearly where P1 was in the image before; else none, with no guess between them
     // (wl_xgaze/finder.py, `_choose`).
     const Pair* seen = with_p4 == 1 ? &*std::find_if(pairs.begin(), pairs.begin() + static_cast<std::ptrdiff_t>(count), has_p4) : nullptr;
-    if (seen && p4_tells(seen->p4, levels.noise)) {
+    // Two share a P4 also where only one was given it, if it lies where the other's was looked for: a neighbor spoils P1's fit, which is then a
+    // streak toward it, and a P4 at rest is none for a streak (XY-122).
+    const bool shared = with_p4 > 1 || (seen && std::any_of(pairs.begin(), pairs.begin() + static_cast<std::ptrdiff_t>(count), [&](const Pair& pair) {
+      return &pair != seen && pair.to && std::hypot(seen->p4->x - (*pair.to)[0], seen->p4->y - (*pair.to)[1]) <= px(s.p4_search_mm);
+    }));
+    if (seen && !shared && p4_tells(seen->p4, levels.noise)) {
       chosen = seen;
     } else if (count == 1) {
       chosen = pairs.data();
-    } else if (count > 1 && with_p4 < 2 && place) {
+    } else if (count > 1 && !shared && place) {
       double nearest = std::numeric_limits<double>::infinity(), next = nearest;
       for (std::size_t k = 0; k < count; ++k) {
         const double off = std::hypot(pairs[k].p1.x - (*place)[0], pairs[k].p1.y - (*place)[1]);
