@@ -11,7 +11,7 @@ and the chip is cool again. The transistor in the 15 V is another one than the L
 from __future__ import annotations
 
 from box_lib import LVC1G74, TLV803E_R
-from limit_lib import REF3425T, TMP302, LimitSheet
+from limit_lib import MCR08B, R2512, REF3425T, TMP302, LimitSheet
 
 TITLE = "guard"
 FILE = "guard.kicad_sch"
@@ -31,6 +31,16 @@ def build(s: LimitSheet) -> None:
     s.flag("E15V_IN")
     s.regulator("E15V_IN", "+10V5", "78.7k", "V10")
     s.regulator("E15V_IN", "+3V3", "17.8k", "V33")
+    # A broken divider or a shorted transistor in a regulator would lift its rail to the whole 15 V and spoil the limiter's own chips, whose limits are 13.2 and 4 to 6 V.
+    # Then the thyristor shorts this board's supply: every latch loses its power, so dark; the main board's self-resetting fuse opens; dark until J1-3 has been off.
+    s.bought("Device", "R", "2.2", {"1": "E15V_IN", "2": "CROW"}, R2512, "R", "CRCW25122R20FKEGHP", "Vishay Dale", note="pulse-proof")
+    s.ti(MCR08B, {"2": "CROW", "3": "CROW_G", "1": "GND"}, "MCR08BT1G", maker="Littelfuse Inc.")
+    s.zener("CROW_G", "+10V5", "12V", "MMSZ5242BT1G")
+    s.zener("CROW_G", "+3V3", "5.1V", "MMSZ5231BT1G")
+    s.r("1k", "CROW_G", "GND")
+    s.c("10n C0G", "CROW_G", "GND")
+    s.newline()
+
     s.ti(REF3425T, {"4": "+10V5", "1": None, "3": None, "5": None, "6": "REF25", "2": "GND"}, "REF3425TIDBVR")
     s.c("100n", "+10V5", "GND")
     s.c("1u", "REF25", "GND")

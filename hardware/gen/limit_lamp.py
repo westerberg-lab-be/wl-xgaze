@@ -39,6 +39,7 @@ def build(s: LimitSheet) -> None:
     s.plug("J4", "DRIVER: LED", ("LED_DRV", "LED_DRV", "LED_DRV", None, "LED_K", "LED_K", "LED_K"))
     header(s, 3, "LAMP'S PAIR", {"1": "LED_A", "2": "LED_K", "3": "CHASSIS"})
     s.esd("LED_A", "LED_K", "CHASSIS")
+    s.part("Mechanical", "MountingHole_Pad", "CASE STUD", {"1": "CHASSIS"}, "MountingHole:MountingHole_3.2mm_M3_Pad_Via", "H")  # else the cable's shield would end at nothing
     s.schottky("GND", "LED_A")  # a short in the LED's lead, let go, swings LED_A under 0 V; one chip here bears no more than -0.3 V
     for i in (1, 2):
         s.bought("Device", "R", "2.2", {"1": "LED_DRV", "2": f"DAMP{i}"}, R2512, "R", "CRCW25122R20FKEGHP", "Vishay Dale", note="pulse-proof")

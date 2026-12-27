@@ -162,7 +162,7 @@ def test_two_transistors_from_two_latches_stand_in_the_drivers_15_v(limit) -> No
         gate, source = limit.net[(fet, "1")], limit.net[(fet, "2")]
         assert value(limit, source, gate) == [10e3]
         node = next(n for r in limit.on(gate) if r.startswith("R") for n in limit.ends(r) - {gate, source})
-        assert value(limit, gate, node) == [10e3]  # half of the 15 V, under the gate's 12 V
+        assert value(limit, gate, node) == [15e3]  # 0.4 of the supply: under the gate's 12 V even at 24
         pull = next(r for r in limit.on(node, sym="Q_NMOS_GSD"))
         assert limit.net[(pull, "2")] == "GND"
         pulls[fet] = limit.net[(pull, "1")]
@@ -242,3 +242,34 @@ def test_every_chip_has_its_capacitor(limit) -> None:
 def test_no_net_ends_in_nothing(limit) -> None:
     """A mistyped name gives a net with one end. Pins left open on purpose carry KiCad's own names."""
     assert {n: nodes for n, nodes in limit.nodes.items() if len(nodes) == 1 and not n.startswith("unconnected-")} == {}
+
+
+def test_the_cables_shield_reaches_the_case_and_never_0_v(limit):
+    """The LED cable's shield and the static clamp go to the case through one screw; 0 V meets the case on the main board only."""
+    assert set(limit.on("CHASSIS")) == {one(limit, value="CASE STUD"), one(limit, sym="ESD2CAN24"), one(limit, value="LAMP'S PAIR")}
+    assert not limit.refs(sym="NetTie_2")
+
+
+def test_a_rail_that_runs_away_shorts_the_boards_own_supply(limit):
+    """Each rail has its Zener to the one thyristor behind the main board's fuse: 12 V for the 10.5, 5.1 for the 3.3."""
+    scr = one(limit, sym="MCR08B")
+    assert (limit.net[(scr, "1")], limit.net[(scr, "2")]) == ("GND", "CROW")
+    gate = limit.net[(scr, "3")]
+    assert {limit.net[(z, "1")]: limit.parts[z]["value"] for z in limit.refs(sym="D_Zener") if limit.net[(z, "2")] == gate} == {"+10V5": "12V", "+3V3": "5.1V"}
+    series = next(r for r in limit.on("CROW") if r != scr)
+    assert set(limit.ends(series)) == {"CROW", "E15V_IN"}
+
+
+def test_without_the_comparators_supply_the_answer_is_no(limit):
+    """Open outputs pulled up by another supply would say "yes" for any LED once their own chip has none."""
+    for net in ("WINDOW", "PLUGGED"):
+        up = [r for r in limit.refs(sym="R") if net in limit.ends(r)]
+        assert len(up) == 1 and set(limit.ends(up[0])) == {net, "REF25"}
+    assert limit.net[(one(limit, sym="REF3425T"), "4")] == limit.net[(one(limit, sym="TLV1704"), "3")] == "+10V5"
+
+
+def test_no_gate_floats(limit):
+    """Every N-FET that a chip drives has a resistor to 0 V or to a supply at its gate. ON alone has none: its transistor only holds CLEAR down, and floating it can light nothing."""
+    for q in limit.refs(sym="Q_NMOS_GSD"):
+        gate = limit.net[(q, "1")]
+        assert any(limit.ends(r) & {"GND", "+3V3"} for r in limit.refs(sym="R") if gate in limit.ends(r)) or gate == "ON", (q, gate)

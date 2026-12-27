@@ -217,7 +217,7 @@ def _sense(name: str, plus: str, minus: str, ref: str, out: str, vcc: str, gain:
 def part_lines(ref: str, p: Part, seal: Seal, tol: Tol, led_hot: bool, extra: dict) -> str:
     n = {k: nn(v) for k, v in p.pins.items()}
     x = ref.lower()
-    if p.sym == "TestPoint" or p.sym.startswith("Conn_") or p.sym == "ESD2CAN24":
+    if p.sym == "TestPoint" or p.sym.startswith("Conn_") or p.sym in ("ESD2CAN24", "MountingHole_Pad"):
         return ""
     if p.sym == "R":
         if p.dnp and p.value not in seal.ohms():
@@ -247,6 +247,13 @@ def part_lines(ref: str, p: Part, seal: Seal, tol: Tol, led_hot: bool, extra: di
         return f"D{x} {n['2']} {n['1']} pmeg\n"
     if p.sym == "BAT54":
         return f"D{x} {n['1']} {n['3']} bat54\n"
+    if p.sym == "D_Zener":  # 0.7 V forward; a soft knee, as low-voltage ones have: 1 mA some 0.5 V under the nominal figure
+        volts = {"MMSZ5231BT1G": 5.1, "MMSZ5242BT1G": 12.0}[p.mpn]
+        return f"B{x} {n['1']} {n['2']} I = 1m*exp(min((v({n['1']})-v({n['2']})-{volts - 0.5})/0.16,5))-1e-9*exp(min((v({n['2']})-v({n['1']}))/0.04,18))\n"
+    if p.sym == "MCR08B":  # fires at 0.7 V on its gate, holds until its current falls under 3 mA
+        return (f"R{x}g {n['3']} {x}_g 20\nD{x}g {x}_g {n['1']} odio\nV{x} {n['2']} {x}_a 0\n"
+                f"B{x}s 0 {x}_s I = 1m*({_step(n['3'], '0.7', 60)}+0.5*(1+tanh((i(V{x})-3m)/0.5m))-2*v({x}_s))\nC{x}s {x}_s 0 1n\nR{x}s {x}_s 0 1e9\n"
+                f"B{x} {x}_a {n['1']} I = 0.5*(1+tanh(20*(v({x}_s)-0.3)))*{_pos(f"v({x}_a)-v({n['1']})-0.9", 1e-2)}/0.4\n")
     if p.sym == "INA299":
         limiter = "LED_S" in p.pins.values()
         return _sense(x, n["3"], n["4"], n["5"], n["1"], n["6"], tol.gain if limiter else 1.0, tol.ina_offset if limiter else 0.0, extra.get("floor", 0.0))
@@ -321,6 +328,40 @@ def faulted(parts: dict[str, Part], faults: tuple[Fault, ...]) -> tuple[dict[str
     return parts, more
 
 
+#: what stands behind a clamp: (part, pin) whose track from the net's own node is `mm` long; and the capacitors on the supplies
+BEHIND = (("U301", "8"), ("U301", "5"), ("U302", "8"), ("U302", "5"), ("U105", "7"), ("U105", "8"), ("U104", "4"), ("Q204", "3"), ("Q302", "2"))
+SOAK = ("C301", "C305", "C304", "C308")
+TRACK, OWN = 0.8e-9, 1e-9  # H per mm of track; H of a ceramic by itself
+
+
+def laid(parts: dict[str, Part], mm: float) -> tuple[dict[str, Part], str]:
+    """The drawing with tracks: from the clamp to the capacitor `mm`, from there to the chip's pin `mm` again. Each coil has 20 Ohm beside it for its losses."""
+    parts = {r: Part(p.value, p.sym, p.mpn, p.dnp, dict(p.pins)) for r, p in parts.items()}
+    more = ""
+
+    def coil(name: str, a: str, b: str, henry: float) -> None:
+        nonlocal more
+        more += f"Llay{name} {nn(a)} {nn(b)} {henry:.3g}\nRlay{name} {nn(a)} {nn(b)} 20\n"
+    parts["D301"].pins["1"] = "E15V_IN_CLAMP"  # the regulators' clamp, then the capacitors, then the chips
+    coil("d301", "E15V_IN_CLAMP", "E15V_IN", TRACK * mm)
+    for r, k in BEHIND:
+        net = parts[r].pins[k]
+        parts[r].pins[k] = f"{net}_{r}_{k}"
+        coil(f"{r}{k}".lower(), net, parts[r].pins[k], TRACK * mm)
+    for r in SOAK:
+        net = parts[r].pins["1"]
+        parts[r].pins["1"] = f"{net}_{r}"
+        coil(r.lower(), net, parts[r].pins["1"], OWN + TRACK * 1.0)
+    return parts, more
+
+
+def finely(events: tuple[float, ...], h: float) -> str:
+    """Holds the simulator's step to `h` for 3 us after each event and to 10 h for 60 us: a source nobody uses, with a corner at each of these times."""
+    times = sorted({round(e + k * h, 12) for e in events for k in range(int(3e-6 / h) + 1)} | {round(e + 3e-6 + k * 10 * h, 12) for e in events for k in range(int(60e-6 / (10 * h)) + 1)})
+    lines = [" ".join(f"{t:.10g} {i % 2}" for i, t in list(enumerate(times))[k:k + 40]) for k in range(0, len(times), 40)]
+    return "Vfine fine 0 PWL(0 0\n+ " + "\n+ ".join(lines) + ")\nRfine fine 0 1meg\n"
+
+
 @dataclass(frozen=True)
 class Around:
     """Everything beside the board. `driver`: healthy ("amps" at its level), "short" (its 15 V straight through `henry` from `short_at` on), "both", or "none"."""
@@ -333,6 +374,7 @@ class Around:
     cin: float = 100e-6  # the driver's input
     grounded: bool = False  # the driver joins LED minus to 0 V by itself
     volts: float = 15.0
+    sag: str = "0"  # V added to `volts` over time, on both contacts
     box_limit: float = 1.21
     box_latch: float = 0.151
     full: str = "PWL(0 3.3)"
@@ -358,13 +400,20 @@ def deck(parts: dict[str, Part], around: Around, seal: Seal, stop: float, tol: T
         return f"R{name} {near} {far} 10m\n" if not a.cable else f"L{name} {near} {name}_x {a.cable}\nR{name} {name}_x {far} 20m\nR{name}p {near} {far} 100\n"
 
     # J1: the box's switch holds its limit, and stays off once it has done so for 0.15 s; 4.7k at its output
-    text += f"""Vlatch latch_s 0 PWL(0 0 2m {a.volts})
-Rlatch latch_s latch_m 1.5
+    text += f"""Vlatch latch_u 0 PWL(0 0 2m {a.volts})
+Vsag sag 0 {a.sag}
+Blatch latch_s 0 V = max(v(latch_u)+v(sag),0)
+* the main board's self-resetting fuse in J1-3: 1.5 Ohm cold; 2 A opens it in about 10 ms, and its own heat then keeps it open
+Vfuse latch_s fuse_a 0
+Bfuse fuse_a latch_m I = (v(fuse_a)-v(latch_m))/(1.5+300*0.5*(1+tanh(10*(v(fuse_h)-1))))
+Bfuseh 0 fuse_h I = 1u*(27/1.5*i(Vfuse)*(v(fuse_a)-v(latch_m))-5*v(fuse_h))
+Cfuseh fuse_h 0 1u
+Rfuseh fuse_h 0 1e9
 {lead('l1', 'latch_m', 'e15v_latch')}{lead('l2', 'j1_m', 'e15v_sw')}{lead('l3', 'drv_15v', 'drv_in')}{lead('l4', 'led_drv', 'drv_out')}{lead('l5', 'led_a', 'far_a')}Vj1 j1_on 0 {a.j1}
-Bj1 0 j1_m I = v(j1_on)*(1-{_step('j1_lat', '0.5', 20)})*{_low(f'({a.volts}-v(j1_m))/0.2', str(a.box_limit), 0.03)}
+Bj1 0 j1_m I = v(j1_on)*(1-{_step('j1_lat', '0.5', 20)})*{_low(f'({a.volts}+v(sag)-v(j1_m))/0.2', str(a.box_limit), 0.03)}
 Rj1 j1_m 0 4.7k
 Cj1 j1_m 0 100n
-Bj1w j1_busy 0 V = {_step('j1_on', '0.5', 20)}*(1-(1-{_step('j1_lat', '0.5', 20)})*0.5*(1+tanh(40*(v(j1_m)-{a.volts}+0.22*{a.box_limit}))))
+Bj1w j1_busy 0 V = {_step('j1_on', '0.5', 20)}*(1-(1-{_step('j1_lat', '0.5', 20)})*0.5*(1+tanh(40*(v(j1_m)-{a.volts}-v(sag)+0.22*{a.box_limit}))))
 Rj1w j1_busy j1_b 1k
 Cj1w j1_b 0 10n
 Bj1t 0 j1_tim I = 1u*(v(j1_b)-200*(1-v(j1_b))*v(j1_tim))
@@ -439,7 +488,7 @@ def run(text: str, *signals: str, keep: Path | None = None, timeout: int = 20) -
 
 LIGHT = "i(Vled)"
 USUAL = (LIGHT, "v(e15v_sw)", "v(drv_15v)", "v(led_drv)", "v(led_a)", "v(gate)", "v(half)", "v(led_good)", "v(hot_ok)", "v(on)", "v(ask)", "v(hold_n)", "v(over_n)", "v(i_led)",
-         "v(led_limit_thr)", "v(window)")
+         "v(led_limit_thr)", "v(window)", "v(p10v5)", "v(p3v3)", "v(e15v_in)")
 
 
 def between(w: dict[str, list[float]], signal: str, t0: float, t1: float) -> list[float]:

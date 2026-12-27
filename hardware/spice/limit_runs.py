@@ -4,6 +4,7 @@
     python3 hardware/spice/limit_runs.py hold      # the limit held: levels, temperatures, driver's coil, damper, transistor
     python3 hardware/spice/limit_runs.py cases     # start, steps, plug, wrong LED, heat, self-test, the box's switch
     python3 hardware/spice/limit_runs.py window    # what passes the check of the LED; the proof resistor
+    python3 hardware/spice/limit_runs.py surge     # the LED's largest current for microseconds, the simulator's step halved until it no longer matters
     python3 hardware/spice/limit_runs.py pins      # highest and lowest voltage at every chip's pin when a lead is shorted and let go
     python3 hardware/spice/limit_runs.py faults F  # every single fault of every part, one by one; adds to F (json lines) and goes on where it stopped
     python3 hardware/spice/limit_runs.py table F   # docs/hardware/limit-faults.md from F
@@ -21,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import limit as lim  # noqa: E402
-from limit import LIGHT, USUAL, Around, Fault, Led, Seal, Tol, between, deck, mean, run  # noqa: E402
+from limit import LIGHT, USUAL, Around, Fault, Led, Seal, Tol, between, deck, finely, laid, mean, run  # noqa: E402
 
 LEVELS = (0.511, 0.653, 0.870, 1.088, 1.305)
 LIGHT_PER_AMP, WRONG_PER_AMP = 65.0, 200.0
@@ -40,6 +41,22 @@ def drift(amps: float, kelvin: float) -> dict[str, float]:
             "REF3425, 6 ppm/K": 6e-4 * kelvin, "threshold's resistors, 25 ppm/K apart both ways": 50e-4 * kelvin * top / (top + 10e3),
             "OPA192 offset, 0.5 uV/K": 100 * 0.5e-6 * kelvin / (20 * volts), "TLV9062 offset, 2 uV/K": 100 * 2e-6 * kelvin / 2.3,
             "INA299's error with the LED's voltage (80 dB, 0.6 V)": 100 * 0.6 * 10 ** (-80 / 20) / volts}
+
+
+# ---------------------------------------------------------------- peaks count only once the simulator's step no longer matters
+STEPS = (40e-9, 20e-9, 10e-9, 5e-9, 2.5e-9, 1.25e-9)
+
+
+def settled(circuit, events: tuple[float, ...], signals: tuple[str, ...], extremes, allowed) -> tuple[dict, float | None, dict]:
+    """Halves the largest step after each event until no figure moves by more than allowed(name, value). (figures, the step they hold for or None, the last run)."""
+    before: dict = {}
+    for h in STEPS:
+        w = run(circuit(finely(events, h)), *signals, timeout=90)
+        now = extremes(w)
+        if before and all(abs(now[k] - before[k]) <= allowed(k, now[k]) for k in now):
+            return now, h, w
+        before = now
+    return now, None, w
 
 
 # ---------------------------------------------------------------- the limit held
@@ -91,6 +108,10 @@ CASES = {
     "CLEAR while the lamp is on, after heat": (Around(hot="PWL(0 0 0.5 0 0.501 1 0.55 1 0.551 0)", clear="PWL(0 0 6m 0 6.1m 3.3 9m 3.3 9.1m 0 0.6 0 0.601 3.3 0.7 3.3 0.701 0)"), {}),
     "J1-1 off for 0.1 s at 0.5 s": (Around(j1="PWL(0 0 12m 0 12.1m 1 0.5 1 0.5001 0 0.6 0 0.6001 1)"), {"stop": 1.6}),
     "J1-1 off for 1 s at 0.5 s": (Around(j1="PWL(0 0 12m 0 12.1m 1 0.5 1 0.5001 0 1.5 0 1.5001 1)"), {"stop": 2.0}),
+    "15 V rises to 24 V at 0.5 s, driver healthy": (Around(volts=24.0, sag="PWL(0 -9 0.5 -9 0.51 0)"), {}),
+    "15 V rises to 24 V, driver shorts at 0.7 s": (Around(volts=24.0, sag="PWL(0 -9 0.5 -9 0.51 0)", driver="both", short_at="PWL(0 0 0.7 0 0.700001 1)", box_limit=3.0), {}),
+    "15 V at 24 V from the start, wrong LED": (Around(volts=24.0, led=WRONG), {}),
+    "10.5 V gone for 50 ms at 0.5 s": (Around(bench="Vgone gone 0 PWL(0 0 0.5 0 0.5001 1 0.55 1 0.5501 0)\nSgone p10v5 0 gone 0 rail\n.model rail sw(vt=0.5 vh=0.1 ron=0.5 roff=1e8)\n"), {}),
     "15 V at 14.25": (Around(volts=14.25), {}),
     "15 V at 15.75": (Around(volts=15.75), {}),
 }
@@ -169,16 +190,49 @@ def pin_cases() -> dict[str, Around]:
     }
 
 
-def pins(parts: dict) -> list[dict]:
-    """Per chip pin the lowest and highest voltage over all cases, from 5 ms before to the end, against its limits."""
+def surge(parts: dict) -> list[dict]:
+    """The LED's largest current, and how long it is over 1.02 of the limit, when the driver shorts through or a plug meets a charged board: only what the step no longer moves."""
+    pulled = "PWL(0 1 0.4 1 0.4000001 0 0.45 0 0.4500001 1)"
+    jobs = [(f"driver shorts, {amps} A, {1e6 * henry:g} uH, leads {1e6 * cable:g} uH", replace(SHORT, box_limit=3.0, amps=0.92 * amps, henry=henry, cable=cable), amps, (0.4,))
+            for amps in (0.511, 1.088, 1.305) for henry, cable in ((33e-6, 0.0), (4.7e-6, 1e-6))]
+    jobs += [("plug away 50 ms and back, highest level, leads 1 uH", Around(plug=pulled, cable=1e-6), 1.088, (0.4, 0.45)), ("the same at 1.305 A", Around(plug=pulled, cable=1e-6, amps=1.2), 1.305, (0.4, 0.45))]
+
+    def go(job: tuple) -> dict:
+        name, around, amps, events = job
+        kept, more = laid(parts, NEAR)
+
+        def extremes(w: dict) -> dict:
+            last = events[-1]
+            at = [(t, v) for t, v in zip(w["t"], w[LIGHT]) if t >= last]
+            over = [(b[0] - a[0], (a[1] + b[1]) / 2) for a, b in zip(at, at[1:]) if a[1] > 1.02 * amps]
+            return {"peak": max(v for _, v in at), "over_us": 1e6 * sum(dt for dt, _ in over), "charge_mC": 1e3 * sum(dt * v for dt, v in over)}
+        got, h, _ = settled(lambda fine: deck(kept, replace(around, bench=around.bench + more + fine), Seal(amps), events[-1] + 0.02, max_step=5e-5), events, (LIGHT,), extremes,
+                            lambda k, v: max(0.01 * abs(v), {"peak": 0.005, "over_us": 0.5, "charge_mC": 0.001}[k]))
+        return {"case": name, "step_ns": h and round(h * 1e9, 3), **got}
+    return every(go, jobs)
+
+
+NEAR = 5.0  # mm of track between clamp and capacitor, and again between capacitor and pin: the layout's longest
+
+
+def pins(parts: dict, near: float = NEAR) -> list[dict]:
+    """Per chip pin the lowest and highest voltage over all cases, from 5 ms before to the end, against its limits, with the tracks in; the step halved until nothing moves."""
+    parts, tracks = laid(parts, near)
     watch = {(r, p): lim.nn(d.pins[p]) for r, d in parts.items() for p in PINS.get(d.sym, {}) if p in d.pins}
     fets = [r for r, d in parts.items() if d.mpn in FETS]
-    nets = sorted({n for n in watch.values() if n != "0"} | {lim.nn(n) for r in fets for n in parts[r].pins.values()} - {"0"})
+    nets = sorted({n for n in watch.values() if n != "0"} | {lim.nn(n) for r in fets for n in parts[r].pins.values()} - {"0"} | {lim.nn(d.pins[VCC[d.sym]]) for r, d in parts.items() if d.sym in VCC})
+    tight = {n for (r, p), n in watch.items() if isinstance(PINS[parts[r].sym][p][1], (int, float)) and PINS[parts[r].sym][p][1] <= 7}
     worst: dict = {}
 
     def go(item: tuple) -> tuple:
         name, around = item
-        return name, run(deck(parts, around, Seal(1.305), 0.5, max_step=5e-5), LIGHT, *(f"v({n})" for n in nets), timeout=60)
+
+        def extremes(w: dict) -> dict:
+            span = [i for i, t in enumerate(w["t"]) if t > 0.395]
+            return {(n, f.__name__): f(w[f"v({n})"][i] for i in span) for n in nets for f in (min, max)}
+        _, h, w = settled(lambda fine: deck(parts, replace(around, bench=around.bench + tracks + fine), Seal(1.305), 0.5, max_step=5e-5), (0.4, 0.40001, 0.45), (LIGHT, *(f"v({n})" for n in nets)),
+                          extremes, lambda k, v: 0.05 if k[0] in tight else 0.5)
+        return f"{name} (step {h * 1e9:g} ns)" if h else f"{name} (NOT SETTLED)", w
     for name, w in every(go, list(pin_cases().items())):
         span = [i for i, t in enumerate(w["t"]) if t > 0.395]
         for (r, p), net in watch.items():
@@ -224,7 +278,7 @@ def single_faults(parts: dict) -> list[Fault]:
     """Every pin open, every two-ended part shorted, every pair of neighboring pins joined, every output stuck at both ends."""
     out: list[Fault] = []
     for r, d in sorted(parts.items()):
-        if d.sym == "TestPoint" or d.sym == "ESD2CAN24" or (d.dnp and not d.value.startswith("R_")):
+        if d.sym in ("TestPoint", "ESD2CAN24", "MountingHole_Pad") or (d.dnp and not d.value.startswith("R_")):
             continue
         if d.sym.startswith("Conn_"):
             nets: dict[str, list[str]] = {}
@@ -261,7 +315,7 @@ def one_fault(parts: dict, fault: Fault | None) -> dict:
     try:
         w = run(deck(parts, right, Seal(), 0.85, faults=faults), *USUAL)
         got |= {"right": mean(w, LIGHT, 0.40, 0.445), "test": mean(w, LIGHT, 0.52, 0.545), "after": mean(w, LIGHT, 0.80, 0.85), "peak": max(between(w, LIGHT, 0.0, 0.85)),
-                "early_ok": max(between(w, "v(led_good)", 0.03, 0.1)) > 1.6, "early_light": max(between(w, LIGHT, 0.02, 0.1)),
+                "rail10": max(w["v(p10v5)"]), "rail33": max(w["v(p3v3)"]), "early_ok": max(between(w, "v(led_good)", 0.03, 0.1)) > 1.6, "early_light": max(between(w, LIGHT, 0.02, 0.1)),
                 "seen": {k: round(mean(w, f"v({n})", a, b), 3) for k, n, a, b in (("ok", "led_good", 0.40, 0.445), ("cool", "hot_ok", 0.40, 0.445), ("thr", "led_limit_thr", 0.40, 0.445), ("i", "i_led", 0.40, 0.445),
                                                                               ("hold", "hold_n", 0.40, 0.445), ("over", "over_n", 0.40, 0.445), ("i_test", "i_led", 0.52, 0.545), ("thr_test", "led_limit_thr", 0.52, 0.545),
                                                                               ("hold_test", "hold_n", 0.52, 0.545))}}
@@ -290,6 +344,58 @@ def faults(parts: dict, path: Path) -> None:
             out.flush()
 
 
+DARK, HELD = 0.030, 1.10  # A: at most the test current and a margin; the sealed 1.088 A with 1 % over
+
+
+def differs(got: dict, sound: dict) -> list[str]:
+    """What a person or the main board could notice in normal use or in the self-test, against the sound board."""
+    out = []
+    if abs(got["right"] - sound["right"]) > 0.03:
+        out.append("light")
+    for k, v in sound["seen"].items():
+        if abs(got["seen"][k] - v) > (0.8 if k in ("ok", "cool", "hold", "over", "hold_test") else 0.045):
+            out.append({"ok": "LED_OK", "cool": "HOT_OK", "thr": "V_LIM", "i": "I_MON", "hold": "HOLD", "over": "OVER"}.get(k.removesuffix("_test"), k) + (" in the self-test" if k.endswith("_test") else ""))
+    if abs(got["test"] - sound["test"]) > 0.03:
+        out.append("light in the self-test")
+    return out
+
+
+def judge(got: dict, sound: dict) -> tuple[int, str, str]:
+    """(rank, verdict, how it shows). Rank 0: over the limit by itself. 1: a wrong LED lights. 2: over the limit once the driver fails too. 3: held or dark. 9: not simulated."""
+    if "right_error" in got or "wrong_error" in got:
+        return 9, "NOT SIMULATED: no numerics converged", ""
+    shows = ", ".join(differs(got, sound)) or "nothing: hidden"
+    if got["rail10"] > 13.0 or got["rail33"] > 5.5:
+        shows += f"; rail at {got['rail10']:.1f} / {got['rail33']:.1f} V for a moment: chips may be spoiled, and the short across the supply keeps the board dark"
+    if got["right"] > HELD:
+        return 0, "over the limit", shows
+    if got["wrong"] > DARK:
+        return 1, "a wrong LED lights", shows
+    if got["after"] > HELD:
+        return 2, "over the limit once the driver shorts too", shows
+    return 3, "dark" if got["right"] < DARK else "held" if got["after"] > DARK else "dark once the driver shorts", shows
+
+
+def table(path: Path) -> str:
+    rows = {g["fault"]: g for g in map(json.loads, path.read_text().splitlines())}
+    sound = rows.pop("none")
+    judged = [(judge(g, sound), g) for g in rows.values()]
+    count = {k: sum(j[0] == k for j, _ in judged) for k in (0, 1, 2, 3, 9)}
+    hidden = sum(j[2].startswith("nothing") for j, _ in judged)
+    out = ["# The limit board: every single fault, one by one", "",
+           "Welfare item 2. SIMULATED with `hardware/spice/limit_runs.py faults` on the drawing's own netlist and this project's own models of the parts; nothing here is measured. Made by `limit_runs.py table`, not by hand.", "",
+           "Each fault stands in two runs: the right LED at 1.00 A (65 W/m2), with a self-test, and then the driver shorted right through; and a wrong LED (200 W/m2 per ampere), the driver shorting too. "
+           "Light is averaged over 45 ms or more: peaks of microseconds are not in this table.", "",
+           "| Outcome | Faults |", "|---|---|",
+           f"| Over the limit by itself, with a sound driver | {count[0]} |", f"| A wrong LED lights | {count[1]} |", f"| Over the limit once the driver fails too | {count[2]} |",
+           f"| Held at the limit, or dark | {count[3]} |", f"| Not simulated | {count[9]} |", f"| Hidden: neither use nor self-test shows it | {hidden} |", "",
+           "| Fault | Outcome | Right LED, W/m2 | Driver shorted too, W/m2 | Wrong LED, W/m2 | Driver shorted too, W/m2 | Shows in |", "|---|---|---|---|---|---|---|"]
+    num = lambda g, k, f: f"{g[k] * f:.1f}" if k in g else "-"  # noqa: E731
+    for (_, verdict, shows), g in sorted(judged, key=lambda x: (x[0][0] if x[0][0] != 9 else -1, x[1]["ref"], x[1]["fault"])):
+        out.append(f"| {g['fault']} | {verdict} | {num(g, 'right', LIGHT_PER_AMP)} | {num(g, 'after', LIGHT_PER_AMP)} | {num(g, 'wrong', WRONG_PER_AMP)} | {num(g, 'wrong_after', WRONG_PER_AMP)} | {shows} |")
+    return "\n".join(out) + "\n"
+
+
 def main(argv: list[str]) -> int:
     what = argv[0] if argv else ""
     if what == "drift":
@@ -311,8 +417,13 @@ def main(argv: list[str]) -> int:
     elif what == "pins":
         for r in pins(parts):
             print(r)
+    elif what == "surge":
+        for r in surge(parts):
+            print(r, flush=True)
     elif what == "faults":
         faults(parts, Path(argv[1]))
+    elif what == "table":
+        DOC.write_text(table(Path(argv[1])))
     else:
         print(__doc__)
         return 2

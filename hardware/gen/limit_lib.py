@@ -45,7 +45,10 @@ TLV9062 = Part("TLV9062", "U", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "Two opera
                left=(_n("3", "1IN+", IN), _n("2", "1IN-", IN), _n("5", "2IN+", IN), _n("6", "2IN-", IN)),
                right=(_n("8", "V+", PI), _n("1", "1OUT", OUT), _n("7", "2OUT", OUT), _n("4", "V-", PI)))
 BAT54 = Part("BAT54", "D", SOT23, "Schottky diode, 30 V, 200 mA, SOT-23", "onsemi BAT54LT1/D", left=(_n("1", "A", PAS), _n("2", "NC", NC)), right=(_n("3", "K", PAS),))
-PARTS = (INA299, INA301, OPA192, REF3425T, TPS7A4901, TMP302, TLV1704, TLV1702, TLV9062, BAT54, LVC1G74, LVC2G17, TLV803E_R, hub_lib.ESD2CAN24)
+# Littelfuse MCR08BT1/D rev. 7 p.1: 0.8 A, 200 V, 8 A for half a cycle, gate 0.2 mA and 0.8 V at most, holds down to 5 mA at most
+MCR08B = Part("MCR08B", "SCR", "Package_TO_SOT_SMD:SOT-223-3_TabPin2", "Thyristor, 200 V, 0.8 A, sensitive gate, SOT-223", "Littelfuse MCR08BT1/D rev. 7 p.1, pin assignment",
+              left=(_n("2", "A", PAS), _n("3", "G", IN)), right=(_n("1", "K", PAS),))
+PARTS = (MCR08B, INA299, INA301, OPA192, REF3425T, TPS7A4901, TMP302, TLV1704, TLV1702, TLV9062, BAT54, LVC1G74, LVC2G17, TLV803E_R, hub_lib.ESD2CAN24)
 
 
 def library_text() -> str:
@@ -85,10 +88,10 @@ class LimitSheet(BoxSheet):
         return self.bought("Transistor_FET", "Q_PMOS_GSD", "AO3401A", {"1": gate, "2": source, "3": drain}, SOT23, "Q", "AO3401A", _AOS)
 
     def high_side(self, source: str, drain: str, on: str, name: str) -> str:
-        """A P-FET from `source` to `drain`, on while the logic line `on` is high. Two 10 k keep its gate at half the supply: 7.9 V at most, of 12 allowed."""
+        """A P-FET from `source` to `drain`, on while the logic line `on` is high. 10 k and 15 k give its gate 0.4 of the supply: 6 V at 15, and 9.6 of the 12 allowed if the 15 V should rise to 24."""
         q = self.pmos(f"{name}_G", drain, source)
         self.r("10k", source, f"{name}_G")
-        self.r("10k", f"{name}_G", f"{name}_PULL")
+        self.r("15k", f"{name}_G", f"{name}_PULL")
         self.nmos(on, f"{name}_PULL", "GND")
         return q
 
@@ -118,6 +121,9 @@ class LimitSheet(BoxSheet):
     def schottky(self, a: str, k: str) -> str:
         """3 A, 60 V, the type the main board has."""
         return self.bought("Device", "D_Schottky", "PMEG6030EP", {"1": k, "2": a}, "Diode_SMD:D_SOD-128", "D", "PMEG6030EP", "Nexperia USA Inc.")
+
+    def zener(self, a: str, k: str, volts: str, mpn: str) -> str:
+        return self.bought("Device", "D_Zener", volts, {"1": k, "2": a}, "Diode_SMD:D_SOD-123", "D", mpn, "onsemi")
 
     def esd(self, a: str, b: str, to: str) -> str:
         return self.ti(hub_lib.ESD2CAN24, {"1": a, "2": b, "3": to}, "ESD2CAN24DBZRQ1")

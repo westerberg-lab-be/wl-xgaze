@@ -52,8 +52,10 @@ def build(s: LimitSheet) -> None:
     s.ti(TLV1704, {"5": "HALF", "4": "V_LOW", "2": "WINDOW", "7": "V_HIGH", "6": "HALF", "1": "WINDOW", "9": "V_OPEN", "8": "HALF", "14": "PLUGGED",
                    "11": "J1_SEEN", "10": "REF25", "13": "WINDOW", "3": "+10V5", "12": "GND"}, "TLV1704AIPWR")
     s.c("100n", "+10V5", "GND")
-    s.r("10k", "+3V3", "WINDOW")
-    s.r("10k", "+3V3", "PLUGGED")
+    # Pulled up by the reference, which lives from the comparators' own 10.5 V: if that alone is missing, open outputs say "no" instead of "yes", and what was lit goes dark and
+    # stays so. 2.5 V is a high for the two logic chips (2.0 at least).
+    s.r("10k", "REF25", "WINDOW")
+    s.r("10k", "REF25", "PLUGGED")
     s.newline()
 
     s.note("J1-1 IS THERE (over 2.5 V; it must be away for 0.2 to 0.8 s to count as off), then the wait, then the one clock edge. The other half: the limiter holds.")
@@ -81,6 +83,7 @@ def build(s: LimitSheet) -> None:
     s.ti(LVC1G74, {"1": "ASK", "2": "WINDOW", "7": "+3V3", "6": "KEEP", "4": "GND", "5": "LED_GOOD", "3": "TESTING", "8": "+3V3"}, "SN74LVC1G74DCUR")
     s.c("100n", "+3V3", "GND")
     s.r("10k", "LED_GOOD", "GND")
+    s.r("100k", "TESTING", "GND")  # neither gate floats if the 3.3 V alone is missing
     s.r("1k", "LED_GOOD", "LED_OK")
     s.high_side("E15V_COOL", "DRV_15V", "LED_GOOD", "QGOOD")
     s.newline()
