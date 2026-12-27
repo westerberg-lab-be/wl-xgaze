@@ -34,7 +34,7 @@ Then the line passes the lamp's enable: way A's guard AND "this lamp has its 24 
 0.30 A, 8.06k is 1.49 A, and everything on the way is good for 1.5 A. It holds and does not trip. If "held on" fails on, this limit and
 the lamp's own hold the lamp at its steady level. Ahead of it stands the switch of way B, another type. Its slope at the start
 is I(dVdT) x gain / C, whatever the lamp's capacitor is: 4 to 5.5 uA x 23.75 to 25.5 / 1 uF (+-10 %, X7R +-15 % over temperature) = 75 to 183
-V/s, typically 116. So 24 V +-5 % take 0.13 to 0.34 s, typically 0.21, and a lamp's 1470 uF draw 0.11 to 0.27 A. The program holds the trigger
+V/s, typically 116. So 24 V +-5 % take 0.13 to 0.34 s, typically 0.21, and a lamp's 1330 uF, 1600 at most, draw 0.10 to 0.29 A. The program holds the trigger
 low for 0.5 s after switching on.
 """
 

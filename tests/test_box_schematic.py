@@ -967,7 +967,7 @@ def test_a_behavior_lamps_supply_rises_slowly_whatever_its_capacitor_is(box) -> 
         assert box.parts[c]["mpn"] == "GCM188R71E105KA64D"  # X7R, 10 %
         nominal = farads(box.parts[c]["value"])
         slow, fast = 4e-6 * 23.75 / (nominal * 1.1 * 1.15), 5.5e-6 * 25.5 / (nominal * 0.9 * 0.85)
-        assert 25.2 / slow < 0.35 and 1470e-6 * fast < 0.28
+        assert 25.2 / slow < 0.35 and 1600e-6 * fast < 0.30
 
 
 def test_a_short_in_a_lamps_lead_never_pulls_the_limiters_output_far_under_0_v(box) -> None:
@@ -1041,7 +1041,7 @@ def test_a_shorted_wire_at_the_other_switches_outputs(box) -> None:
 
 def test_a_behavior_lamp_gets_its_voltage(box) -> None:
     """COMPUTED: what is left at the lamp's end of 5 m at 0.8 A. The lamp's design asks for 21 V, and no dip under 19. The brick at 24 V - 3 %, chips at the
-    most their sheets give when hot. With all else on it is 20.6 V, 0.4 short: open with the lamp's design; bridging one 0.51 Ohm gives 21.0."""
+    most their sheets give when hot. With all else on it is 20.6 V, accepted by the lamp's design (2026-12-28): a little less steady light."""
     def at_the_lamp(bus: float, hand: float, series: float, lead: float = 0.0345 * 1.1) -> float:  # 0.5 mm2, Ohm/m, warm
         volts = 23.28 - bus * (0.048 + 0.012 + 0.012 + 0.020 + 0.053 + 0.010)  # 1 m of 1 mm2 with plugs, fuse, choke, outer transistor, chip, copper
         volts -= hand * (0.022 + 0.020 + 0.6 * 0.019)  # the resistor before the hand switch, the switch and its wires

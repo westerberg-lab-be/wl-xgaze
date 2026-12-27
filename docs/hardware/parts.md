@@ -258,15 +258,15 @@ UNVERIFIED for both leads (the maker's site did not answer): wiring one to one, 
 **What may run at once:** at the 0.92 A limit, everything, even a motor beside both steady lamps, with 7 % left. **Two lamps set over about 1.1 A each may not be steady while a motor moves, and over about 1.2 A not together at all**; the branches themselves are good for 1.5 A. Motors never move while recording anyway.
 **The lamp's own current must stay under the limit's lowest, 0.86 A**, or the limit does the lamp's work and turns the difference into heat in the box.
 
-**Heat inside, if the driver sat in the same room as everything else, not a measurement:** the lamps' and cameras' power leaves the box. What stays is about 15 W with five cameras and both lamps steady (converters 2, board 2.5, lamp driver 1.5 to 2.5, limit board 0.8, the cameras' resistors 3.6, the input's parts 1.7 at 4.9 A, the lamps' switches 0.6, rest small), 17 W with eight, 1.5 W less when they flash. A case of 440 × 150 × 75 mm has 0.22 m²; at 8 W/m²K that is **about 9 °C above the booth**, 10 with eight cameras. No fan.
+**Heat inside, if the driver sat in the same room as everything else, not a measurement:** the lamps' and cameras' power leaves the box. What stays is about 17.5 W with five cameras and both lamps steady (converters 2, board 2.5, lamp driver 1.5 to 2.5, limit board 0.8, the cameras' resistors 3.6, the input's parts 1.7 at 4.9 A, the lamps' switches 0.6 and the 2 × 0.51 Ω in each lamp's output 1.7 together, the two diodes before the converters 0.4, the 22 mΩ 0.25, rest small), 19.5 W with eight, 3 W less when they flash. A case of 440 × 150 × 75 mm has 0.22 m²; at 8 W/m²K that is **about 10 °C above the booth**, 11 with eight cameras. No fan.
 **The lamp's driver is allowed 40 °C at most** ([Thorlabs 20947-D02](https://media.thorlabs.com/globalassets/items/l/le/led/ledd1b/20947-d02.pdf), p. 15):
 
 | Booth at 25 °C | Air in the box | Left to 40 °C |
 |---|---|---|
-| Recording, five cameras, both behavior lamps steady | 34 °C | 6 |
-| The lamp's limit at work, 13 W more in its transistor on the wall, until a person comes | 41 °C | **1 too many** |
+| Recording, five cameras, both behavior lamps steady | 35 °C | 5 |
+| The lamp's limit at work, 13 W more in its transistor on the wall, until a person comes | 42 °C | **2 too many** |
 
-With a booth of 27 °C, and the limit's transistor at the 16.6 W its own board's document now names, it is worse: a wall of 3 mm aluminum bolted to the frame stays at 33 to 38 °C, **but the air inside is at 44 to 51 °C. The closed box doesn't hold 40 °C.** So the driver gets a room of its own.
+With a booth of 27 °C, and the limit's transistor at the 16.6 W its own board's document now names, it is worse: a wall of 3 mm aluminum bolted to the frame stays at 33 to 38 °C, **but the air inside is at 45 to 52 °C. The closed box doesn't hold 40 °C.** So the driver gets a room of its own.
 
 **The driver's compartment** (COMPUTED): at one end of the case, about 100 × 150 × 75 mm, a solid metal wall to the main room, vents to the booth low and high, 15 cm² open each, under the same sealed cover.
 
@@ -284,7 +284,9 @@ With a booth of 27 °C, and the limit's transistor at the 16.6 W its own board's
 
 ## 11. The case's long side (COMPUTED)
 
-Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; power, 25; five fibers at 14, 70; hand switch, 28: **416 mm**, within the 44 cm the PI agreed to. The driver's compartment has no plug of its own; whether it fits beside the row or behind it, the first placement shows.
+Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; power, 25; five fibers at 14, 70; hand switch, 28: **416 mm**, within the 44 cm the PI agreed to. The driver's compartment has no plug of its own.
+
+**The first placement (28 December, `hardware/box/box.kicad_pcb`, not routed):** the board is 430 × 100 mm with a corner of 102 × 38 mm cut out at the back right, where the driver's own vented compartment stands. The case stays 440 × 150 × 75 mm inside (first estimate). From left to right along the front: power, hand switch, motors, two lamps, plate signals, eight cameras, five fibers.
 
 ## 12. The lamps (sheet `lamps`, WELFARE item 2)
 
@@ -313,7 +315,7 @@ Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; powe
 | Current | 0.92 A, **a placeholder in one resistor**; ±5 % at 1 A by the sheet, and the resistor's 1 %: 0.87 to 0.98 |
 | Slope at the start | 75 to 183 V/s, typically 116: dVdT's 4 to 5.5 µA × 23.75 to 25.5 / 1 µF (±10 %, X7R ±15 %; **X7R, 10 % or better, is a must**). Not set by the lamp or the limit |
 | Time to 24 V ±5 % | 0.13 to 0.34 s, typically 0.21. **The program holds the trigger low for 0.5 s after switching on** |
-| Current into the lamp's 1,470 µF meanwhile | 0.11 to 0.27 A; in the limiter 3.4 W on average and 6.8 W at the peak at worst |
+| Current into the lamp's 1,330 µF meanwhile, 1,600 at most | 0.10 to 0.29 A; in the limiter 3.7 W on average and 7.4 W at the peak at worst |
 
 **Does the lamp really light?** Its current is read without a filter (GPIO41 and 42), 1.8 V per ampere, about 9 % off from 0.1 A on, and under about 50 mA it reads only its own offset (TI's equations 6 and 7). By wl-xspectator's provisional simulation one row of LEDs draws about 0.30 A at a flash's end, two 0.61, at rest about 10 mA: enough to tell a working lamp from a dark one just after each flash. How fast the reading settles is UNVERIFIED.
 
@@ -427,10 +429,12 @@ A shorted lead swings its output **under** 0 V, and a short that empties a suppl
 | The same, output | −0.3 to 62 V | 27.4 V, also with the lead pulled at 0.8 A | **−0.28 V**, lamp's lead shorted (−3.8 as drawn before); −0.8 V in the case below | 1 Ω, two Schottkys at each end |
 | Both LMR36015S, input | −0.3 to 66 V | under 55 V: twice the supply, if the filter weren't damped at all (COMPUTED) | **+5.3 V** (−19 and −22 as drawn before) | Schottky before the filter |
 | REF5050 and the eye lamp's switch, on 15 V | −0.3 to 18 V; 42 V | 15 V | +11.7 V, the 15 V wire shorted | |
-| Eye lamp's switch, output | no limit named; a gate behind 10 kΩ hangs on it, ±20 V | 17.7 V | −3.5 V (−50 without) | Schottky |
+| Eye lamp's switch, output | no limit named | 17.7 V | −3.5 V (−50 without) | Schottky |
+| On that output here: BSS138's gate behind 10 kΩ; a gate's input behind 100 kΩ | ±20 V; −0.5 V or 50 mA | 17.7 V, halved by its divider | −1.8 V at the gate, by the same divider; under 0.04 mA into the input (COMPUTED) | the same |
+| **On its other end: the limit board's 15 V input** | its builder's to hold | **17.7 V** | **−3.5 V**, for microseconds, if the wire is pinched | must bear both |
 | Three Tic T500 | 4.5 to 35 V, reversed as well ([Pololu's guide](https://www.pololu.com/docs/0J71/all), 2026-12-28) | 27.4 V in use | they follow the motors' supply, −22 V | |
 
-- **What stays open:** a hard short right at the board's own terminals behind the hand switch, under 0.3 µH, not in the wire. There the supply falls faster than the limiter blocks the way back (1.5 µs typical by its sheet, 3 taken), and its output sees −0.8 V for under 2 µs. The limiter could be harmed; the lamp's switch before it, 2.0 A, still holds and goes dark for good. After any short there: measure the limit again.
+- **What stays open:** a hard short right at the board's own terminals behind the hand switch, under 0.3 µH, not in the wire. There the supply falls faster than the limiter blocks the way back (1.5 µs typical by its sheet, 3 taken), and its output sees −0.8 V for under 2 µs. The limiter could be harmed; the lamp's switch before it, 2.0 A, still holds and goes dark for good. After any short there: measure the limit again. Two Schottkys already stand at that very pin; the −0.8 V is what they drop at tens of amperes. A resistor before the limiter only takes it to −0.5 V and costs the lamp voltage. **So the cure is mechanical: the hand switch's terminals get a cover, and no bare metal of that supply faces the case** (Task 23, enclosure).
 - **What happens in the limiter at −0.3 V:** a chip has a diode from its ground to each such pin. At −0.28 V that diode, if it is an ordinary one, passes nanoamperes cold and some tens of microamperes at 125 °C (an ASSUMPTION; TI says nothing of it). Amperes flow in the Schottkys. The figure rests on our model of the PMEG6030EP, whose sheet we could not open: 0.1 V more in the diode is 0.1 V more at the pin. To measure on the first board.
 - **A clamp to 0 V on these supplies was left out:** a single part across 24 V could half short and heat with the whole input's power.
 - **For the layout:** the ground pads of the four switches with TI's network aren't on 0 V. Each needs copper of its own for its heat, 0.4 W at 0.98 A and hot.
@@ -442,10 +446,10 @@ The lamp's design asks for 21 V at its own end of the lead at 0.8 A, and never u
 | Resistor in the output | Both lamps, no cameras | Everything on | The other lamp, the motors and a camera start together | Lowest at the limiter |
 |---|---|---|---|---|
 | 2 Ω | 20.4 V | 19.8 V | 19.3 V | −0.25 V |
-| **2 × 0.51 Ω, as drawn** | **21.2 V** | **20.6 V, 0.4 short** | 20.1 V | −0.28 V |
+| **2 × 0.51 Ω, as drawn** | **21.2 V** | **20.6 V** | 20.1 V | −0.28 V |
 | one of them bridged | 21.6 V | 21.0 V | 20.5 V | −0.32 V |
 
-**2 Ω and 21 V exclude each other, with any lead:** it would take more than the lead's own 0.3 V. **Least cross-section of the lamp's lead: 0.5 mm² (AWG 20), 5 m at most.** 1 mm² gives 0.15 V more, so no lead alone closes the last 0.4 V.
+**2 Ω and 21 V exclude each other, with any lead:** it would take more than the lead's own 0.3 V. **Least cross-section of the lamp's lead: 0.5 mm² (AWG 20), 5 m at most.** 1 mm² gives 0.15 V more, so no lead alone closes the last 0.4 V. **Accepted by the lamp's design on 2026-12-28: a little less steady light, no failure.**
 
 ## 15. UNVERIFIED, all in one place
 

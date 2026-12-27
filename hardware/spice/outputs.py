@@ -54,7 +54,7 @@ Dbx 0 mm big
 Rmm mm 0 1e8
 Dl f g sky
 Rg g h 2
-Cb h hb 220u ic={0 if plugged else charged - (2.4 if pulled else 0)}
+Cb h hb 330u ic={0 if plugged else charged - (2.4 if pulled else 0)}
 Rb hb 0 0.2
 Bload h 0 i=0.8*tanh(v(h)/1)
 {MODELS}.options reltol=1e-3 method=gear
