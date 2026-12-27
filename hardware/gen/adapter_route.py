@@ -254,11 +254,11 @@ class Router:
         return bool(set(p.layers) & set(q.layers)) and abs(p.x - q.x) < (p.w + q.w) / 2 - 0.05 \
             and abs(p.y - q.y) < (p.h + q.h) / 2 - 0.05
 
-    def to_plane(self, name: str, widths: tuple[float, ...], clearances=(0.2, 0.15)):
-        """Every surface pad of `name` gets its own short track to a via into the inner planes."""
+    def to_plane(self, name: str, widths: tuple[float, ...], clearances=(0.2, 0.15), only=None):
+        """Every surface pad of `name` gets its own short track to a via into the inner planes; `only` names parts to serve before the rest."""
         holes = [p for p in self.pads if p.net == name and p.drill]
         for p in [p for p in self.pads if p.net == name and not p.drill]:
-            if any(self._touch(p, q) for q in holes):
+            if any(self._touch(p, q) for q in holes) or (p.ref, p.num) in self.joined or (only and p.ref not in only):
                 continue
             for w, clr in [(w, c) for w in widths for c in clearances]:
                 t, v = self.blocked(name, w, clr)

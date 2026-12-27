@@ -222,3 +222,15 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   *We:* `tests/sessions.draw` keeps every late image's exposure on its trigger, and a paced file camera takes its turns by the arrivals the
   file records (by camera time only where it records none), so a late image is late in arrival alone, played either way (2026-12-21). `tests/test_timepeer.py`'s pushed cameras exposed whenever the image before
   had been taken, 2 to 3 ms apart at a stated 1000/s, and read as missed triggers: they are triggered at 200/s now.
+
+## On the boards
+
+- **P70. A capacitor's printed value is not what the converter gets.** The adapter's first draft had one 10 µF 16 V ceramic of size 0805 at its
+  converter, whose sheet asks for 4.7 µF: at 5 V, with tolerance and heat, 3.8 µF were left (COMPUTED from the maker's curve). *We:* the value left
+  at the real voltage is worked out for every ceramic at a regulator or driver, and `tests/test_adapter_schematic.py` holds it (2026-12-27).
+- **P71. A converter that starts pulls the plug harder than its input capacitor does.** Filling 20 µF at the output through the converter drew up to
+  131 µC beyond what USB allows a plug (50 µC). *We:* the output is filled slowly through a resistor and a diode first, and the converter starts
+  0.1 s later (45 µC, COMPUTED; the first unit is to show it, 2026-12-27).
+- **P72. Two sheets that number their parts alike are merged by KiCad without a word.** The shared `hub_common.py` knows no prefixes F, T, JP and K, so
+  two sheets can both write an F1, and one part is lost. *We:* the adapter has one sheet, and a test compares the parts of the program, the
+  netlist and the board, each reference once (2026-12-27).

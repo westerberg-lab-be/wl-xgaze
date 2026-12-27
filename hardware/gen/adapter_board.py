@@ -44,10 +44,10 @@ AT: dict[str, tuple[float, float, float]] = {
     "fuse": (21.5, 11.5, 0),
     "ovp_top": (10.7, 12.65, 270), "ovp_mid": (13.7, 12.65, 90), "ovp_low": (16.7, 12.65, 270), "ovp_clamp": (15.0, 16.6, 0),
     "dvdt": (27.4, 11.6, 0), "ilim": (27.4, 13.4, 0),
-    "buck_l": (33.4, 11.2, 90), "buck": (38.2, 11.0, 0), "buck_in": (35.6, 15.8, 270), "buck_in_b": (32.3, 15.8, 270), "buck_in_100n": (38.3, 14.8, 270),
-    "out_a": (35.7, 6.7, 90), "out_b": (32.4, 6.7, 90), "out_100n": (38.2, 7.3, 90),
+    "buck_l": (33.4, 11.6, 90), "buck": (38.2, 11.4, 0), "buck_in": (35.6, 16.2, 270), "buck_in_b": (32.3, 16.2, 270), "buck_in_100n": (38.3, 15.2, 270),
+    "out_a": (35.7, 7.1, 90), "out_b": (32.4, 7.1, 90), "out_100n": (38.2, 7.7, 90),
     "fb_low": (45.2, 10.0, 0), "fb_top": (45.2, 7.4, 180), "fb_ff": (45.2, 5.5, 180),
-    "vina_100n": (45.2, 12.6, 0), "vina": (45.2, 15.2, 0), "en_hold": (41.6, 15.2, 270), "en_wait": (45.2, 17.0, 0),
+    "vina_100n": (45.2, 12.6, 0), "vina": (45.2, 15.2, 0), "en_hold": (42.0, 15.6, 90), "en_wait": (45.2, 17.0, 0),
     "pre_r": (40.4, 19.4, 0), "pre_d": (45.6, 19.4, 180),
     "bridge": (25.0, 25.0, 0), "vio_1u": (20.0, 27.4, 180), "vdd_100n": (20.0, 29.4, 180), "vdd_1u": (20.0, 31.4, 180),
     "regin": (24.0, 30.4, 270), "rst": (26.0, 30.4, 90), "vpp": (30.6, 24.8, 0), "awake_down": (30.6, 21.8, 0),
@@ -141,9 +141,10 @@ def rules_text() -> str:
   (condition "A.memberOfFootprint('J101') && B.memberOfFootprint('J101')")
   (constraint hole_clearance (min 0.19mm)))
 
-# The bridge's middle pad sits in the ground area whole; its outer vias have no room for four spokes.
-(rule "bridge pad solid"
-  (condition "A.Type == 'Pad' && A.Reference == 'U103' && A.Pad_Number == '25'")
+# The middle pads of the bridge and the converter sit in the ground area whole: their vias have no room for four spokes,
+# and the converter's heat leaves through its pad.
+(rule "middle pads solid"
+  (condition "A.Type == 'Pad' && ((A.Reference == 'U103' && A.Pad_Number == '25') || (A.Reference == 'U102' && A.Pad_Number == '11'))")
   (constraint zone_connection solid))
 
 (rule "edge"
@@ -269,6 +270,7 @@ def route(parts) -> Router:
     r = Router(LENGTH, WIDTH, pads, [(EDGE, mid0 + EDGE, LENGTH - EDGE, mid1 - EDGE),
                                      (SHOULDER + EDGE, RAIL, LENGTH - SHOULDER - EDGE, WIDTH - RAIL)])
     ref = {role: p.ref for role, p in parts.items()}
+    r.to_plane("GND", (0.4, 0.3, 0.2), only={ref["awake_down"]})    # hemmed in once the signals about it are laid
     for net, widths, first in ORDER:
         r.net(net, widths, first=ref.get(first))
     r.net("RTN", (0.4, 0.3, 0.2), first=ref["fuse"])
@@ -300,7 +302,7 @@ def build(parts, folder: Path) -> str:
     ink = Print(solid)
     lines = [ink.fixed(*t) for t in print_lines()]
     at = {role: (AT[role][0], AT[role][1] - 1.7, 0) if role in PAD_TEXT else ink.beside(p.ref, probe.courtyards[p.ref])
-          for role, p in sorted(parts.items(), key=lambda kv: (kv[0] in PAD_TEXT, kv[1].ref))}
+          for role, p in sorted(parts.items(), key=lambda kv: (kv[0] in PAD_TEXT, kv[0] != "buck", kv[1].ref))}
     for role, p in parts.items():
         b.place(*p.footprint.split(":"), p.ref, p.value, *AT[role],
                 pad_nets={n: named[(p.ref, n)] for n in p.nets}, sch_uuid=p.uuid, ref_at=at[role][:2], ref_angle=at[role][2])
