@@ -878,8 +878,15 @@ def test_done_waits_for_the_session_to_be_over(bench):
     assert run.returncode == 1 and "wl-xcon has not said that the session is over: recording 2 has no session_over" in run.stdout, run.stdout
     assert not (session_of(bench) / "DONE").exists() and not (session_of(bench) / "recordings.json").exists() and bench.here() == {}
     assert not list(session_of(bench).glob("DONE*"))
-    with (session_of(bench) / "2" / "events.jsonl").open("a") as events:
-        events.write('{"event":"session_over","who":"console"}\n')
+    # A line added to a closed file is no word: the recorder's own sum of it is held against it.
+    events = session_of(bench) / "2" / "events.jsonl"
+    was = events.read_bytes()
+    events.write_bytes(was + b'{"event":"session_over","who":"console"}\n')
+    run = bench.copy("--session", session_of(bench))
+    assert run.returncode == 1 and "events.jsonl is not what was recorded" in run.stdout and not (session_of(bench) / "DONE").exists(), run.stdout
+    events.write_bytes(was)
+    # What comes after the close comes beside the recordings.
+    beside(bench, "session_over.json")
     run = bench.copy("--session", session_of(bench))
     assert run.returncode == 0 and "DONE written" in run.stdout, run.stdout
     assert files.check_done(session_of(bench), bench.lab) == []
