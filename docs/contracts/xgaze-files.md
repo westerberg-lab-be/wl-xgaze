@@ -142,8 +142,8 @@ finder said of the image itself, so an image that was found too late for its sam
 - 0 where `came` is 0 or nobody looked (judged mark 5). Bits 2 to 7 are 0 today; pass over one that you do not know.
 - **What no bit tells: a wrong spot can be taken for P1, with both bits off and good marks.** Two cases are known, both in simulated eyes:
   - P1 is hidden and another spot stands alone in its place (XY-123).
-  - **Both spots are in view, but so near each other that one spoils the other's fit** (XY-122): two alike 0.21 to 0.29 mm apart, the wrong one seen alone first, P4 in view. Fine was then good and 1.5 to 2 degrees off in 43 of 3600 runs.
-    From 0.3 to 1.0 mm no such value was seen in our tests.
+  - **Two spots are so near each other that they are one patch** (XY-163): two alike 0.06 to 0.10 mm apart. Fine was then good and 0.3 to 0.7 degrees off in some images, about 3 in 100 at 0.08 to 0.10 mm.
+    Two alike from 0.13 to 1.2 mm apart, both in view, gave no wrong fine value in our tests. That is no proof that a real eye never does.
 
 **A lid at rest over part of the pupil** is no blink while P1 and P4 are clearly seen under it: fine is 0 (good) and coarse is
 4 (pupil lost), though `found_*` still has the pupil as far as it was traced. When both are 1, the lid was moving down, or

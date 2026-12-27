@@ -652,7 +652,7 @@ def test_the_one_seen_first_is_not_kept_where_two_share_a_p4(engine, apart):
 @both
 @pytest.mark.parametrize("apart", [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0])
 def test_no_fine_value_beside_a_p1_that_could_have_been_the_other_spot(engine, apart):
-    """XY-122, from 0.3 mm on; nearer it is open. A P1 taken by a guess put fine off too, its mark good. Whichever of the two was seen first, or both at once, and with P4 bright, faint,
+    """XY-122, from 0.3 mm on; nearer ones are in the tests after this one. A P1 taken by a guess put fine off too, its mark good. Whichever of the two was seen first, or both at once, and with P4 bright, faint,
     hidden and back: a fine value is that of the true P1, and where nothing tells the two apart there is none, and `p1_two` says why."""
     cam, rng, state = camera(300, 280), np.random.default_rng(31), State(0.0, 0.0, 5.0, 3.6, -4.0)
     truth = simeyes.truth(cam, EYE, state)
@@ -742,7 +742,7 @@ def test_a_spot_beside_anothers_light_is_neither_left_out_nor_taken(engine, apar
 def test_no_fine_value_is_the_wrong_spots_wherever_the_two_lie(engine, rate_hz):
     """Two spots alike or nearly, 0.15 to 1.2 mm apart, any way round: P4 bright, faint, or hidden and back; the eye at rest, drifting or in a saccade;
     in focus and out of it; either seen first, or both. Nearer than about 0.14 mm the two are
-    one round patch, and a fit that settles on one of them can lie within `P1_OFF_PATCH_MM` of its middle: not told here, and not mended."""
+    one round patch, and a fit that settles on one of them can lie within `P1_OFF_PATCH_MM` of its middle: not told here, and open (XY-163)."""
     cam, rng, right = camera(300, 280), np.random.default_rng(round(rate_hz)), 0
     for k in range(3000 if engine == "cpp" else 240):
         apart = rng.uniform(0.2, 0.32) if k % 2 else rng.uniform(0.15, 1.2)
