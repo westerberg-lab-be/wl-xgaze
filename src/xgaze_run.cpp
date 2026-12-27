@@ -350,7 +350,7 @@ class Between {
     if (got < 0 && errno == EINTR) got = 0;
     Asked& one = writing_->one;
     if (got == 0 && now - one.at_ns < longest_ns_) return;
-    const std::string again = ". The session is closed, and needs no close without over. Once what is in the way is put right, say it again with close and over";
+    const std::string again = ". The session is closed, and needs no close without over. Once what is in the way is put right, say it again with close and over; if no session is open then, with xgaze-track --session-over";
     if (got == 0) {
       late_.push_back(writing_->pid);
       answer(one, no(one, "wl-xcon's word that the session is over was not written in " + std::to_string(longest_ns_ / 1'000'000'000) +

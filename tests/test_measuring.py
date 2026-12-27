@@ -3,11 +3,14 @@ and the compressors' on a development machine. What they measured is nobody's bu
 
 from __future__ import annotations
 
+import subprocess
 import sys
 
 import numpy as np
 import pytest
+from consoles import HIGH, ROOMY, WIDE, videos, wait_for
 from pictures import ROOT, program
+from sessions import camera_file
 
 sys.path.insert(0, str(ROOT / "tools"))
 import cable  # noqa: E402
@@ -63,6 +66,23 @@ def test_a_packer_that_loses_a_pixel_is_no_candidate():
     try_compress.tried(images, try_compress.as_they_are, bytes, bytes, each=False)
     with pytest.raises(SystemExit, match="not what went in"):
         try_compress.tried(images, try_compress.as_they_are, bytes, lambda b: b"\1" + b[1:], each=False)
+
+
+def test_what_a_mac_leaves_beside_the_video_is_no_description(tmp_path):
+    """`._left-0001.json`, a Mac's own notes, has no video of its name. Before, the measurement ended there."""
+    videos(tmp_path)
+    settings = tmp_path / "settings.toml"
+    settings.write_text(f'camera = "{camera_file(tmp_path, WIDE, HIGH, 100.0).name}"\nsetup = 3\nnumber = 14\n{ROOMY}', encoding="utf-8")
+    (tmp_path / "one").mkdir()
+    (tmp_path / "storage").mkdir()
+    run = subprocess.Popen([program("xgaze-measure"), "write", "--seconds", "3", "--settings", settings, "--left", tmp_path / "left.ximg", "--right",
+                            tmp_path / "right.ximg", "--session", tmp_path / "one" / "xgaze", "--storage", tmp_path / "storage", "--file-seconds", "1", "--reuse", "no"],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    video = tmp_path / "storage" / "written" / "1" / "video"
+    wait_for(video.is_dir)
+    (video / "._left-0001.json").write_bytes(b"\0\5\x16\7\0\2\0\0Mac OS X        ")
+    _, said = run.communicate(timeout=60)
+    assert run.returncode == 0 and "the count is true" in said, said
 
 
 @pytest.mark.long
