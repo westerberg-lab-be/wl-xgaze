@@ -68,8 +68,11 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 | `running` | Who answers | What else |
 |---|---|---|
 | "running" | The tracker | [Everything](control.md#state). `reason` is why it was last started again, empty if never |
-| "restarting" | `xgaze-run`; and the tracker, until its first sample | From `xgaze-run`: `run` null, `newest_pulse` and `newest_age_ms` of the last sample there was, `recording` null, `warnings`. **The other names are not there** |
+| "restarting" | `xgaze-run`; and the tracker, until its first sample | From `xgaze-run`: `run` null, `newest_pulse` and `newest_age_ms` of the last sample there was, `recording` null, `open` with the session that goes on with the next tracker, `recorded` false, or null, `warnings`. **The other names are not there** |
 | "stopped" | `xgaze-run` | The same |
+
+`xgaze-run` also answers in the place of a tracker that runs and does not answer (`--answer-within`), with those same names and `running` "running". `open` is then what the
+tracker last kept for a restart, `recorded` included; a session whose files are being closed is not in it.
 
 **"running" is the tracker's own word, and can be up to 1 s old in effect:** a program that has just frozen is found out by its missing samples. So
 wl-xcon starts no trial on this word alone, but on samples that come.
