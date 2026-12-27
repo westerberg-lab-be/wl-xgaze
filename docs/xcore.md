@@ -28,7 +28,9 @@ outline by `session_bytes`, or all by `storage_bytes` with `one_drive`.
 - Two numbers, each with its warning: `video_hours(keep)` and `video_low()`, until video would stop; `session_hours()` and `session_low()`, until rows are lost. `hours_left(keep)` is the lesser, as before.
 - `SpaceState` is one word for a summary, from `state()`, now a function. Its numbers are no order: never compare it with `<` or `>=`.
 - `Needs::outline` and `SpaceLimits::outline_hours` have their places; the first is 0 until the outline is written.
-- What needs nothing (0 bytes a second) lasts for ever, infinity, and is never given up. **Several video drives have a `Space` each**, with the same `session_bytes` and the rows' whole need in all; the header says how.
+- What needs nothing (0 bytes a second) lasts for ever, infinity, and is never given up. **Several video drives have a `Space` each**, with the same `session_bytes` and the rows' whole need in all; the header says how. Several streams on one drive are one `Space`, their needs added up.
+- Look at each drive on a thread of its own: one that hangs must not silence the others. Volumes that share one pool look like two drives.
+- `condense_minutes` 0, `condensed_part` 1, `for_now` and `condensed_more` 0 mean: never condensed.
 
 ## Using it
 ```cmake

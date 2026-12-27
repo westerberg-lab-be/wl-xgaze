@@ -51,6 +51,7 @@ using namespace std::chrono_literals;
 
 constexpr const char* kMark = "xgaze-lab-storage.json";
 constexpr const char* kPatches = "patches.bin";  // in the session's folder
+constexpr std::array kSummed{"live.bin", "events.jsonl", "settings.jsonl", "exchanges.bin", kPatches};  // each has its sum in live.json's `closed`
 constexpr const char* kLog = "copies.jsonl";
 constexpr const char* kDone = "DONE";
 constexpr const char* kRecordings = "recordings.json";
@@ -753,7 +754,8 @@ class Copying {
   }
 
   /// A file's bytes as they lie, and their BLAKE3, read now; `sum`, if given, has what the recorder's own sum is compared with.
-  static Json hashed(int folder, const std::string& name, Sum* sum = nullptr) {
+  /// A session that begins meanwhile ends it: patches may be many minutes' reading.
+  Json hashed(int folder, const std::string& name, Sum* sum = nullptr) {
     const Descriptor file(file_in(folder, name));
     struct stat is;
     if (!file || fstat(file.get(), &is) != 0 || !S_ISREG(is.st_mode)) throw Over{name + ": cannot be read for its sum: " + in_words(errno)};
@@ -764,6 +766,7 @@ class Copying {
     Crc32 crc;
     try {
       while (const std::size_t got = read_from(file.get(), bytes)) {
+        go_on();
         const auto some = std::span<const std::byte>(bytes).first(got);
         hash.add(some), size += got;
         if (sum) crc.add(some);
@@ -905,18 +908,20 @@ class Copying {
       one["state"] = "whole", one["why"] = nullptr, one["recording"] = id;
       one["closed"] = live->contains("closed") && live->at("closed").is_object();
       Json here = Json::object();
-      std::optional<Sum> patches;  // as they are now
+      std::map<std::string, Sum> now;  // of those that the recorder summed as it closed them
       hash_all(folder.get(), "", here, [](const std::string&) { return true; }, [&](int in, const std::string& file, const std::string& path) {
         go_on();
-        return hashed(in, file, path == kPatches ? &patches.emplace() : nullptr);
+        return hashed(in, file, std::find(kSummed.begin(), kSummed.end(), path) != kSummed.end() ? &now[path] : nullptr);
       });
-      // They are no longer copied and compared by themselves, so this is where one that is gone or damaged is seen: DONE would list it as it is.
-      if (!patches) return not_done("recording " + name + ": " + kPatches + " is not there");
-      if (one["closed"].get<bool>()) {
-        const Json said = live->at("closed").value(kPatches, Json::object());  // null: not all of them could be written, and the events say so
+      // Nobody copies and compares these, so this is where one that is gone or damaged is seen: DONE would list it as it is.
+      for (const std::string file : kSummed) {
+        if (!now.contains(file)) return not_done("recording " + name + ": " + file + " is not there");
+        if (!one["closed"].get<bool>()) continue;
+        const Json said = live->at("closed").value(file, Json::object());
+        if (said.is_null() && file == kPatches) continue;  // not all of them could be written, and the events say so
         const std::optional<Sum> sum = said.is_object() ? sum_of(said) : std::nullopt;
-        if (!said.is_null() && !sum) return not_done("recording " + name + ": nothing says what its " + kPatches + " held when it was recorded");
-        if (sum && !(*sum == *patches)) return not_done("recording " + name + ": " + kPatches + " is not what was recorded: it was changed, cut or damaged since");
+        if (!sum) return not_done("recording " + name + ": nothing says what its " + file + " held when it was recorded");
+        if (!(*sum == now[file])) return not_done("recording " + name + ": " + file + " is not what was recorded: it was changed, cut or damaged since");
       }
       std::string path;
       for (const std::string& part : (*r)->path) path += (path.empty() ? "" : "/") + part;

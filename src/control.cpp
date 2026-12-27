@@ -603,36 +603,45 @@ struct Control::Work {
             {"trouble", of.recorder->trouble()}};
   }
 
-  // The drive that video goes to --------------------------------------------------------------------------------------
+  // The drives ----------------------------------------------------------------------------------------------------------
 
-  /// As it was last seen. **Nothing here asks the drive.** Before a session nobody knows yet which drive its folder will be on: it is then
-  /// judged as if measurements went where video goes.
+  /// As they were last seen. **Nothing here asks a drive.** Before a session nobody knows yet which drive its folder will be on: it is then
+  /// judged as if measurements went where video goes. **During one each drive is judged by its own age**: what became of video's hides
+  /// nothing of the measurements'.
   struct Storage {
-    std::optional<Space> space;  // none: not known, or not known any more
+    std::optional<Space> space;  // none: not known; never during a session
+    bool video = false, rows = false;  // whether its numbers of that drive are of now
     std::optional<std::uint64_t> waiting;
-    std::string trouble;
+    std::vector<std::string> trouble;
   };
   Storage storage() const {
     Storage out;
     if (!drive) return out;
     const StorageWatch::Seen seen = drive->seen();
-    if (seen.quiet_s > parts.drive_s) {
-      out.trouble = "the drive that video goes to has not answered for " + short_(std::floor(seen.quiet_s)) + " s";
-      return out;
-    }
-    if (seen.looked && !seen.free_bytes) {
-      out.trouble = "the folder that video goes to is not there";
-      return out;
-    }
-    out.waiting = seen.waiting;
+    const auto silent = [this](double quiet_s) { return quiet_s > parts.drive_s; };
+    const auto not_answered = [](const std::string& which, double quiet_s) { return which + " has not answered for " + short_(std::floor(quiet_s)) + " s"; };
+    if (silent(seen.quiet_s)) out.trouble.push_back(not_answered("the drive that video goes to", seen.quiet_s));
+    else if (seen.looked && !seen.free_bytes) out.trouble.push_back("the folder that video goes to is not there");
+    else out.waiting = seen.waiting;
     if (recording) {
       out.space = recording->recorder->space();
-    } else if (seen.free_bytes) {  // for a session opened now: condensed, as real sessions are (PI, 2026-12-13)
+      out.video = out.trouble.empty();
+      const Recorder::DriveSeen rows = recording->recorder->rows_drive();
+      const bool one = out.space->needs.one_drive;
+      out.rows = rows.there && !silent(rows.quiet_s) && !(one && silent(seen.quiet_s));
+      // One drive that stands still is told of once.
+      if (silent(rows.quiet_s) && !(one && silent(seen.quiet_s))) {
+        out.trouble.push_back(not_answered(one ? "the drive that measurements go to" : "the measurements' drive", rows.quiet_s) + ". Rows wait in memory, for less than a minute; then THEY ARE LOST");
+      } else if (!rows.there) {
+        out.trouble.push_back("the session's folder is not there: ROWS ARE LOST");
+      }
+    } else if (out.trouble.empty() && seen.free_bytes) {  // for a session opened now: condensed, as real sessions are (PI, 2026-12-13)
       const auto free = static_cast<double>(*seen.free_bytes);
       out.space = Space{.needs = needs_of(setup, parts.limits), .limits = setup.space, .storage_bytes = free, .session_bytes = free};
       out.space->kept.how = Keep::condensed;
       out.space->room_left = out.space->room_leaves();
       out.space->was_low = out.space->video_low();
+      out.video = true;
     }
     return out;
   }
@@ -645,9 +654,9 @@ struct Control::Work {
   }
   /// Null before a session: which drive its folder will be on is not known.
   Json measurements_hours_left(const Storage& of) const {
-    return of.space && recording ? rounded(of.space->session_hours(), 2) : Json(nullptr);
+    return of.space && of.rows ? rounded(of.space->session_hours(), 2) : Json(nullptr);
   }
-  /// What is kept, each by itself, whoever let the rest go. Null before a session.
+  /// What is kept, each by itself, whoever let the rest go. Null before a session, and known without the drives during one.
   Json kept_of(const Storage& of) const {
     if (!of.space || !recording) return nullptr;
     const StillKept& kept = of.space->kept;
@@ -661,7 +670,7 @@ struct Control::Work {
 
   /// What a person should know of it, in words.
   void warn_of(const Storage& of, Json& warnings) const {
-    if (!of.trouble.empty()) warnings.push_back(of.trouble);
+    for (const std::string& one : of.trouble) warnings.push_back(one);
     // Each drive has a warning of its own, and says which it is where there are two.
     const bool two = recording && of.space && !of.space->needs.one_drive;
     if (recording) {
@@ -682,12 +691,12 @@ struct Control::Work {
       }
     }
     if (!of.space) return;
-    if (recording && of.space->session_low()) {
+    if (of.rows && of.space->session_low()) {
       warnings.push_back("ROWS ARE LOST SOON: " + std::string(two ? "the measurements' drive" : "the drive") + " has room for only " + hours(of.space->session_hours()) + " more of measurements");
     }
     // Judged by what is kept: before a session, condensed, as a session opened now keeps. Full video is for short bursts, and what
     // fits of it is said beside, not warned of.
-    if (!of.space->video_low()) return;
+    if (!of.video || !of.space->video_low()) return;
     if (!recording) {
       warnings.push_back("the drive has room for only " + hours(of.space->hours_left(Keep::condensed)) + " of condensed video, which a session keeps (" +
                          hours(of.space->hours_left(Keep::full)) + " of full, for bursts)" + that_wait(of));
@@ -1246,7 +1255,7 @@ struct Control::Work {
     if (!(planned > 0 && planned <= kLongestSessionH)) throw No("hours is how long the session is planned for, above 0 to " + short_(kLongestSessionH) + ", not " + short_(planned));
     if (!drive) throw No("this program was not told where video goes, and records nothing");
     const Storage there = storage();
-    if (!there.trouble.empty()) throw No(there.trouble);
+    if (!there.trouble.empty()) throw No(there.trouble.front());
     if (!there.space) return {{"stage", "collecting"}, {"seconds_left", rounded(setup.space.look_s, 1)}};
     const double full = there.space->hours_left(Keep::full), condensed = there.space->hours_left(Keep::condensed);
     const double video = std::max(there.space->video_hours(Keep::full), there.space->video_hours(Keep::condensed));
@@ -1260,6 +1269,8 @@ struct Control::Work {
       warnings.push_back("measurements fit for only " + hours(there.space->session_hours()) + (there.space->needs.one_drive ? "" : " on their drive") + plan + ". After that ROWS ARE LOST");
     }
     return {{"stage", "ready"}, {"seconds_left", 0}, {"hours", planned}, {"fits", {{"full", full >= planned}, {"condensed", condensed >= planned}}},
+            {"video_fits", {{"full", there.space->video_hours(Keep::full) >= planned}, {"condensed", there.space->video_hours(Keep::condensed) >= planned}}},
+            {"measurements_fit", there.rows ? Json(there.space->session_hours() >= planned) : Json(nullptr)},
             {"hours_left", hours_left(*there.space)}, {"video_hours_left", video_hours_left(*there.space)},
             {"measurements_hours_left", measurements_hours_left(there)}, {"waiting_for_nas", there.waiting ? Json(*there.waiting) : Json(nullptr)}, {"warnings", warnings}};
   }
@@ -1502,9 +1513,11 @@ struct Control::Work {
     if (trouble_kept) warnings.push_back("what a restart goes on with could not be kept: too long");
     out["last_recording"] = last;
     const Storage there = storage();
-    out["storage"] = {{"free_gb", there.space ? rounded(there.space->storage_bytes / 1e9, 1) : Json(nullptr)},
-                      {"hours_left", there.space ? hours_left(*there.space) : Json(nullptr)},
-                      {"video_hours_left", there.space ? video_hours_left(*there.space) : Json(nullptr)},
+    // `hours_left` is the lesser of two, so it needs both.
+    const bool both_known = there.video && (there.rows || !recording);
+    out["storage"] = {{"free_gb", there.video ? rounded(there.space->storage_bytes / 1e9, 1) : Json(nullptr)},
+                      {"hours_left", both_known ? hours_left(*there.space) : Json(nullptr)},
+                      {"video_hours_left", there.video ? video_hours_left(*there.space) : Json(nullptr)},
                       {"measurements_hours_left", measurements_hours_left(there)},
                       {"kept", kept_of(there)},
                       {"step", there.space ? Json(step_of(there.space->state())) : Json(nullptr)},

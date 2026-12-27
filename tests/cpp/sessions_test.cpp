@@ -54,6 +54,7 @@ struct Program {
   std::atomic<std::uint64_t> measurements{std::uint64_t{1} << 60};  // on the measurements' drive, where there are two
   std::atomic<bool> two{false};
   std::atomic<bool> gone{false}, still{false};              // it is not there; it answers nobody
+  std::atomic<bool> measurements_still{false};              // the same of the measurements' drive, where there are two
   std::atomic<bool> stalled{false};                         // the recorder's own thread stands still, as on a drive that does
   const Picture picture = eye();
   std::uint64_t pulse = 0;
@@ -81,8 +82,9 @@ struct Program {
     parts.drive_s = 0.2;
     parts.kept = kept, parts.lamp = lamp, parts.motors = motors, parts.box = box;
     parts.limits.free_bytes = [this](const std::string& where) -> std::optional<std::uint64_t> {
-      while (still) std::this_thread::sleep_for(1ms);
-      if (two && where.find("/storage") == std::string::npos) return measurements.load();
+      const bool rows = two && where.find("/storage") == std::string::npos;
+      while (rows ? measurements_still : still) std::this_thread::sleep_for(1ms);
+      if (rows) return measurements.load();
       return gone ? std::nullopt : std::optional(free.load());
     };
     if (two_drives) parts.limits.one_drive = false;
@@ -93,7 +95,7 @@ struct Program {
     control = std::make_unique<Control>(std::move(parts));
   }
   ~Program() {
-    still = false, stalled = false;
+    still = false, measurements_still = false, stalled = false;
     if (left) left->end("end of file"), right->end("end of file");
   }
 
@@ -1584,6 +1586,66 @@ TEST(Storage, a_video_drive_that_fills_leaves_patches_alone) {
   EXPECT_GT(fs::file_size(fs::path(program.places("a").session) / "1" / "patches.bin"), 0U);
 }
 
+/// The rows' drive is told of whatever becomes of the other one during a session.
+TEST(Storage, a_video_drive_that_is_gone_or_silent_hides_nothing_of_the_measurements) {
+  for (const bool silent : {false, true}) {
+    Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true);
+    const auto storage = [&] { return program.state()["storage"]; };
+    program.images(3);
+    ASSERT_TRUE(program.open("a")["ok"]);
+    (silent ? program.still : program.gone) = true;
+    ASSERT_TRUE(comes([&] { return says(program.state(), silent ? "the drive that video goes to has not answered for" : "the folder that video goes to is not there"); }));
+    program.measurements = static_cast<std::uint64_t>(needs().rows * 7 * 3600) + (1 << 20);
+    EXPECT_TRUE(comes([&] { return storage()["measurements_hours_left"] == 7.0; })) << program.state();
+    EXPECT_TRUE(comes([&] { return storage()["kept"] == Json{{"video", "full"}, {"patches", false}}; })) << program.state();
+    EXPECT_EQ(storage()["step"], "no patches");
+    for (const char* const name : {"free_gb", "hours_left", "video_hours_left", "waiting_for_nas"}) EXPECT_TRUE(storage()[name].is_null()) << name;
+    EXPECT_TRUE(says(program.state(), "no patches are kept any more: ")) << program.state()["warnings"];
+    EXPECT_FALSE(says(program.state(), "only measurements are kept")) << "that is what one drive would say";
+    program.measurements = static_cast<std::uint64_t>(needs().rows * 1800) + (1 << 20);
+    EXPECT_TRUE(comes([&] { return says(program.state(), "ROWS ARE LOST SOON: the measurements' drive has room for only 0.5 h more"); })) << program.state()["warnings"];
+    program.gone = false, program.still = false;
+    program.close();
+  }
+}
+
+/// And the other way round.
+TEST(Storage, a_measurements_drive_that_stands_still_is_told_of) {
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true);
+  const auto storage = [&] { return program.state()["storage"]; };
+  program.images(3);
+  ASSERT_TRUE(program.open("a")["ok"]);
+  ASSERT_TRUE(comes([&] { return storage()["measurements_hours_left"].is_number(); }));
+  program.measurements_still = true;
+  EXPECT_TRUE(comes([&] { return says(program.state(), "the measurements' drive has not answered for"); })) << program.state();
+  EXPECT_FALSE(says(program.state(), "the drive that video goes to")) << program.state()["warnings"];
+  for (const char* const name : {"measurements_hours_left", "hours_left"}) EXPECT_TRUE(storage()[name].is_null()) << name;
+  EXPECT_TRUE(storage()["video_hours_left"].is_object());
+  program.free = static_cast<std::uint64_t>(59 * needs().video);
+  EXPECT_TRUE(comes([&] { return storage()["kept"]["video"] == "none"; })) << program.state();
+  program.measurements_still = false;
+  program.close();
+}
+
+/// `fits` is of both drives; which one is short is said beside it.
+TEST(Storage, a_check_says_which_drive_is_short) {
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true);
+  const auto check = [&](double planned) { return program.ask("check", {{"what", "storage"}, {"hours", planned}}); };
+  program.images(3);
+  ASSERT_TRUE(comes([&] { return check(3)["stage"] == "ready"; }));
+  EXPECT_TRUE(check(3)["measurements_fit"].is_null()) << "nobody knows their drive yet";
+  ASSERT_TRUE(program.open("a")["ok"]);
+  program.measurements = static_cast<std::uint64_t>(needs().rows * 7 * 3600) + (1 << 20);
+  ASSERT_TRUE(comes([&] { return program.state()["storage"]["measurements_hours_left"] == 7.0; }));
+  Json said = check(9);
+  EXPECT_EQ(said["fits"], (Json{{"full", false}, {"condensed", false}})) << said;
+  EXPECT_EQ(said["video_fits"], (Json{{"full", true}, {"condensed", true}})) << said;
+  EXPECT_EQ(said["measurements_fit"], false) << said;
+  program.measurements = std::uint64_t{1} << 60, program.free = static_cast<std::uint64_t>((60 + 2 * 3600) * needs().video) + (1 << 20);
+  ASSERT_TRUE(comes([&] { return (said = check(3))["measurements_fit"] == true && said["video_fits"]["full"] == false; })) << said;
+  program.close();
+}
+
 TEST(Storage, a_persons_own_word_is_shown_and_is_no_warning) {
   Program program;
   program.images(3);
@@ -1637,7 +1699,8 @@ TEST(Storage, a_drive_that_stands_still_keeps_no_answer_and_no_sample) {
     for (int k = 0; k < 50; ++k) {
       const Json state = program.state();
       ASSERT_TRUE(state["ok"]);
-      for (const char* const name : {"free_gb", "hours_left", "video_hours_left", "measurements_hours_left", "kept", "step", "waiting_for_nas"}) EXPECT_TRUE(state["storage"][name].is_null()) << name;
+      for (const char* const name : {"free_gb", "hours_left", "video_hours_left", "measurements_hours_left", "waiting_for_nas"}) EXPECT_TRUE(state["storage"][name].is_null()) << name;
+      EXPECT_EQ(state["storage"]["kept"].is_null(), state["recording"].is_null()) << "what a session keeps is known without the drive";
       program.images(1);
     }
     // A limit to end a test that has gone wrong, and no claim about speed: one that waited would never have come here.

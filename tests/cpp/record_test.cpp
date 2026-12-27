@@ -751,6 +751,81 @@ TEST(Log, one_that_gives_way_is_whole_at_the_end) {
   EXPECT_EQ(rows.owed(), 60 * kRow);
 }
 
+/// A drive that takes one row in each write, and a while for it.
+std::pair<std::size_t, int> one_row_slowly(int fd, std::span<const std::byte> bytes) noexcept {
+  std::this_thread::sleep_for(2ms);
+  return write_to(fd, bytes.first(std::min<std::size_t>(bytes.size(), 1024)));
+}
+std::pair<std::size_t, int> refuses_all(int, std::span<const std::byte>) noexcept { return {0, EIO}; }
+
+/// At the end the rows have as long as the drive goes on taking them, however slowly: only a drive that takes nothing ends it.
+TEST(Log, a_close_waits_for_a_slow_drive_that_goes_on) {
+  const Folder folder;
+  constexpr std::size_t kRow = 1024;
+  const std::string row(kRow, 'r');
+  Log rows(folder.at, "live.bin", kRow, 256 * kRow, 0.02), refused(folder.at, "events.jsonl", kRow, 256 * kRow, 0.02);
+  rows.keep(), refused.keep();
+  rows.writes_with(one_row_slowly), refused.writes_with(refuses_all);
+  for (int k = 0; k < 200; ++k) ASSERT_TRUE(rows.put(row) && refused.put(row));
+  rows.finish();  // 400 ms at the least, and the limit without a write is 60
+  EXPECT_EQ(rows.lost(), 0U);
+  EXPECT_TRUE(rows.whole());
+  refused.finish();
+  EXPECT_EQ(refused.lost(), 200U) << "and it does end";
+}
+
+/// Video that hangs at the close costs no sum of the rows' and patches': those are closed first, and the rest when the drive answers.
+TEST(Recorder, video_that_hangs_at_the_close_keeps_no_rows_open) {
+  const Folder folder;
+  std::atomic<bool> stands{false};
+  RecordLimits limits = roomy();
+  limits.retry_s = 0.05;
+  limits.refuse_video = [&](Eye, std::uint64_t) {
+    while (stands) std::this_thread::sleep_for(1ms);
+    return false;
+  };
+  Rig rig(folder, limits);
+  rig.pulses(0, 500);
+  stands = true;
+  rig.pulses(500, 600);
+  rig.recorder.close();
+  const auto closed = [&] {
+    const Json about = Json::parse(text(folder.session() / "live.json"), nullptr, false);
+    return about.is_object() && about["closed"].is_object() ? about["closed"] : Json();
+  };
+  EXPECT_TRUE(comes([&] { return !closed().is_null(); }));
+  const Json said = closed();
+  if (!said.is_null()) {
+    for (const char* const file : {"live.bin", "events.jsonl", "settings.jsonl", "exchanges.bin", "patches.bin"}) EXPECT_TRUE(said[file].is_object()) << file;
+    EXPECT_EQ(said["rows"], 600);
+    EXPECT_EQ(said["patches"], 600);
+  }
+  EXPECT_FALSE(rig.recorder.wait(0s)) << "the video is not there yet";
+  EXPECT_NE(text(folder.session() / "events.jsonl").find("\"event\":\"video_unfinished\""), std::string::npos);
+  stands = false;
+  EXPECT_TRUE(rig.end()) << "it came after all, and all of it";
+  EXPECT_EQ(rig.recorder.counts().eyes[0].images + rig.recorder.counts().eyes[0].lost, 600U);
+  EXPECT_TRUE(Json::parse(text(folder.storage() / "storage.json"))["closed"].is_object());
+}
+
+/// The video drive goes in the middle of a recording. Rows and patches go on to its end, and are closed with their sums.
+TEST(Recorder, a_video_drive_lost_during_a_recording_costs_no_row_and_no_patch) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.one_drive = false, limits.retry_s = 0.05;
+  Rig rig(folder, limits);
+  rig.pulses(0, 1000);
+  fs::remove_all(folder.storage());
+  rig.pulses(1000, 3000);
+  EXPECT_FALSE(rig.end()) << "the video is not whole";
+  const Json said = Json::parse(text(folder.session() / "live.json"))["closed"];
+  ASSERT_TRUE(said.is_object());
+  EXPECT_EQ(said["rows"], 3000);
+  EXPECT_EQ(said["patches"], 3000);
+  EXPECT_EQ(said["patches_lost"], 0);
+  EXPECT_EQ(said["patches.bin"]["bytes"], fs::file_size(folder.session() / "patches.bin"));
+}
+
 /// Not only when the next image kept for now is written: after the last of those may come images kept for good, near a loss,
 /// and then no video at all. What was kept for now and was older than the session's last part by then held the drive until
 /// the session ended, and measurements that had found no room found it only then (XY-070).

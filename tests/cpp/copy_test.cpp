@@ -483,6 +483,7 @@ TEST(Space, what_waits_to_be_written_counts_as_taken) {
 struct TwoDrives {
   Folder folder;
   std::atomic<std::uint64_t> videos{std::uint64_t{1} << 50}, measurements{std::uint64_t{1} << 50};
+  std::atomic<bool> videos_still{false}, measurements_still{false};  // that drive answers nobody
   SteppedClock clock{1'000'000'000};
   std::unique_ptr<Recorder> recorder;
   std::unique_ptr<Feed> feed;
@@ -491,7 +492,11 @@ struct TwoDrives {
   TwoDrives() {
     RecordLimits limits;
     limits.one_drive = false;
-    limits.free_bytes = [this](const std::string& where) { return where.starts_with(folder.session().string()) ? measurements.load() : videos.load(); };
+    limits.free_bytes = [this](const std::string& where) {
+      const bool rows = where.starts_with(folder.session().string());
+      while (rows ? measurements_still : videos_still) std::this_thread::sleep_for(1ms);
+      return rows ? measurements.load() : videos.load();
+    };
     xgaze::Setup setup = plain_setup(1000, 32, 32);
     setup.space.look_s = 0.001;
     recorder = std::make_unique<Recorder>(folder.places(), setup, Keep::full, limits, clock);
@@ -545,6 +550,66 @@ TEST(Space, what_waits_counts_against_the_drive_it_goes_to) {
   while (!recorder.wait(1s)) {
   }
   EXPECT_EQ(recorder.counts().patches, 600U);
+}
+
+/// Each is looked at by a thread of its own: one that answers nobody must not keep what is due for the other.
+TEST(Space, one_drive_hangs_while_the_other_fills) {
+  {
+    TwoDrives at;
+    at.pulses(100);
+    const Space::Needs needs = at.recorder->space().needs;
+    at.videos_still = true;
+    std::this_thread::sleep_for(50ms);  // the look at it is under way
+    at.measurements = static_cast<std::uint64_t>(needs.rows * 8 * 3600) - 1'000'000;
+    EXPECT_TRUE(at.said("patches_stopped")) << "patches would fill the rows' drive";
+    at.measurements = static_cast<std::uint64_t>(needs.rows * 1800);
+    EXPECT_TRUE(at.said("measurements_low"));
+    at.videos_still = false;
+    at.close();
+  }
+  {
+    TwoDrives at;
+    at.pulses(100);
+    const Space::Needs needs = at.recorder->space().needs;
+    at.measurements_still = true;
+    std::this_thread::sleep_for(50ms);
+    at.videos = static_cast<std::uint64_t>(59 * needs.video);
+    EXPECT_TRUE(at.said("video_stopped"));
+    at.measurements_still = false;
+    at.close();
+  }
+}
+
+/// A person stopped video, and then the room falls: nothing is condensed any more, so nothing says that it was.
+TEST(Space, nothing_is_condensed_once_a_person_has_stopped_video) {
+  TwoDrives at;
+  at.pulses(100);
+  const Space::Needs needs = at.recorder->space().needs;
+  ASSERT_TRUE(at.recorder->stop_video("a tester"));
+  ASSERT_TRUE(at.said("video_stopped"));
+  at.videos = static_cast<std::uint64_t>((60 + 300) * needs.video);  // five minutes of full video: due to be condensed
+  at.measurements = static_cast<std::uint64_t>(needs.rows * 1800);   // told in the same look or a later one
+  ASSERT_TRUE(at.said("measurements_low"));
+  at.pulses(100);
+  std::this_thread::sleep_for(50ms);
+  at.pulses(1);
+  at.close();
+  EXPECT_EQ(at.events().find("\"event\":\"condensed\""), std::string::npos) << at.events();
+  EXPECT_NE(text(at.folder.session() / "live.json").find("\"video_kept\": \"full\""), std::string::npos);
+}
+
+/// For a user whose video has no condensed form (wl-xspectator).
+TEST(Space, these_limits_never_condense) {
+  Space at{.needs = {.video = 1e6, .patches = 0, .rows = 1000, .for_now = 0, .one_drive = false, .condensed_more = 0},
+           .limits = {.condense_minutes = 0, .condensed_part = 1},
+           .session_bytes = 1e15};
+  for (const double seconds : {1e6, 3600.0, 600.0, 61.0, 60.0}) {
+    at.storage_bytes = seconds * at.needs.video;
+    EXPECT_EQ(at.allows(), StillKept{}) << seconds;
+    EXPECT_EQ(at.video_hours(Keep::condensed), at.video_hours(Keep::full)) << seconds;
+  }
+  at.storage_bytes = 59 * at.needs.video;
+  EXPECT_FALSE(at.allows().video);
 }
 
 TEST(Space, a_recorder_gives_up_patches_alone_when_the_measurements_drive_fills) {

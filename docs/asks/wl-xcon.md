@@ -202,6 +202,9 @@ Rests on [the live sample](../contracts/live-sample.md), [the files](../contract
 6. **Two drives, each with its own hours** (built 2026-12-27, not yet sent; nothing you read today changes). `state`'s `storage` has three more keys: `video_hours_left`, `measurements_hours_left` and `kept`
    ([the drives](../contracts/control.md#the-drives)), and `check` "storage" the first two. **Please show `measurements_hours_left` by itself**, and the warning that begins "ROWS ARE LOST SOON" before all others: video that stops costs pictures, and a full measurements' drive costs the session's
    rows. `step` says "no patches" also while video goes on, where there are two drives: go by `kept`. `given_up` may have a line `measurements_low`.
+   - `check` "storage" also has `video_fits` (`full`, `condensed`) and `measurements_fit` (null before a session): `fits` is of both drives, and these say which is short.
+   - **During a session a drive that is gone or stands still makes only its own numbers null**; `kept` and `step` are always there then. A warning "the measurements' drive has not answered for … s" means that rows are lost within a minute.
+   - **A close can take a minute or more on a slow drive.** Please wait for as long as `recording.closing` is true, and show it, rather than give up after a fixed time or end the tracker: rows that wait to be written would be lost.
 
 ## 7. The eye box: the head, the lamps, and an eye that is started again (2026-12-25)
 

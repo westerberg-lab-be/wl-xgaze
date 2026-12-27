@@ -54,7 +54,7 @@ A request is one msgpack map, and so is its answer:
 | `automatic` | `who`, `on` | `on` | |
 | `apply` | `pulse` | `changed`, `number`, `from` | The change before it still waits for its pulse; a pulse more than 10 s ahead |
 | `check` | `what` ("animal", "model eye"); `seconds`, `again` | `stage`, `seconds_left`, and each eye's numbers | "model eye": no motor turns one yet |
-| | `what` "storage"; `hours`, as planned, up to 24 | `stage`, `hours`, `fits`, `hours_left` and `video_hours_left`, each `full` and `condensed`; `measurements_hours_left`, `waiting_for_nas`, `warnings` | The drive does not answer, or is not there; with no storage |
+| | `what` "storage"; `hours`, as planned, up to 24 | `stage`, `hours`, `fits`, `video_fits`, `hours_left` and `video_hours_left`, each `full` and `condensed`; `measurements_fit`, `measurements_hours_left`, `waiting_for_nas`, `warnings` | A drive does not answer, or is not there; with no storage |
 | `move` | `who`, `slide`, `um`, `person_at_rig` | | **During a session; unless `person_at_rig` is true**; more than 5000 µm; "no motors" |
 | `warn` | `who`, `lamp_dim_band` | `lamp_dim_band` | Outside 0 to 0.2; with `lamp_dim_part`, more than 1 |
 
@@ -98,7 +98,9 @@ that wl-xcon has not said the session is over, and ends with 1. Its files are al
 Where the session is closed, a tracker that was started since knows of no refusal: it answers both with "no session is open", and no session is. The word is then written by hand, with `xgaze-track --session-over`.
 
 `close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
-`last_recording`, whose `whole` says whether every file was closed in order.
+`last_recording`, whose `whole` says whether every file was closed in order. **On a slow drive that can take a minute or more**, and for as long as a drive
+stands still it does not end ([how it ends](xgaze-files.md)). So a console waits as long as `closing` is true, and shows it: until then no session can be opened, and a program ended meanwhile loses the rows that wait.
+**`xgaze-run --close-within` is 30 s unless it is given:** a tracker that a person ends has no longer than that.
 
 ### The drives
 
@@ -125,11 +127,20 @@ nobody knows which drive its folder will be on:** it is then judged as if there 
 
 `check` with `what` "storage" and the planned `hours` answers at once, before a session is opened: whether `full` fits and whether `condensed`
 does, and in `warnings` what to do if not; empty if all is well. During a session it also warns when the measurements do not fit for so long. **A warning is for condensed video**, which sessions keep: that full video does
-not fit for the planned hours is in `fits` only, since full is for short bursts. It refuses nothing: a session may be opened all the same. `stage` is
+not fit for the planned hours is in `fits` only, since full is for short bursts. **`fits` is of both drives.** `video_fits` (`full`, `condensed`) and `measurements_fit` say which of them is
+short; the second is null before a session. It refuses nothing: a session may be opened all the same. `stage` is
 "collecting" only in the first moment, before the drive was looked at.
 
-A thread of its own looks at the drive. **If a drive stands still**, all of these are null after 5 s, `warnings` says for how long it has not
-answered, and everything else goes on; an `open` is refused within a second.
+Each drive is looked at by a thread of its own, and judged by its own age. **If one stands still**, or its folder is gone, its numbers are null, after 5 s in the first case; `warnings` says which
+it is and for how long it has not answered, and everything else goes on:
+
+| During a session | Null | Goes on |
+|---|---|---|
+| The drive that video goes to | `free_gb`, `hours_left`, `video_hours_left`, `waiting_for_nas` | `measurements_hours_left`, `kept`, `step`, and the warnings of the measurements' drive |
+| The measurements' drive | `measurements_hours_left`, `hours_left` | `free_gb`, `video_hours_left`, `waiting_for_nas`, `kept`, `step`. The warning says that rows wait in memory, for less than a minute, and are lost then |
+| Both, or the one there is stands still | Every one but `kept` and `step`, which say what the recorder keeps | |
+
+Before a session all of them are null then, and an `open` is refused within a second.
 
 ### The lamp and the motors
 

@@ -1951,6 +1951,21 @@ def test_what_the_recorder_lost_is_said(copied):
     assert "lost while recording: 5 exchanges of times with the rig" in wrong
 
 
+def test_what_became_of_the_video_after_the_rows_were_closed_is_said(copied):
+    """`video_unfinished`: what was lost of it after that is in `storage.json` alone, and nothing there means that it was never finished."""
+    lines = [{"event": "video_lost", "eye": "left", "count": 3}, {"event": "video_unfinished", "why": "a tester"}]
+    events = (copied / "one" / "xgaze" / "1" / "events.jsonl").read_bytes() + "".join(json.dumps(line) + "\n" for line in lines).encode()
+    session = changed(copied, events=events)
+    path = session.storage / "storage.json"
+    stored = json.loads(path.read_text())
+    stored["closed"]["images_lost"] = {"left": 8, "right": 0}
+    path.write_text(json.dumps(stored))
+    wrong = opened(copied).check()
+    assert "lost while recording: 8 images of the video, left eye" in wrong and not any("right eye" in one for one in wrong), wrong
+    path.write_text(json.dumps(stored | {"closed": None}))
+    assert "video: never finished, for its drive took nothing more as the recording ended" in opened(copied).check()
+
+
 def test_a_storage_that_goes_away_is_said_and_costs_only_itself(ran, tmp_path):
     """The program goes on, says so while it happens, ends with an error, and leaves every row."""
     folder = ran[0]

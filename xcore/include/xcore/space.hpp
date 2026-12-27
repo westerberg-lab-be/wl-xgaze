@@ -53,7 +53,15 @@ enum class SpaceState : std::uint8_t { enough, low, condensed, no_video, no_patc
 /// **Video on several drives has a `Space` for each**, with `one_drive` false: its own `needs.video` and `storage_bytes`, and the same
 /// `session_bytes` in all, each with the whole need of the rows (and of patches and the outline, if there are any). They then say the same of
 /// the measurements' drive, and each its own of video. None of those video drives may be the measurements' own: nobody would count what the
-/// others write there.
+/// others write there. **Several streams of video on one drive are one `Space`**: their needs are added up, or each would count the same room as
+/// its own.
+///
+/// **Look at each drive on a thread of its own.** Asking a drive that stands still may never come back, and must not keep what is due for the
+/// others: the measurements' above all. And volumes that share one pool (APFS, LVM thin, ZFS) look like two drives, while what one takes the other
+/// has no more: set `one_drive` for them by hand.
+///
+/// **Never condensed**, for video that has no smaller form: `condense_minutes` 0, `condensed_part` 1, and `for_now` and `condensed_more` 0. `how`
+/// then turns only at the moment when video stops, and both kinds have the same hours.
 struct Space {
   /// What a session writes, in bytes a second, and what condensed video has on the drive only for now, in bytes. **What needs nothing is
   /// never given up.**

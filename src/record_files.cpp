@@ -272,10 +272,12 @@ void Log::finish() noexcept {
   const std::int64_t wait = 3 * patience_.retry_ns();
   // Its turn comes at the end too, and a drive that refuses the other for good does not keep it: then it has its own time all the same.
   for (const std::int64_t turn = real_clock().now() + wait; holds_back() && real_clock().now() < turn;) std::this_thread::sleep_for(kNap);
+  const bool gives_way = first_ != nullptr;
   first_ = nullptr;
-  const std::int64_t until = real_clock().now() + wait;
+  std::int64_t until = real_clock().now() + wait;
   while (file_ && put_.load(std::memory_order_acquire) != taken_ && real_clock().now() < until) {
     if (!patience_.over() || write_some() == 0) std::this_thread::sleep_for(kNap);
+    else if (!gives_way) until = real_clock().now() + wait;  // slow is not stuck
   }
   if (file_) close_file();
   finished_ = true;
@@ -384,6 +386,7 @@ void Video::run() noexcept {
         dropped_freed_.fetch_add(1, std::memory_order_relaxed);
       }
       freed_.store(place + 1, std::memory_order_release);
+      ++steps_;
       continue;
     }
     if (last) break;
@@ -402,6 +405,7 @@ void Video::run() noexcept {
       error_ = kGone;
     }
   }
+  ended_ = true;
 }
 
 std::filesystem::path Video::path(const File& file, const char* ending) const {
@@ -586,6 +590,7 @@ void Video::let_go(std::int64_t before) noexcept {
 void Video::keep_the_end(std::int64_t from) noexcept {
   let_go(from);
   for (File& file : files_) {
+    ++steps_;
     if (!file.for_now && file.described) continue;
     if (file.for_now && file.first_at < from) cut_front(file, from);  // if it cannot be, the whole file is kept
     file.for_now = false;
@@ -614,6 +619,7 @@ void Video::cut_front(File& file, std::int64_t from) noexcept {
   kept.images = 0, kept.crc = {};
   int error = out ? 0 : errno;
   for (std::uint64_t n = 0; n < file.images && error == 0; ++n) {
+    ++steps_;
     in.read(reinterpret_cast<char*>(record.data()), static_cast<std::streamsize>(record.size()));
     const auto header = in ? unpack_image_header(record) : std::nullopt;
     if (!header) {

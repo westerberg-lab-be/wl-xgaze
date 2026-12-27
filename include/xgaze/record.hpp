@@ -254,6 +254,12 @@ class Recorder {
   /// How long the drives last, as they were last looked at; and at once, before anything is recorded. `kept` is `kept()`, and `room_left`
   /// what the drives' room left, with what is due now.
   Space space() const noexcept;
+  /// The measurements' drive, as last seen: whether the session's folder is there, and how long the drive has owed an answer. Never waits.
+  struct DriveSeen {
+    bool there = true;
+    double quiet_s = 0;
+  };
+  DriveSeen rows_drive() const noexcept;
   /// In step only: whether a simulation that runs faster than the disk should wait a little.
   bool behind() const noexcept;
 

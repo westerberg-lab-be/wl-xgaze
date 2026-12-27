@@ -107,8 +107,9 @@ class Log {
   Log& operator=(const Log&) = delete;
   /// The recording has begun.
   void keep() noexcept { kept_ = true; }
-  /// **Holds back while that log has more waiting than an eighth of its room**, for both write to one drive and that one matters more. The
-  /// drive then has at most one write of this log, of 1 MiB, before that one's. Before the writing threads begin.
+  /// **Holds back while that log has more waiting than an eighth of its room**, for both write to one drive and that one matters more: no
+  /// further write of this log begins then. One that is under way, of 1 MiB at most, goes on, and the other log's own writes may go to the drive
+  /// beside it. Before the writing threads begin.
   void gives_way_to(const Log& first) noexcept { first_ = &first; }
 
   // The giving thread's.
@@ -123,7 +124,8 @@ class Log {
   // The writing thread's.
   /// Writes some of what waits. Whether it did.
   bool pump() noexcept;
-  /// Writes the rest, for as long as it goes, and closes the file.
+  /// Writes the rest and closes the file. **For as long as the drive takes something, however slowly**: it ends after three retries without a write
+  /// that succeeded. A log that gives way has three retries in all once its turn has come, so that it does not keep a close waiting.
   void finish() noexcept;
 
   /// For tests: what it writes with, before the writing thread begins.
@@ -240,6 +242,10 @@ class Video {
     const std::uint64_t held_not = dropped_ - dropped_freed, all = held();
     return (all > held_not ? all - held_not : 0) * record_bytes_;
   }
+  /// How far the writing thread has come: another number after each step that its drive took.
+  std::uint64_t steps() const noexcept { return steps_; }
+  /// Whether the writing thread has done all it had to.
+  bool ended() const noexcept { return ended_; }
   /// Once it has ended: whether every file has its description.
   bool whole() const noexcept;
 
@@ -292,7 +298,8 @@ class Video {
   std::atomic<std::uint64_t> dropped_{0}, dropped_freed_{0};  // images decided not to be written, and of those freed: for `owed`
   std::atomic<std::uint64_t> images_{0}, lost_{0};
   std::atomic<int> error_{0};
-  std::atomic<bool> ending_{false};
+  std::atomic<bool> ending_{false}, ended_{false};
+  std::atomic<std::uint64_t> steps_{0};
   std::int64_t end_at_ = 0;
 
   // The writing thread's.

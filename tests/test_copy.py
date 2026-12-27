@@ -781,6 +781,50 @@ def test_done_waits_while_patches_are_not_what_was_recorded(over, what):
     assert over.copy("--session", session_of(over)).returncode == 0 and (session_of(over) / "DONE").exists()
 
 
+@pytest.mark.parametrize("name", ["live.bin", "events.jsonl", "settings.jsonl", "exchanges.bin", "patches.bin"])
+@pytest.mark.parametrize("what", ["gone", "a bit", "more"])
+def test_done_waits_for_each_file_as_it_was_recorded(over, name, what):
+    """DONE says that a session may be cleared: never while one of its files is not what the recorder's own sum says. A person learns which."""
+    folder = session_of(over) / "2"
+    path, data = folder / name, (folder / name).read_bytes()
+    if what == "gone":
+        path.unlink()
+    elif what == "more" or not data:
+        path.write_bytes(data + b"\n")
+    else:
+        path.write_bytes(data[:len(data) // 2] + bytes([data[len(data) // 2] ^ 1]) + data[len(data) // 2 + 1:])
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    run = over.copy("--session", session_of(over))
+    says = f"{name} is not there" if what == "gone" else f"{name} is not what was recorded"
+    assert run.returncode == 1 and f"recording 2: {says}" in run.stdout + run.stderr, run.stdout + run.stderr
+    assert not (session_of(over) / "DONE").exists() and not (session_of(over) / "recordings.json").exists()
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before, "the originals stay as they are"
+    path.write_bytes(data)
+    assert over.copy("--session", session_of(over)).returncode == 0 and (session_of(over) / "DONE").exists()
+
+
+def test_a_session_that_begins_while_patches_are_summed_stops_it(over):
+    """67 GB of patches take minutes to sum. Here a file with nothing in it, longer than anyone sums in this test's time."""
+    with open(session_of(over) / "1" / "patches.bin", "r+b") as patches:
+        patches.truncate(1 << 40)
+    originals = [over.pc / name for name in over.here()]
+    assert originals
+    run = subprocess.Popen([program("xgaze-copy"), "--from", over.pc, "--to", over.to, "--session", session_of(over)],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        until(lambda: not any(path.exists() for path in originals))
+        time.sleep(1)
+        assert run.poll() is None
+        with open_folder(over.pc) as beside:
+            fcntl.flock(beside, fcntl.LOCK_SH)
+            said = run.communicate(timeout=20)[0]
+    finally:
+        run.kill()
+        run.wait()
+    assert run.returncode == 1 and "a session has begun on this drive" in said, said
+    assert not (session_of(over) / "DONE").exists()
+
+
 def test_patches_that_could_not_all_be_written_do_not_keep_done_away(over):
     live = session_of(over) / "2" / "live.json"
     about = json.loads(live.read_text())
