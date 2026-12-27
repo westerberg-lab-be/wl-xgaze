@@ -561,16 +561,20 @@ In every line that is read here, **a key that is missing is as one that is null*
 - `closed` is there, and its `notes_lost` is not 0, or not there; or a line `notes_lost` stands in `events.jsonl`;
 - a line, other than the cut last one, is not a JSON object with a text as its `event`. That is so whatever else can be read of it: a damaged line break makes one line of two;
 - `closed` is null, and a line has an `event` that this page does not name, though the recording's `revision` is not above the ones listed here. One byte of a name is then damaged. (Where `closed` is there, the CRC-32 says that nothing is damaged. Where the `revision` is higher,
-  the event may be new. In both, pass over it.)
+  the event may be new. In both, pass over it);
+- `closed` is null, and a line has an `event` whose name, as its bytes stand in the file, is `eyes_compared`, `pulses_judged` or `notes_lost` but for one byte, **whatever the `revision`**. No event will ever have such a name;
+- `closed` is null, and a line of another event has the key `off`, which only `pulses_judged` has, or `suspected_triggers`, which only `eyes_compared` has: it is two lines run together. No other event will ever have either.
 
-**The cut last line** is what stands after the last line break of a recording with `closed` null, if it is no whole object and does not begin with one. Its front is as it was written, so what can be read of it counts:
+**The cut last line** is what stands after the last line break of a recording with `closed` null, if it is no whole object. A kill leaves the front of a line as it was written. **So it must be one:** text that some rest would make one whole JSON object, in whole UTF-8 letters but for the last,
+without a control character, zeros included, and without one of those two keys that is not its own. After a power cut a file can end in zeros, or in two lines run together, and a line that took an answer back can be under them. Then every row of the recording is `"not known"`. Of a front, what can be read counts:
 
-- its `event` is another than `eyes_compared`, `pulses_judged` and `notes_lost`, and this page names it, or the `revision` is higher: it changes nothing;
+- its `event` is another than `eyes_compared`, `pulses_judged` and `notes_lost`, and this page names it, or the `revision` is higher and it is not one byte from these three: it changes nothing;
 - `eyes_compared`, and both `restarts` and `first` can be read, each whole with the `,` or `}` after it: take it as a line `"not known"` from there on. If only `restarts` can, that whole count is `"not known"`;
 - `pulses_judged`: no image of its count is proven, or none of the recording if `restarts` cannot be read;
 - anything else: every row of the recording is `"not known"`.
 
 **What no reader can find.** In a recording with `closed` null there is no sum. If a byte there was damaged so that the line still reads, such as a digit of `first`, if the file was cut just at a line's end, or if the program was killed before it could write what it had found, nothing shows it.
+Nor does anything where two lines were run together so that they still make one whole object, or the front of one, and neither of those two keys is in what is left; nor, at a `revision` higher than the reader's, where more than one byte of a name is damaged: it looks like a new event.
 That is why a pair needs a second proof of its own (below). Nothing helps where the second proof is what was damaged unseen: a digit in a line `pulses_judged`, a byte of a row, or a line `pulses_judged` that would have taken a proof back and was never written.
 
 **How to pair the two eyes' images of one trigger. A pair needs two proofs, neither of which rests on the other** (decided 2026-12-27):
@@ -607,6 +611,7 @@ So a line `eyes_compared` that takes an answer back and was lost, damaged or nev
 | a `first` that is no whole number | the count |
 | a `restarts` that is no whole number, or that no row of the recording has. **Not refused:** one above the last row's, where `closed` is null or its `rows_lost` is not 0. That count's rows were not written, and the line is passed over | the recording |
 | a `first` before that count's first row in the file | the recording |
+| `live.json` with a `revision` that is no whole number from 1 on: nobody can say which events the recording may have | the recording's pairs; its rows are good all the same |
 | in a line `pulses_judged`: an `eye` or a `state` that is not in its table; a `first` or `last` that is no whole number, or `last` before `first`; `"wrong"` without an `off` as its table has it; another `state` with an `off` | the proof of every image of that count: no pairs in it |
 | in a line `pulses_judged`: a `restarts` that is no whole number, or that no row has, with the same exception as above | the proof of every image of the recording |
 

@@ -14,6 +14,7 @@ is read as if it were not; `storage` is then where the lab's storage is here."""
 
 from __future__ import annotations
 
+import codecs
 import json
 import math
 import os
@@ -55,6 +56,10 @@ EVENTS = frozenset("""
     pc_temperature pulses_judged refused restarted rows_lost run session_over space_low trigger_unsure video_lost video_stopped worse_since_change
     writing_again
     """.split())
+#: The events that can take a proof back. **No event is ever to have a name one byte from one of these:** it counts as a damaged one, at any revision.
+_TAKING_BACK = (b"eyes_compared", b"pulses_judged", b"notes_lost")
+#: A key that one event alone has, and none may ever have besides: in a line of another it is the rest of a second line, whose front is gone.
+_OWN_KEYS = {"off": "pulses_judged", "suspected_triggers": "eyes_compared"}
 #: No true pulse is further from its row's than the eye box can count (u32).
 FURTHEST_OFF = 0xFFFFFFFF
 
@@ -259,13 +264,58 @@ def _object_of(text: bytes) -> dict | None:
     return line if isinstance(line, dict) and isinstance(line.get("event"), str) else None
 
 
-def _is_cut(text: bytes) -> bool:
-    """Whether that is the front of one object, and not an object with something behind it, as two lines are whose line break was damaged."""
+#: What can be missing where a JSON text was cut: the rest of a string, of an escape in it, of a number or a word, and a key's value.
+_REST_OF_A_STRING = [rest + end for rest in ("", "n", "0", "00", "000", "0000") for end in ('"', '":0')]
+_REST_OF_ANOTHER = ["", "0", ":0", '"":0', "rue", "ue", "alse", "lse", "se", "e", "ull", "ll", "l"]
+
+
+def _is_front(text: bytes) -> bool:
+    """Whether that can be the beginning of one JSON object, cut before its end, as a killed program leaves its last line. Two lines in one, zeros or any
+    other control character, and broken text are none. It is one if some rest makes it whole."""
     try:
-        json.JSONDecoder().raw_decode(text.decode("utf-8", "replace"))
-    except ValueError:
-        return True
-    return False
+        reads = codecs.getincrementaldecoder("utf-8")()
+        said = reads.decode(text)
+        said += "\u00b5" if reads.getstate()[0] else ""  # a letter that was cut is no broken one: any other stands for it
+    except UnicodeDecodeError:
+        return False
+    if not said.startswith("{") or any(letter < " " for letter in said):
+        return False
+    ends, quoted = [], False
+    for one in re.finditer(r'\\.|["{}\[\]]', said):
+        if one[0] == '"':
+            quoted = not quoted
+        elif not quoted and one[0] in "{[":
+            ends.append("}" if one[0] == "{" else "]")
+        elif not quoted and one[0] in "}]" and (not ends or ends.pop() != one[0]):
+            return False
+    return bool(ends) and any(_is_json(said + rest + "".join(ends[::-1])) for rest in (_REST_OF_A_STRING if quoted else _REST_OF_ANOTHER))
+
+
+def _is_json(text: str) -> bool:
+    def refuse(name):
+        raise ValueError(f"{name} is no JSON")
+
+    try:
+        json.loads(text, parse_constant=refuse)
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
+def _event_in(text: bytes) -> bytes | None:
+    """The name of a line's event as it stands in the file, if it is whole."""
+    name = re.search(rb'"event"\s*:\s*"([^"]*)"', text)
+    return name[1] if name else None
+
+
+def _is_two(event: str | None, text: bytes) -> bool:
+    """Whether that line has a key that only another event has, so that it is two lines whose line break was lost."""
+    return any(its != event and re.search(rb'"%s"\s*:' % key.encode(), text) for key, its in _OWN_KEYS.items())
+
+
+def _is_nearly(name: bytes | None) -> bool:
+    """Whether that is, but for one byte, the name of an event that can say that something is proven no longer."""
+    return name is not None and any(len(name) == len(one) and sum(a != b for a, b in zip(name, one, strict=True)) == 1 for one in _TAKING_BACK)
 
 
 def dtype_of(described: dict) -> np.dtype:
@@ -671,11 +721,14 @@ class Session:
         restarts, pulse, closed = self.rows["restarts"], self.rows["pulse"], self.about["closed"]
         begins = {int(restarts[at]): int(pulse[at]) for at in np.unique(restarts, return_index=True)[1]}
         rows_gone = closed is None or closed.get("rows_lost") != 0  # there may have been a count after the last row
-        known = self.revision <= REVISION  # then so is every event that it can have
         path = self.folder / "events.jsonl"
         texts = path.read_bytes().split(b"\n") if path.is_file() else [b""]
         of: dict[int, dict[int, Compared]] = {}
         out = _Lines({}, {}, {}, set(), {}, [])
+        if type(self.revision) is not int or self.revision < 1:  # nobody can say then which events it may have
+            out.refused[None] = [f"live.json: revision is {json.dumps(self.revision)}, and it is a whole number from 1 on. No two eyes are paired"]
+            return out
+        known = self.revision <= REVISION  # then so is every event that it can have
         if closed is not None:
             if _sum_differs(path, closed.get("events.jsonl") or {"bytes": None}):
                 out.dark[None] = "events.jsonl is not as it was written, and a line that is lost or damaged may have said how the two eyes stand here"
@@ -687,7 +740,7 @@ class Session:
             line, at = _object_of(text), f"events.jsonl, line {number}"
             unread = f"{at}, cannot be read, and may have said how the two eyes stand here"
             if line is None:
-                if closed is not None or number < len(texts) or not _is_cut(text):
+                if closed is not None or number < len(texts) or not _is_front(text):
                     out.dark.setdefault(None, unread)
                 else:
                     self._read_cut(text, unread, known, of, out)
@@ -695,9 +748,14 @@ class Session:
             event = line["event"]
             if event == "notes_lost":
                 out.dark.setdefault(None, f"{at}: events were lost while recording, and one may have said how the two eyes stand here")
-            elif event not in EVENTS and closed is None and known:
+            elif closed is None and _is_two(event, text):
                 out.dark.setdefault(None, unread)
-                out.wrong.append(f"{at}: no program of revision {self.revision} writes an event {json.dumps(event)}: damaged, so nothing is proven of the two eyes")
+                out.wrong.append(f"{at}: two lines in one: it has a key that no event {json.dumps(event)} has, so nothing is proven of the two eyes")
+            elif event not in EVENTS and closed is None and (known or _is_nearly(_event_in(text))):
+                out.dark.setdefault(None, unread)
+                how = (f"no program of revision {self.revision} writes an event {json.dumps(event)}" if known
+                       else f"the event {json.dumps(event)} is one byte from a known one")
+                out.wrong.append(f"{at}: {how}: damaged, so nothing is proven of the two eyes")
             if event not in ("eyes_compared", "pulses_judged"):
                 continue
             count, eyes = line.get("restarts"), event == "eyes_compared"
@@ -731,17 +789,19 @@ class Session:
     @staticmethod
     def _read_cut(text: bytes, unread: str, known: bool, of: dict[int, dict[int, Compared]], out: _Lines) -> None:
         """What the last line of a killed recording may have said, by its front, which is as it was written."""
-        name = re.search(rb'"event"\s*:\s*"([^"]*)"', text)
-        event = name[1].decode("utf-8", "replace") if name else None
+        name = _event_in(text)
+        event = name.decode("utf-8", "replace") if name is not None else None
         # A number counts only with what comes after it: its digits may have gone on.
         count, first = (int(found[1]) if (found := re.search(rb'"%s"\s*:\s*(\d+)\s*[,}]' % key, text)) else None for key in (b"restarts", b"first"))
-        if event == "pulses_judged":
+        if _is_two(event, text):
+            out.dark.setdefault(None, unread)
+        elif event == "pulses_judged":
             out.unproved.add(count)
         elif event == "eyes_compared" and count is not None and first is not None:
             of.setdefault(count, {})[first] = Compared("not known", why=unread, first=first)
         elif event == "eyes_compared":
             out.dark.setdefault(count, unread)
-        elif event in (None, "notes_lost") or (event not in EVENTS and known):
+        elif event in (None, "notes_lost") or (event not in EVENTS and (known or _is_nearly(name))):
             out.dark.setdefault(None, unread)
 
     def eyes(self, restarts: int, pulse: int) -> Compared:

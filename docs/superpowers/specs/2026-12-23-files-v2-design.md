@@ -131,8 +131,9 @@ Every event also has `lab_ns`, `run` and `pulse`, as in version 1. Here they say
 
 1. The line that holds says `together` or `apart`, as above.
 2. Each of the two images is itself proven: the last `pulses_judged` that covers its row says `right` or `wrong`, or none covers it, `pulse_from` is `box` and its `in_doubt` is 0 (§22). A `not known` that covers it takes the proof back. By `off`, the two must come to the same pulse. If not, there is no pair, and the reader's check says so.
-3. Nothing is proven in the whole recording where `events.jsonl` does not match its sum in `closed`, where a `notes_lost` stands or `closed.notes_lost` is not 0 (new, beside `rows_lost`), or where a line cannot be read. Only the cut last line of a killed recording is judged by what its front says.
+3. Nothing is proven in the whole recording where `events.jsonl` does not match its sum in `closed`, where a `notes_lost` stands or `closed.notes_lost` is not 0 (new, beside `rows_lost`), or where a line cannot be read. Only the cut last line of a killed recording is judged by what its front says, and only if it can be the front of one JSON object: after a power cut there can be zeros behind it, or the rest of another line.
 4. In a killed recording, which has no sum, an event whose name nobody knows counts as a damaged line, unless the recording's `revision` is higher than the reader knows. In a closed one the sum shows that nothing is damaged, and it is passed over (§9).
+   At any revision, a name one byte from `eyes_compared`, `pulses_judged` or `notes_lost` counts as damaged, and so does another event's line with the key `off` or `suspected_triggers`: two lines run together. **So no later event may have such a name or such a key.**
 
 [The page](../../contracts/xgaze-files.md#whether-the-two-eyes-stand-on-one-trigger) has it whole, with what no reader can find.
 

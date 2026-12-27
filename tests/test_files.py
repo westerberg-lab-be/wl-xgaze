@@ -2549,6 +2549,93 @@ def test_a_last_line_that_is_whole_was_not_cut(counts, line):
     assert answers(with_lines(counts, together(100), together(5, restarts=1), line, killed=True)) == set()
 
 
+def fronts() -> list[bytes]:
+    """What a killed program can leave of a line: each front of one with every kind of value, a letter of two bytes and an escape in it."""
+    line = {"lab_ns": 1, "run": 1, "pulse": 9, "event": "lab_clock", "on": True, "no": False, "none": None, "at": -12.5e-7, "within": [1, {"a": [], "b": {}}],
+            "why": 'a "word" \\ and\n\x01 the first \u00b5m', "last": 0}
+    whole = [json.dumps(line).encode(), json.dumps(line, separators=(",", ":"), ensure_ascii=False).encode()]
+    return [text[:end] for text in whole for end in range(text.index(b"lab_clock") + 11, len(text))]
+
+
+def test_a_front_that_a_kill_leaves_costs_nothing(counts):
+    """At whichever byte the line of another event ends, inside a number, a word, an escape or a letter."""
+    assert len(fronts()) > 250 and all(files._is_front(front) for front in fronts())
+    assert not files._is_front(b'{"lab_ns": 1}') and not files._is_front(b'[1, '), "whole, and no object"
+    as_it_was = {name: (counts.folder / name).read_bytes() for name in ("live.json", "events.jsonl")}
+    for front in fronts()[::60]:
+        for name, data in as_it_was.items():
+            (counts.folder / name).write_bytes(data)
+        assert answers(with_lines(counts, together(100), together(5, restarts=1), front, killed=True)) == {(0, 200), (0, 300), (1, 20)}, front
+
+
+FRONT = b'{"lab_ns": 1, "run": 1, "pulse": 9, "event": "lab_clock", "state": "unk'
+REST = json.dumps(judged("right", 250, 399, "not known")).encode()
+
+
+@pytest.mark.parametrize("line", [
+    FRONT + b"\0" * 400, FRONT[:-12] + b"\0", FRONT + b"\t", FRONT + b'",\t"a": 1', FRONT + b"\xff", FRONT + b"\xc3\x28", FRONT + REST[40:],
+    FRONT[:-4] + b"unknown", FRONT + b'"} x', FRONT + b'",, ', FRONT + b'"]', FRONT + b'", "a": 01', FRONT + b'", "a": nil',
+    FRONT + b'", "a": N', FRONT + b'", "a": NaN', FRONT + b"\\x", FRONT + b'", \xc2',
+    FRONT + b'", "off": nu', FRONT + b'", "suspected_triggers": null, "w', upto("behind") + b",\0\0", upto("last", judged("left", 100, 200)) + b"\0"])
+def test_a_last_line_that_is_no_front_of_one_leaves_nothing_proven(counts, line):
+    """After a power cut the end of a file can be zeros, or two lines are one: a line that took an answer back may be under it, whatever the front says."""
+    assert answers(with_lines(counts, together(100), together(5, restarts=1), line, killed=True)) == set()
+
+
+@pytest.mark.parametrize("ended", [b"", b"\n"])
+@pytest.mark.parametrize("line", [
+    FRONT + REST[REST.index(b"pulses_judged"):], FRONT + REST[REST.index(b"right"):], FRONT + (rest := json.dumps(compared(250)).encode())[rest.index(b"eyes_"):],
+    upto("behind", together(250))[:-6] + REST[REST.index(b"right"):], b'{"event": "pulses_judged", "x": "' + rest[rest.index(b"eyes_"):]])
+def test_two_lines_run_together_are_known_by_a_key_that_is_not_theirs(counts, line, ended):
+    """They make one whole object, and only a key of the line underneath tells of it: `off` or `suspected_triggers`, which no other event has."""
+    json.loads(line)
+    session = with_lines(counts, together(100), together(5, restarts=1), line + ended, killed=True, revision=files.REVISION + 1)
+    assert answers(session) == set() and any("two lines in one" in what for what in session.check())
+
+
+def test_no_other_event_has_a_key_that_tells_of_two_lines_in_one():
+    keys = {name: set(names_in(fields)) for names, fields, _ in rows_in_the_document("### `events.jsonl`", "`event`") for name in names_in(names)}
+    assert files._OWN_KEYS == {"off": "pulses_judged", "suspected_triggers": "eyes_compared"}
+    assert "suspected_triggers" in keys["eyes_compared"]
+    for name, has in keys.items():
+        assert has & files._OWN_KEYS.keys() <= {key for key, its in files._OWN_KEYS.items() if its == name}, name
+
+
+NEAR = [name.replace(old, new) for name, old, new in (
+    ("eyes_compared", "s_", "z_"), ("eyes_compared", "eyes", "Eyes"), ("pulses_judged", "judged", "judgeb"), ("notes_lost", "lost", "losu"),
+    ("notes_lost", "ot", "\\t"), ("eyes_compared", "are", "\\re"))]
+
+
+@pytest.mark.parametrize("cut", [False, True])
+@pytest.mark.parametrize("name", NEAR)
+def test_a_name_one_byte_from_one_that_counts_is_damaged_at_any_revision(counts, name, cut):
+    """The last two: a byte that became a backslash makes an escape of the letter behind it."""
+    line = b'{"lab_ns": 1, "run": 1, "pulse": 250, "event": "%s", "restarts": 0' % name.encode()
+    session = with_lines(counts, together(100), together(5, restarts=1), line if cut else line + b"}\n", killed=True, revision=files.REVISION + 1)
+    assert answers(session) == set()
+    if not cut:
+        assert any("one byte from" in what for what in session.check())
+
+
+@pytest.mark.parametrize("name", ["eyes_compare", "eyes_compared_too", "pulses_judging", "notes_kept", "lab_clocc"])
+def test_another_name_of_a_higher_revision_is_an_addition(counts, name):
+    session = with_lines(counts, together(100), {"event": name}, killed=True, revision=files.REVISION + 1)
+    assert paired(session) == [*range(100, 400)]
+
+
+@pytest.mark.parametrize("killed", [False, True])
+@pytest.mark.parametrize("revision", [None, "1", 1.0, True, 0, []])
+def test_a_revision_that_is_no_whole_number_refuses_every_pair(counts, revision, killed):
+    """Nobody can say then which events the recording may have. Its rows are good all the same."""
+    session = with_lines(counts, together(100), killed=killed, revision=revision)
+    wanted = f"live.json: revision is {json.dumps(revision)}, and it is a whole number from 1 on. No two eyes are paired"
+    assert wanted in session.check() and len(session.rows) == 600
+    for ask in (lambda: session.eyes(0, 200), lambda: list(session.pairs())):
+        with pytest.raises(files.FormatError) as refused:
+            ask()
+        assert str(refused.value) == f"{session.folder}: {wanted}"
+
+
 def test_a_recording_that_was_closed_has_no_cut_line(counts):
     """Its last line was written whole, so what is left of it is damage, whatever its name says and though the sum fits."""
     assert answers(with_lines(counts, together(100), together(5, restarts=1), CUT["another event"][0])) == set()
