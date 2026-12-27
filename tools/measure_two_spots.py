@@ -5,7 +5,8 @@
 
 Every build is given the same pictures (fixed seeds), so an old one can be held against a new one. A coarse sample is wrong over
 1 degree off, a fine one over 0.33 degrees (0.089 and 0.144 mm a degree). 500 pictures a second. The record is
-`docs/measurements/simulation/2026-12-21-comparison-fixes.md`. **Simulated eyes only: no number here is a measurement of a rig.**
+`docs/measurements/simulation/2026-12-21-comparison-fixes.md`, and that of **beside**, **lost** and **alone**
+`2026-12-27-two-spots.md` beside it. **Simulated eyes only: no number here is a measurement of a rig.**
 
 - **first**: a second spot just like P1, toward the pupil's center, there from the first picture; P4 hidden for 200, then in view for 300.
 - **start**, **blink**, **still**: the same at a random place 0.3 to 1.5 mm from P1, 120 pictures without P4 and 60 with it: from the
