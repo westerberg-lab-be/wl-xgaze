@@ -1,0 +1,30 @@
+(version 1)
+# Made by hardware/gen/adapter_board.py; edit that, never this.
+
+# Names this file in every report made with it: one warning, on U101.
+(rule "eye-box-adapter.kicad_dru in force"
+  (severity warning)
+  (condition "A.Type == 'Footprint' && A.Reference == 'U101'")
+  (constraint assertion "A.Reference != 'U101'"))
+
+(rule "supply tracks"
+  (condition "A.Type == 'Track' && (A.NetName == 'VBUS' || A.NetName == 'VSAFE' || A.NetName == '+5V' || A.NetName == '+5V_SW' || A.NetName == '+3V3' || A.NetName == 'TX_A' || A.NetName == 'TX_K')")
+  (constraint track_width (min 0.25mm)))
+
+# The fuse's own ground beside anything else, but for the pins of the fuse itself and the parts on it.
+(rule "RTN apart from GND"
+  (condition "A.NetName == 'RTN' && B.NetName == 'GND' && (A.Type == 'Zone' || B.Type == 'Zone')")
+  (constraint clearance (min 0.3mm)))
+
+# The USB socket's own land pattern (GCT USB4105, drawing B4) has its posts' holes 0.19 mm from its pads.
+(rule "USB socket's own holes"
+  (condition "A.memberOfFootprint('J101') && B.memberOfFootprint('J101')")
+  (constraint hole_clearance (min 0.19mm)))
+
+# The bridge's middle pad sits in the ground area whole; its outer vias have no room for four spokes.
+(rule "bridge pad solid"
+  (condition "A.Type == 'Pad' && A.Reference == 'U103' && A.Pad_Number == '25'")
+  (constraint zone_connection solid))
+
+(rule "edge"
+  (constraint edge_clearance (min 0.5mm)))
