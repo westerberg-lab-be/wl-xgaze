@@ -176,13 +176,14 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
         else:
             unsure = math.dist((p1.x, p1.y), at) > look.px(P1_OFF_PATCH_MM)
         # On a lid, it is not P1. But where the lid is only another spot's light, it may be: if it has a P4, that proves no other spot, and it is not
-        # taken for P1 itself (`without_spots`). Without one it is left out, as anything on a lid.
+        # taken for P1 itself (`without_spots`). Without one it is left out, as anything on a lid. So it is where its P4 has not a spot's shape, or
+        # lies past the lower lid: beside glints on a true lid that is the lid's light.
         edges = None if pupil is None else look.beside_lids(p1, pupil, levels)
         on_lid = edges is not None and look.is_on_a_lid(p1, pupil, edges)
         if not on_lid or not look.is_on_a_lid(p1, pupil, look.without_spots(edges, p1, pupil, [other for other, _ in full if other != at])):
             to = look.p4_place(p1, pupil, previous)
             p4 = look.p4(p1, to, pupil, levels, upper, [other for other, _ in full])
-            if not on_lid or _p4_seen(p4, levels.noise):
+            if not on_lid or _p4_seen(p4, levels.noise) and p4.misfit <= P4_TELLS_MISFIT and not (pupil.y - p4.y) * um_per_px / 1000 < lower:
                 spots.append((p1, p4, unsure or on_lid, to))
     too_dim = False
     dim = not full  # and only then: a full patch that is not P1 may be the lid's, over P1
@@ -197,7 +198,7 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
                 spots.append((p1, p4, False, to))
             elif _p4_tells(p4, look, levels.noise) and p4.height < p1.height:
                 too_dim = True  # only its brightness was against it
-    chosen = _choose(spots, place, look, levels.noise)
+    chosen = _choose(spots, pupil is not None, place, look, levels.noise)
     if chosen is None or chosen[2]:
         seen |= dict(p1_two=len(spots) > 1, p1_too_dim=too_dim)
     else:
@@ -501,17 +502,19 @@ def _p4_tells(p4: _Spot | None, look: _Look, noise: float) -> bool:
     return p4 is not None and _tells(p4.height, p4.misfit, p4.sigma, look, noise)
 
 
-def _choose(spots, place: tuple[float, float] | None, look: _Look, noise: float):
+def _choose(spots, traced: bool, place: tuple[float, float] | None, look: _Look, noise: float):
     """Which of several spots is P1. The one with a good P4 where P4 should be (`_p4_tells`). If none has, the one that is clearly where P1 was in the
     image before (`place`), believed. **Else none is: there is no signal, and no guess between them** (the PI, 2026-12-23), for as long as both are there.
     Two that share a P4 are never told apart by the place: the one seen first may be the wrong one, as when a lid opens on it first.
     Two share a P4 also where only one was given it, if it lies where the other's was looked for. The other's may have been dropped: a neighbor 0.2 to
     0.3 mm away spoils P1's fit, which is then a streak toward it, and a P4 at rest is none for a streak. Ours (2026-12-27, XY-122).
+    Without a pupil (`traced`) any two share it: each P4 is then looked for as far from its spot as it last was from the one taken for P1. If that was the
+    wrong one, only the wrong one finds it. Ours (2026-12-27).
     Each is a spot, its P4, whether it is unsure, and where its P4 was looked for. Unsure is a patch that is no one spot, such as P1 and another
     grown into one. It counts, or it would leave a third as the only one; and if it is the one chosen, `find` gives no P1, since nothing says where
     in its patch P1 is."""
     with_p4 = [one for one in spots if _p4_seen(one[1], noise)]
-    shared = len(with_p4) > 1 or any(
+    shared = len(with_p4) > 1 or not traced or any(
         one is not with_p4[0] and one[3] is not None and math.dist((with_p4[0][1].x, with_p4[0][1].y), one[3]) <= look.px(look.s.p4_search_mm)
         for one in spots if with_p4)
     if with_p4 and not shared and _p4_tells(with_p4[0][1], look, noise):

@@ -452,7 +452,7 @@ The bits are named in `live.json`. Reader: wl-xpreproc, which will mark these sa
 
 These distances are for one simulated eye at one gaze angle. Where no spot has a P4, the choice is a guess at any distance, but then there is no fine number at all. **So where bit 0 is on, mark both signals of that eye.** The bit says "may be wrong", not "wrong". The live sample carries such a fine number as good too, and today's warning speaks of the coarse signal only: XY-122.
 
-**[new 2026-12-25] The guess is gone, so its bit gets another meaning.** Since 2026-12-23 the tracker no longer chooses between two spots alike: it gives no signal (the owner's choice), and the row says that P1 was lost. **[changed 2026-12-27]** Not always: two spots 0.06 to 0.10 mm apart are one patch, and P1 can then be put in the wrong place, both marks good and no bit on (XY-163). Bit 0 would never be on. PROPOSED instead, for the same byte:
+**[new 2026-12-25] The guess is gone, so its bit gets another meaning.** Since 2026-12-23 the tracker no longer chooses between two spots alike: it gives no signal (the owner's choice), and the row says that P1 was lost. **[changed 2026-12-27]** Not always: two spots 0.04 to 0.15 mm apart can be one patch, and P1 can then be put in the wrong place, both marks good and no bit on (XY-163). Bit 0 would never be on. PROPOSED instead, for the same byte:
 
 | Bit | Meaning: P1 is not given for this image, because |
 |---|---|

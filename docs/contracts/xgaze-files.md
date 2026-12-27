@@ -140,10 +140,12 @@ finder said of the image itself, so an image that was found too late for its sam
 - Where either bit is on, `found_p1_*` and `found_p4_*` are NaN, there is no fine and no coarse number, sent or refused, and the judged marks are 2, or 1 in a blink. Both can be on.
 - **Both off does not say that P1 was there.** A P1 that is hidden, or whose spot has not P1's shape or width, sets neither: mark 2 says that it was lost.
 - 0 where `came` is 0 or nobody looked (judged mark 5). Bits 2 to 7 are 0 today; pass over one that you do not know.
-- **What no bit tells: a wrong spot can be taken for P1, with both bits off and good marks.** Two cases are known, both in simulated eyes:
-  - P1 is hidden and another spot stands alone in its place (XY-123).
-  - **Two spots are so near each other that they are one patch** (XY-163): two alike 0.06 to 0.10 mm apart. Fine was then good and 0.3 to 0.7 degrees off in some images, about 3 in 100 at 0.08 to 0.10 mm.
-    Two alike from 0.13 to 1.2 mm apart, both in view, gave no wrong fine value in our tests. That is no proof that a real eye never does.
+- **What no bit tells: a wrong spot can be taken for P1, with both bits off and good marks.** Four cases are known, all in simulated eyes:
+  - P1 is hidden, or in one patch with a neighbor that is too large for P1, and another spot stands alone in its place (XY-123).
+  - The lamp is so dim that a second spot stands out enough to be looked at and P1 does not (XY-132).
+  - The pupil is lost in the image in which P1 takes a wrong spot's place: fine alone, and only where the wrong spot had no P4 (XY-164).
+  - **Two spots are so near each other that they are one patch** (XY-163): seen at 0.04 to 0.15 mm apart. Fine was then good and up to 1.2 degrees off in some images; of two alike 0.08 to 0.10 mm apart, about 3 in 100.
+    Two alike from 0.16 to 1.2 mm apart, both in view and the pupil traced, gave no wrong fine value in our tests; nor, with the pupil lost, did any two of which both were looked at. That is no proof that a real eye never does.
 
 **A lid at rest over part of the pupil** is no blink while P1 and P4 are clearly seen under it: fine is 0 (good) and coarse is
 4 (pupil lost), though `found_*` still has the pupil as far as it was traced. When both are 1, the lid was moving down, or

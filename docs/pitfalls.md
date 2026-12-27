@@ -237,5 +237,6 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   spoils P1's fit; the fit was then a streak toward the one seen first, and a P4 at rest is none for a streak. So the wrong spot alone had the P4 of both, and
   a fine value up to 2 degrees off was called good for as long as both were there (simulated eyes, 1 run in 80 at those distances; an independent
   review, 2026-12-27). *We:* a P4 that lies where another spot's was looked for proves neither, whatever became of the other's search. It is a rule on where
-  things are, not on why something is missing: the reasons change with every fit. P1 itself can be missing too: with wide spots 0.3 to 0.7 mm apart the light of
+  things are, not on why something is missing: the reasons change with every fit. Without a traced pupil where they are is not known (P4 was looked for as far
+  from each spot as it last was from the wrong one), so there any two share it. P1 itself can be missing too: with wide spots 0.3 to 0.7 mm apart the light of
   one was measured as a lid's edge, and the other left out as a spot on a lid. A lid's edge beside another full spot does not take a P4 from the count.

@@ -706,6 +706,56 @@ def test_a_p4_that_either_spot_could_have_proves_neither(engine, scene, first):
                 assert f.p1_two != math.isfinite(f.p1[0]), "what is refused is said"
 
 
+def without_a_pupil(light, eye, state, truth):
+    """The picture with bright bars across most of the pupil's edge, as lashes or a droplet lie: too few rays end on it for a pupil. P1 and P4 stay clear."""
+    y, x = np.mgrid[: light.shape[0], : light.shape[1]]
+    away, angle = np.hypot(x - truth.pupil[0], y - truth.pupil[1]) * UM / 1000, np.arctan2(y - truth.pupil[1], x - truth.pupil[0])
+    bars = (away > state.pupil_mm / 2 - 0.9 * np.abs(np.sin(5 * angle))) & (away < state.pupil_mm / 2 + 0.3)
+    return np.where(bars, eye.iris_level_e, light)
+
+
+@both
+@pytest.mark.parametrize("apart", [0.35, 0.45, 0.55])
+@pytest.mark.parametrize("turn", [0.0, 2.0, 4.0])
+def test_without_a_pupil_a_p4_proves_neither_of_two(engine, apart, turn):
+    """The wrong spot was seen alone, with the P4. Then P1 comes beside it, and in the same image the pupil is lost. P4 is then looked for as far from
+    each spot as it last was from the wrong one, so only the wrong one had it: 3 to 5.6 degrees off and called good, for as long as it lasted."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(35), State(0.0, 0.0, 6.0, 3.6, -4.0)
+    truth = simeyes.truth(cam, EYE, state)
+    wrong, two = two_p1s(cam, EYE, state, apart, turn, both=False), without_a_pupil(two_p1s(cam, EYE, state, apart, turn), EYE, state, truth)
+    found, judged = look([simeyes.expose(cam, light, rng) for light in [wrong] * 4 + [two] * 5], engine, rate_hz=500.0)
+    assert all(math.isfinite(f.p1[0] + f.p4[0]) for f in found[:4]), "alone it cannot be told from P1: what this test is about"
+    assert all(math.isnan(f.pupil[0]) for f in found[4:])
+    assert not any(j.fine_mark == Mark.GOOD for j in judged[4:]), "the wrong spot's, by a P4 looked for where the wrong spot had it"
+    assert all(f.p1_two and math.isnan(f.p1[0]) for f in found[4:])
+
+
+@both
+def test_a_dim_spots_p4_proves_neither_of_two(engine):
+    """A lamp so dim that neither has full pixels, and a P4 that lies too near P1 to be looked for as P1's own. The other spot alone was given it,
+    but P1's was looked for there too, so it proves neither."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(38), State(4.85, -11.88, 6.1, 3.6, -4.0, p4_snr=12.0)
+    eye = replace(EYE, p1_sigma_um=38.0, p1_over_p4=1.6)
+    truth, wrong, two = simeyes.truth(cam, eye, state), two_p1s(cam, eye, state, 0.334, 4.32, both=False), two_p1s(cam, eye, state, 0.334, 4.32)
+    assert math.dist(truth.p1, truth.p4) * UM / 1000 < finder.P4_CLEAR_OF_P1_MM
+    for _ in range(6):
+        found, _ = look([simeyes.expose(cam, light, rng) for light in [wrong] * 3 + [two]], engine, rate_hz=500.0)
+        assert all(f.p1_dim and math.isfinite(f.p1[0]) for f in found[:3]), "alone it cannot be told from P1: what this test is about"
+        assert found[3].p1_two and math.isnan(found[3].p1[0])
+
+
+@both
+def test_a_lone_p1_keeps_its_p4_without_a_pupil(engine):
+    """P4 is then looked for as far from P1 as it last was, and fine goes on."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(36), State(2.0, -1.0, 6.0, 3.6, -4.0)
+    truth, light = simeyes.truth(cam, EYE, state), simeyes.light(cam, EYE, state)
+    lights = [light] * 4 + [without_a_pupil(light, EYE, state, truth)] * 5
+    found, judged = look([simeyes.expose(cam, one, rng) for one in lights], engine, rate_hz=500.0)
+    assert all(math.isnan(f.pupil[0]) for f in found[4:])
+    assert all(math.dist(f.p4, truth.p4) < 1.0 for f in found)
+    assert all(j.fine_mark == Mark.GOOD and math.dist(j.fine, np.subtract(truth.p1, truth.p4)) < 1.0 for j in judged[4:])
+
+
 @both
 @pytest.mark.parametrize("snr, lid, glints", [
     (45.0, -1.23, [0.0]), (45.0, -1.23, [0.3]), (45.0, -1.23, [0.45, 0.9]), (45.0, -1.23, [0.2, 1.3]), (0.0, 2.0, [0.6, 1.2]), (0.0, 2.0, [-0.6, 0.0])],
@@ -722,6 +772,29 @@ def test_glints_on_a_real_lid_still_count_for_nothing(engine, snr, lid, glints):
     found, judged = look([simeyes.expose(cam, light, rng) for _ in range(6)], engine)
     assert all(math.dist(f.p1, truth.p1) < 0.2 and not f.p1_two for f in found)
     assert all(j.coarse_mark == Mark.GOOD and (j.fine_mark == Mark.GOOD) == (snr > 0) for j in judged)
+
+
+#: Two glints on a true upper lid that took P1's signal: the eye's angles, the pupil, the two lids, the first glint's place, how far aside the second is,
+#: how bright each is against P1, P4's height in noises, the lamp's width and P1 over P4. What was taken for a glint's P4 was the lower lid's light, seen past that lid;
+#: or the light of a tear on it (its middle and half its width), which has not a spot's shape.
+PAST_THE_LID = [(-6.9, -1.7, 4.5, 1.98, -1.64, -0.53, 0.62, 0.8, 1.0, 45.0, 45.0, 80.0), (2.3, -5.2, 4.5, 2.37, -1.33, 1.1, 0.63, 0.5, 0.8, 25.0, 35.0, 80.0),
+                (-3.2, -1.1, 4.5, 2.05, -1.66, -0.36, 0.26, 1.0, 0.9, 12.0, 40.0, 80.0)]
+NO_SPOT = [(-5.3, -2.6, 3.7, 2.38, -1.19, 0.3, 0.37, 0.6, 0.9, 25.0, 35.0, 120.0, -0.4, 0.9), (6.5, -3.5, 3.7, 1.88, -1.48, -0.4, 0.4, 1.1, 0.5, 12.0, 35.0, 120.0, -0.3, 0.7),
+           (-1.6, 4.0, 5.4, 2.32, -1.82, 0.96, 0.66, 0.4, 0.6, 25.0, 40.0, 120.0, 0.3, 0.7)]
+
+
+@both
+@pytest.mark.parametrize("scene", PAST_THE_LID + NO_SPOT, ids=lambda scene: f"{'tear' if len(scene) > 12 else 'lid'} {scene[0]}")
+def test_a_lids_light_is_no_p4_of_a_glint(engine, scene):
+    """Each glint lies in the other's light, so the lid passed for only that; and with a P4 it counted, and nothing told it from P1."""
+    az, el, pupil, upper, lower, x, aside, one, other, snr, width, over, *tear = scene
+    cam, rng, eye = camera(300, 280), np.random.default_rng(37), replace(EYE, p1_sigma_um=width, p1_over_p4=over)
+    state = State(az, el, pupil, upper, lower, p4_snr=snr)
+    truth = simeyes.truth(cam, eye, state)
+    light = simeyes.light(cam, eye, state, (LidGlint(x, one, width), LidGlint(x + aside, other, width), *([Tear(*tear)] if tear else [])))
+    found, judged = look([simeyes.expose(cam, light, rng) for _ in range(12)], engine, rate_hz=500.0)
+    assert not any(f.p1_two for f in found)
+    assert all(math.dist(f.p1, truth.p1) < 0.2 for f in found) and all(j.fine_mark == Mark.GOOD for j in judged)
 
 
 @both
@@ -741,7 +814,7 @@ def test_a_spot_beside_anothers_light_is_neither_left_out_nor_taken(engine, apar
 @pytest.mark.parametrize("engine", ["cpp", "numpy"])
 def test_no_fine_value_is_the_wrong_spots_wherever_the_two_lie(engine, rate_hz):
     """Two spots alike or nearly, 0.15 to 1.2 mm apart, any way round: P4 bright, faint, or hidden and back; the eye at rest, drifting or in a saccade;
-    in focus and out of it; either seen first, or both. Nearer than about 0.14 mm the two are
+    in focus and out of it; either seen first, or both. The pupil is traced throughout. Nearer than about 0.15 mm the two can be
     one round patch, and a fit that settles on one of them can lie within `P1_OFF_PATCH_MM` of its middle: not told here, and open (XY-163)."""
     cam, rng, right = camera(300, 280), np.random.default_rng(round(rate_hz)), 0
     for k in range(3000 if engine == "cpp" else 240):

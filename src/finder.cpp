@@ -1451,7 +1451,8 @@ struct Finder::Work {
       const Spot spot = shapeless ? Spot{spots[k][0], spots[k][1], kNotFound, kNotFound, kNotFound} : *p1;
       const bool unsure = shapeless || std::hypot(p1->x - spots[k][0], p1->y - spots[k][1]) > px(kP1OffPatchMm);
       // On a lid, it is not P1. But where the lid is only another spot's light, it may be: if it has a P4, that proves no other spot, and it is
-      // not taken for P1 itself. Without one it is left out, as anything on a lid.
+      // not taken for P1 itself. Without one it is left out, as anything on a lid. So it is where its P4 has not a spot's shape, or
+      // lies past the lower lid: beside glints on a true lid that is the lid's light.
       bool on_lid = false;
       if (edge_of) {
         const auto edges = beside_lids(spot, *edge_of, levels);
@@ -1460,7 +1461,7 @@ struct Finder::Work {
       }
       const auto to = p4_place(spot, edge_of);
       pairs[count] = {spot, p4(spot, to, edge_of, levels, out.lid_upper_mm, std::span(spots).first(spot_count)), to, unsure || on_lid};
-      if (on_lid && !has_p4(pairs[count])) continue;
+      if (on_lid && !(has_p4(pairs[count]) && pairs[count].p4->misfit <= kP4TellsMisfit && !((edge_of->y - pairs[count].p4->y) * um / 1000 < out.lid_lower_mm))) continue;
       with_p4 += has_p4(pairs[count++]);
     }
     bool too_dim = false;
@@ -1485,8 +1486,9 @@ struct Finder::Work {
     // (wl_xgaze/finder.py, `_choose`).
     const Pair* seen = with_p4 == 1 ? &*std::find_if(pairs.begin(), pairs.begin() + static_cast<std::ptrdiff_t>(count), has_p4) : nullptr;
     // Two share a P4 also where only one was given it, if it lies where the other's was looked for: a neighbor spoils P1's fit, which is then a
-    // streak toward it, and a P4 at rest is none for a streak (XY-122).
-    const bool shared = with_p4 > 1 || (seen && std::any_of(pairs.begin(), pairs.begin() + static_cast<std::ptrdiff_t>(count), [&](const Pair& pair) {
+    // streak toward it, and a P4 at rest is none for a streak (XY-122). Without a pupil any two share it: each P4 is then looked for as far from
+    // its spot as it last was from the one taken for P1, and if that was the wrong one, only the wrong one finds it.
+    const bool shared = with_p4 > 1 || !edge_of || (seen && std::any_of(pairs.begin(), pairs.begin() + static_cast<std::ptrdiff_t>(count), [&](const Pair& pair) {
       return &pair != seen && pair.to && std::hypot(seen->p4->x - (*pair.to)[0], seen->p4->y - (*pair.to)[1]) <= px(s.p4_search_mm);
     }));
     if (seen && !shared && p4_tells(seen->p4, levels.noise)) {
