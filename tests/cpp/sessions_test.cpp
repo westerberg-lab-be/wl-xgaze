@@ -298,6 +298,103 @@ TEST(Sessions, the_end_the_recorder_had_no_room_for_is_written_beside_it) {
   EXPECT_TRUE(counts.done) << counts.not_done;
 }
 
+/// The three ways in which a file that lies in the session's folder keeps its end from being written there.
+void spoil(const fs::path& path, const std::string& how) {
+  std::ofstream(path) << (how == "damaged" ? "{" : how == "version" ? R"({"format": "xgaze-session-over", "version": 3})" : R"({"format": "xgaze-session-over", "version": 2})");
+  if (how == "unreadable") fs::permissions(path, fs::perms::none);
+}
+class EndRefused : public testing::TestWithParam<const char*> {
+ protected:
+  void SetUp() override {
+    if (std::string(GetParam()) == "unreadable" && geteuid() == 0) GTEST_SKIP() << "root may read everything";
+  }
+};
+INSTANTIATE_TEST_SUITE_P(Each, EndRefused, testing::Values("version", "damaged", "unreadable"), [](const auto& one) { return std::string(one.param); });
+
+/// A session that is recorded, and a `close` with `over` that its recorder has no room for, nor its folder.
+Json refused(Program& program, const std::string& how) {
+  program.images(3);
+  program.stalled = true;
+  EXPECT_TRUE(program.open("a")["ok"]);
+  program.images(2);
+  for (int k = 0; k < 400 && program.control->recorder()->counts().notes_lost == 0; ++k) {
+    EXPECT_TRUE(program.ask("set", {{"who", "a tester"}, {"eye", "both"}, {"settings", {{"p4_min_snr", 9 + k % 2}}}})["ok"]);
+    EXPECT_TRUE(program.ask("apply")["ok"]);
+    program.images(2);
+  }
+  EXPECT_GT(program.control->recorder()->counts().notes_lost, 0U) << "no room left";
+  spoil(program.places("a").session + "/session_over.json", how);
+  return program.ask("close", {{"who", "a tester"}, {"over", true}});
+}
+void files_closed(Program& program) {
+  EXPECT_TRUE(program.state()["recording"]["closing"]);
+  program.stalled = false;
+  program.images(1);
+  EXPECT_TRUE(comes([&] {
+    program.control->serve(1ms);
+    return program.state()["recording"].is_null();
+  }));
+}
+void nothing_more(const Json& answer) {
+  EXPECT_TRUE(answer["ok"]) << answer;
+  EXPECT_TRUE(answer["recording"].is_null() && answer["until"].is_null()) << answer;
+}
+
+/// **Wherever `close` with `over` is refused, `close` without it works.** Here the refusal has closed the session: nothing more is done, while its
+/// files are being closed and after. The next session is closed as ever.
+TEST_P(EndRefused, with_a_recording_the_plain_close_works) {
+  Program program;
+  const Json answer = refused(program, GetParam());
+  EXPECT_FALSE(answer["ok"]);
+  EXPECT_TRUE(answer["why"].get<std::string>().ends_with(". close without over works, and has nothing more to close. Once that is put right, say it again with close and over"))
+      << answer;
+  nothing_more(program.ask("close", {{"who", "a tester"}}));
+  files_closed(program);
+  nothing_more(program.ask("close", {{"who", "a tester"}}));
+  EXPECT_FALSE(program.ask("close", {{"who", "a tester"}, {"over", true}})["ok"]) << "its end is still not said";
+  nothing_more(program.ask("close", {{"who", "a tester"}}));
+  ASSERT_TRUE(program.open("b")["ok"]);
+  program.images(3);
+  const Json next = program.ask("close", {{"who", "a tester"}});
+  EXPECT_EQ(next["recording"], 1) << "the next session was open, and this closed it" << next;
+  EXPECT_NE(program.ask("close", {{"who", "a tester"}})["why"], "") << "and what was refused before is forgotten";
+}
+
+/// And `close` with `over` works once the file is put right.
+TEST_P(EndRefused, with_a_recording_it_can_be_said_again) {
+  Program program;
+  EXPECT_FALSE(refused(program, GetParam())["ok"]);
+  files_closed(program);
+  const fs::path path = program.places("a").session + "/session_over.json";
+  fs::remove(path);
+  nothing_more(program.ask("close", {{"who", "another tester"}, {"over", true}}));
+  EXPECT_EQ(Json::parse(text(path))["who"], "another tester");
+  EXPECT_EQ(program.ask("close", {{"who", "a tester"}})["why"], "no session is open");
+}
+
+/// Here the session is still open after the refusal, not recorded since a restart, and the plain `close` closes it.
+TEST_P(EndRefused, not_recorded_since_a_restart_the_plain_close_works) {
+  Kept kept = Kept::made();
+  {
+    Program program(&kept);
+    program.images(3);
+    ASSERT_TRUE(program.open("a")["ok"]);
+    program.images(3);
+  }
+  kept.starting({1, "it was killed", "", 1});
+  Program program(&kept, nullptr, nullptr, nullptr, true);
+  const fs::path session = Json::parse(*kept.text())["session"]["folder"].get<std::string>();
+  fs::create_directories(session);
+  spoil(session / "session_over.json", GetParam());
+  const Json answer = program.ask("close", {{"who", "a tester"}, {"over", true}});
+  EXPECT_FALSE(answer["ok"]);
+  EXPECT_TRUE(answer["why"].get<std::string>().ends_with(". close without over works, and closes it; it gets no DONE until its end is said")) << answer;
+  EXPECT_FALSE(Json::parse(*kept.text())["session"].is_null()) << "still open";
+  const Json plain = program.ask("close", {{"who", "a tester"}});
+  EXPECT_TRUE(plain["ok"]) << plain;
+  EXPECT_EQ(program.ask("close", {{"who", "a tester"}})["why"], "no session is open");
+}
+
 TEST(Sessions, what_the_recorder_gave_up_holds_for_the_console_too) {
   Program program;
   program.images(3);

@@ -1948,6 +1948,7 @@ def test_nothing_is_recorded_beside_what_does_not_say_its_version(ran, copied, w
     was = everything(copied)
     _, said = record(copied, "one", says=1)
     assert f"{path} " + {"damaged": "is damaged: ", "a link": "could not be read: it is a link"}[how] in said and "Nothing is recorded beside it" in said, said
+    assert said.rstrip().endswith("Record in folders that hold no such file" if how == "damaged" else "Make it readable first, or record in folders that hold no such file")
     assert everything(copied) == was
 
 

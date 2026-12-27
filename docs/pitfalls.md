@@ -230,4 +230,6 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   `session_over.json` and the lab's storage's mark by their `format` alone. With `"version": 3` in either, it removed every original (an independent review,
   2026-12-26). The recorder compared the newest recording's session, and nothing of its version. *We:* one function says whether a stored file is known
   (`unknown`, `src/record_files.hpp`), and a file that is not known, not readable or damaged is a refusal before anything is written. A new stored file
-  gets its line in `beside_format`, and its tests with originals present, compared byte for byte.
+  gets its line in `beside_format`, and its tests with originals present, compared byte for byte. **Looking once was not enough**: one that changed
+  after the first look stopped no removal, so all of them are looked at before each. And a Mac's `._left-0001.json` was taken for a description, which kept `DONE` away: an
+  eye's file is known by the beginning of its name too.

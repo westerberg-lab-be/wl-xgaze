@@ -37,7 +37,9 @@ before it changes anything, and says why. Nothing is lost while a session waits.
 
 - `xgaze-copy` copies, changes and removes nothing of a session if one of these is such a file: a recording's `storage.json` or video description, here or on the lab's storage; `live.json`,
   `session_over.json`, `recordings.json` or `lamp_dim_band.<lab_ns>.json` in the folder that `--session` names; or the lab's storage's own mark, `xgaze-lab-storage.json`. A description that is only
-  damaged keeps its own video here and stops nothing else. It looks again before `DONE`, and at the mark before each original goes;
+  damaged keeps its own video here and stops nothing else. **It looks at all of them again just before each original goes**, of the descriptions at that original's own; and at all of them,
+  every description too, after the last one, before it writes `recordings.json` over, and just before `DONE`. One that has changed by then stops it, and nothing more is removed. What changes
+  after that last look is not seen;
 - `xgaze-track --record` and the console's `open` begin no recording in a folder, the session's or the one under the storage root, that holds such a file, video descriptions aside;
 - `xgaze-track --session-over` and `close` with `over` write no `session_over.json` in a folder that is not named `xgaze`, or that holds such a file.
 
