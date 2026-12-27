@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 import sessions
 from pictures import ROOT, UM, look, program
-from sessions import HIGH, MS, WIDE, alone, record, same, sample_of
+from sessions import HIGH, MS, WIDE, alone, apart, compared, record, same, sample_of, together
 
 from wl_xgaze import files, live, packed, rawvideo, timepeer
 from wl_xgaze.finder import Settings, _Look
@@ -1523,7 +1523,7 @@ def test_every_change_of_a_setting_is_a_line(tmp_path):
     assert how["was"] == "words"
     hot = next(e for e in session.events if e["event"] == "hot")
     assert (hot["why"], hot["value"], hot["eye"], hot["pulse"], hot["run"]) == ("why", 2.5, "left", 9, 1)
-    assert [e["event"] for e in session.events] == ["opened", "lab_clock", "run", "hot", "closed"]
+    assert [e["event"] for e in session.events] == ["opened", "lab_clock", "run", "hot", "eyes_compared", "closed"]
     assert all(e["lab_ns"] > 1_700_000_000_000_000_000 for e in (model, how, *session.events))
 
 
@@ -1567,6 +1567,7 @@ def test_a_killed_program_leaves_a_readable_session(tmp_path):
             assert pulses == list(range(len(pulses)))
             if session.video_files(eye):
                 assert any(w.startswith(f"{name}-0001.ximg: not finished: {len(pulses)} whole images") for w in wrong)
+        assert list(session.pairs()) == [] and not any("eyes_compared" in w for w in wrong)
         for n_row in range(0, len(rows), 50):
             session.patches(n_row)
         assert len(rows) >= wanted
@@ -2167,6 +2168,262 @@ def test_a_folder_not_named_xgaze_is_refused(ran, copied, monkeypatch):
         assert not (copied / "new").exists() and not (copied / "storage" / "new").exists()
     record(copied, "new", "--record", f"{copied / 'new' / 'xgaze'}/")  # a / at the end is the same folder
     assert opened(copied, "new").check() == []
+
+
+# Whether the two eyes stand on one trigger ------------------------------------------------------------------------
+
+
+def with_lines(session, *lines, killed=False, keep=True) -> files.Session:
+    """That recording with these lines after its own (`keep`: with its own `eyes_compared`), the sums taken again. Bytes go in as they are."""
+    own = [line for line in (session.folder / "events.jsonl").read_bytes().splitlines(True) if keep or b"eyes_compared" not in line]
+    data = b"".join([*own, *(line if isinstance(line, bytes) else (json.dumps(line) + "\n").encode() for line in lines)])
+    return changed(session.folder.parents[2], {"closed": None} if killed else None, data)
+
+
+def changed_events(session, data) -> files.Session:
+    """The same of a killed recording, which has no sums."""
+    (session.folder / "events.jsonl").write_bytes(data)
+    return opened(session.folder.parents[2])
+
+
+def triggers_of(session, pairs, period=MS) -> list[tuple[int, int]]:
+    """Which trigger each image of a pair is of, by its own camera's clock: the truth, which no line says. (`triggered`'s cameras start at 1 ns.)"""
+    rows = session.rows
+    return [(int(rows.left_camera_ns[left] // period), int(rows.right_camera_ns[right] // period)) for left, right in pairs]
+
+
+@pytest.fixture(scope="module")
+def two_counts(tmp_path_factory):
+    """Pulses 100 to 399, and the count over again from 5 to 304, where no image of the left eye came at 50. Nobody changes it."""
+    folder = tmp_path_factory.mktemp("counts")
+    Fed(folder).pulses(range(100, 400)).say("run 2").pulses(range(5, 305), lambda p: "d g" if p == 50 else "g g").end()
+    return folder
+
+
+@pytest.fixture
+def counts(two_counts, tmp_path):
+    shutil.copytree(two_counts / "one", tmp_path / "one")
+    shutil.copytree(two_counts / "storage", tmp_path / "storage")
+    return opened(tmp_path)
+
+
+def test_the_recorder_says_not_known_where_each_count_begins(counts):
+    said = [e for e in counts.events if e["event"] == "eyes_compared"]
+    assert [(e["restarts"], e["first"], e["state"]) for e in said] == [(0, 100, "not known"), (1, 5, "not known")]
+    assert all(e.keys() == compared(0).keys() for e in said)
+    assert counts.eyes(1, 20).state == "not known" and "nothing here can prove" in counts.eyes(1, 20).why
+    assert list(counts.pairs()) == [] and counts.check() == []
+
+
+def test_the_last_line_with_the_greatest_first_holds(counts):
+    """Not the last line of the file, nor the first with that `first`; and of its own count alone."""
+    session = with_lines(counts, together(200), apart(300, "left", 2), compared(250), apart(200, "right", 1), together(5, restarts=1), compared(150))
+    assert [session.eyes(0, p).state for p in (99, 100, 149, 150, 199)] == ["not known"] * 5
+    assert [(e.state, e.behind, e.triggers, e.by, e.first) for e in (session.eyes(0, 200), session.eyes(0, 249))] == [("apart", "right", 1, "box", 200)] * 2
+    assert (session.eyes(0, 250).state, session.eyes(0, 299).state) == ("not known", "not known")
+    assert [(e.behind, e.triggers) for e in (session.eyes(0, 300), session.eyes(0, 399))] == [("left", 2)] * 2
+    assert (session.eyes(1, 4).state, session.eyes(1, 5).state, session.eyes(1, 300).state) == ("not known", "together", "together")
+    assert session.check() == []
+    # And the pairs are by the same lines: none reaches out of its stretch, and none out of its count.
+    rows, pairs = session.rows, list(session.pairs())
+    pulses = [(int(rows.restarts[left]), int(rows.pulse[left]), int(rows.pulse[right])) for left, right in pairs]
+    assert all(rows.restarts[left] == rows.restarts[right] for left, right in pairs)
+    assert pulses == [*((0, p + 1, p) for p in range(200, 249)), *((0, p, p + 2) for p in range(300, 398)), *((1, p, p) for p in range(5, 305) if p != 50)]
+
+
+def test_no_line_is_not_known(counts):
+    session = with_lines(counts, keep=False)
+    assert not [e for e in session.events if e["event"] == "eyes_compared"]
+    assert session.eyes(0, 200) == session.eyes(1, 20) == session.eyes(7, 0) == files.Compared("not known")
+    assert list(session.pairs()) == [] and session.check() == []
+
+
+@pytest.mark.parametrize("triggers", [1, 3])
+@pytest.mark.parametrize("behind, eye, other", [("left", Eye.LEFT, Eye.RIGHT), ("right", Eye.RIGHT, Eye.LEFT)])
+def test_pairs_are_shifted_when_apart(tmp_path, behind, eye, other, triggers):
+    """One camera misses its first triggers, so its first image, of trigger 1 or 3, is in the other's row 0. Its clock says of each image which trigger
+    it is. Each misses more later on: those have no pair, and every other trigger that both saw has one."""
+    missed = {eye: {*range(triggers), 120, 201}, other: {150, 200}}
+    session = triggered(tmp_path, missed=missed, triggers=400)
+    assert list(session.pairs()) == [], "what the program itself wrote proves nothing"
+    session = with_lines(session, apart(0, behind, triggers))
+    both = [t for t in range(400) if t not in missed[eye] and t not in missed[other]]
+    pairs = list(session.pairs())
+    assert triggers_of(session, pairs) == [(t, t) for t in both]
+    assert all(type(row) is int for pair in pairs for row in pair)
+    assert {left - right for left, right in pairs} == {-triggers if behind == "left" else triggers}
+
+
+def test_pairs_are_row_by_row_when_together(tmp_path):
+    missed = {Eye.LEFT: {120}, Eye.RIGHT: {150, 151}}
+    session = with_lines(triggered(tmp_path, missed=missed, triggers=400), together(40))
+    pairs = list(session.pairs())
+    assert triggers_of(session, pairs) == [(t, t) for t in range(40, 400) if t not in (120, 150, 151)]
+    assert all(left == right for left, right in pairs)
+
+
+@pytest.mark.parametrize("behind, triggers", [(None, None), (None, 0), ("right", 1), ("left", 3)])
+def test_no_pairs_when_not_known(counts, behind, triggers):
+    """**Not even with a hint:** arrivals cannot tell a missed trigger from a slower camera. It is given, and nothing goes by it."""
+    session = with_lines(counts, *(compared(first, restarts=n, suspected_behind=behind, suspected_triggers=triggers) for n, first in ((0, 100), (1, 5))))
+    assert list(session.pairs()) == [] and session.check() == []
+    said = session.eyes(0, 300)
+    assert (said.state, said.behind, said.triggers, said.by) == ("not known", None, None, None)
+    assert (said.suspected_behind, said.suspected_triggers) == (behind, triggers)
+
+
+#: Each line that cannot be, and what is said of it: the design's §6, two rows of its table.
+UNKNOWN = {
+    "state": (compared(200, "perhaps"), 'state "perhaps" is not known here'),
+    "no state": (compared(200, None), "state null is not known here"),
+    "behind": (apart(200, "both", 1), 'behind "both" is not known here'),
+    "by": (together(200) | {"by": "arrivals"}, 'by "arrivals" is not known here'),
+}
+CONTRADICTS = {
+    "apart without behind": (apart(200, None, 1), "apart, and behind is null"),
+    "apart by 0": (apart(200, "left", 0), "apart, and triggers is 0"),
+    "apart by less": (apart(200, "left", -1), "apart, and triggers is -1"),
+    "apart by nothing": (apart(200, "left", None), "apart, and triggers is null"),
+    "apart by a part": (apart(200, "left", 1.5), "apart, and triggers is 1.5"),
+    "apart by true": (apart(200, "left", True), "apart, and triggers is true"),
+    "together by 1": (together(200) | {"triggers": 1}, "together, and triggers is 1"),
+    "together by nothing": (together(200) | {"triggers": None}, "together, and triggers is null"),
+    "together and behind": (together(200) | {"behind": "left"}, 'together, and behind is "left"'),
+    "apart without by": (apart(200, "left", 1) | {"by": None}, "apart, and by is null"),
+    "together without by": (together(200) | {"by": None}, "together, and by is null"),
+    "together with a hint": (together(200, suspected_triggers=0), "together, and suspected_triggers is 0"),
+    "apart with a hint": (apart(200, "left", 1, suspected_behind="left"), 'apart, and suspected_behind is "left"'),
+    "not known and behind": (compared(200, behind="left"), 'not known, and behind is "left"'),
+    "not known and triggers": (compared(200, triggers=0), "not known, and triggers is 0"),
+    "not known and by": (compared(200, by="box"), 'not known, and by is "box"'),
+    "no first": (together(200) | {"first": None}, "first is null"),
+}
+
+
+def the_count_is_refused(counts, line, says):
+    """Only the count that the line is about, wherever the line holds; and the file and the line are named."""
+    session = with_lines(counts, together(100), line, together(300), together(5, restarts=1))
+    at = 1 + session.events.index(line)
+    wanted = f"events.jsonl, line {at}: eyes_compared cannot be read: {says}. Count 0 is refused"
+    assert session.check() == [wanted]
+    for pulse in (100, 250, 399):
+        with pytest.raises(files.FormatError) as refused:
+            session.eyes(0, pulse)
+        assert str(refused.value) == f"{session.folder}: {wanted}"
+    assert session.eyes(1, 20).state == "together"
+    assert {int(session.rows.restarts[left]) for left, _ in session.pairs()} == {1}
+
+
+@pytest.mark.parametrize("what", UNKNOWN)
+def test_a_line_with_an_unknown_state_behind_or_by_refuses_the_count(counts, what):
+    the_count_is_refused(counts, *UNKNOWN[what])
+
+
+@pytest.mark.parametrize("what", CONTRADICTS)
+def test_a_line_that_contradicts_itself_refuses_the_count(counts, what):
+    the_count_is_refused(counts, *CONTRADICTS[what])
+
+
+@pytest.mark.parametrize("line, says", [
+    (together(5, restarts=2), "it is about count 2, which the recording does not have"), (together(5, restarts=-1), "it is about count -1, which the recording does not have"),
+    (together(5) | {"restarts": None}, "it does not say which count it is about: restarts is null"),
+    (together(99), "first is 99, before count 0's first row, 100"), (compared(4, restarts=1), "first is 4, before count 1's first row, 5")])
+def test_a_line_of_no_count_or_from_before_its_first_row_refuses_the_recording(counts, line, says):
+    session = with_lines(counts, together(100), together(5, restarts=1), line)
+    wanted = f"events.jsonl, line {len(session.events)}: eyes_compared cannot be read: {says}. The recording is refused"
+    assert session.check() == [wanted]
+    for ask in (lambda: session.eyes(0, 200), lambda: session.eyes(1, 200), lambda: list(session.pairs())):
+        with pytest.raises(files.FormatError) as refused:
+            ask()
+        assert str(refused.value) == f"{session.folder}: {wanted}"
+
+
+def test_rows_not_known_or_apart_are_not_refused(counts):
+    """The design's §6 again: each eye is good by itself."""
+    session = with_lines(counts, apart(100, "left", 3), compared(5, restarts=1))
+    assert session.check() == [] and session.eyes(0, 100).state == "apart" and session.eyes(1, 5).state == "not known"
+    assert len(session.rows) == 600
+
+
+def upto(name: str) -> bytes:
+    """A line that says from pulse 250 on otherwise than before, as far as that key."""
+    line = json.dumps(apart(250, "right", 1)).encode()
+    return line[:line.index(f', "{name}"'.encode())]
+
+
+#: What is left of the line, and which of these pulses keep their answer: 200 and 300 of count 0, and 20 of count 1.
+UNREADABLE = {
+    "all that counts": (upto("behind") + b",", {(0, 200), (1, 20)}), "first may go on": (upto("state"), {(1, 20)}), "no first": (upto("first") + b",", {(1, 20)}),
+    "restarts may go on": (upto("first"), set()), "no count": (upto("restarts") + b",", set()), "no name": (upto("event"), set()),
+    "another event": (b'{"lab_ns": 1, "run": 1, "pulse": 9, "event": "lab_clock", "sta', {(0, 200), (0, 300), (1, 20)}),
+}
+
+
+@pytest.mark.parametrize("cut", [True, False])
+@pytest.mark.parametrize("what", UNREADABLE)
+def test_what_a_line_that_cannot_be_read_may_have_said_is_not_known(counts, what, cut):
+    """The last line, cut as a program was killed, or one damaged in the middle: it may have said that what was proven no longer holds. Rows that it
+    may be about are not known, and those that it cannot be about stay."""
+    line, known = UNREADABLE[what]
+    lines = [together(100), together(5, restarts=1), line] if cut else [together(100), line + b"\n", together(5, restarts=1)]
+    session = with_lines(counts, *lines, killed=cut)
+    asked = {(0, 200), (0, 300), (1, 20)}
+    assert {one for one in asked if session.eyes(*one).state == "together"} == known
+    for one in asked - known:
+        assert re.search(r"events\.jsonl, line \d+, cannot be read", session.eyes(*one).why)
+    rows = session.rows
+    paired = {(int(rows.restarts[left]), int(rows.pulse[left])) for left, _ in session.pairs()}
+    assert asked & paired == known
+    assert not any("refused" in said for said in session.check())
+
+
+def test_a_killed_recording_has_its_lines_up_to_then(counts):
+    """Its rows end before its events may: a count whose first rows were still held has a line and no row, and that refuses nothing."""
+    rows = np.array(counts.rows)[:250]
+    folder = counts.folder.parents[2]
+    whole = with_lines(counts, together(100), together(5, restarts=1))
+    session = changed(folder, {"closed": None}, rows=rows.tobytes())
+    assert session.about["closed"] is None and len(session.rows) == 250
+    assert session.eyes(0, 349).state == "together"
+    assert list(session.pairs()) == [(k, k) for k in range(250)]
+    assert session.check()[0].startswith("not closed") and not any("eyes_compared" in what for what in session.check())
+    events = (session.folder / "events.jsonl").read_bytes()
+    before = changed_events(session, events + (json.dumps(together(5, restarts=-1)) + "\n").encode())
+    assert any("it is about count -1, which the recording does not have" in what for what in before.check()), "no count comes before the first"
+    changed_events(session, events)
+    (session.folder / "live.bin").write_bytes(b"")
+    none = opened(folder)  # killed before its first row
+    assert list(none.pairs()) == [] and not any("eyes_compared" in what for what in none.check())
+    # A recording that ended in order has every row, so there the same line cannot be.
+    said = whole.about["closed"]
+    (session.folder / "live.bin").write_bytes(rows.tobytes())
+    ended = changed(folder, {"closed": said})
+    assert any("it is about count 1, which the recording does not have" in what for what in ended.check())
+    lost = changed(folder, {"closed": said | {"rows_lost": 300}})
+    assert not any("eyes_compared" in what for what in lost.check())
+
+
+def test_rows_that_are_not_there_have_no_pair(tmp_path):
+    """Neither camera gave an image for longer than the recorder fills: the row after the silence is no partner of the one before it."""
+    fed = Fed(tmp_path, rate=100).pulses(range(10)).pulses(range(2000, 2010)).end()
+    session = with_lines(fed, apart(0, "right", 3))
+    pulse = session.rows.pulse
+    assert [e for e in session.events if e["event"] == "absent"] and len(session.rows) == 20
+    assert [(int(pulse[left]), int(pulse[right])) for left, right in session.pairs()] == [(p + 3, p) for first in (0, 2000) for p in range(first, first + 7)]
+
+
+def test_a_count_whose_pulses_go_back_is_not_paired(counts):
+    rows = np.array(counts.rows)
+    rows["pulse"][200] = 120
+    with_lines(counts, together(100), together(5, restarts=1))
+    session = changed(counts.folder.parents[2], rows=rows.tobytes())
+    assert {int(session.rows.restarts[left]) for left, _ in session.pairs()} == {1}
+    assert any("goes back" in what for what in session.check())
+
+
+def test_a_shift_longer_than_the_stretch_has_no_pairs(counts):
+    session = with_lines(counts, apart(100, "left", 300), apart(5, "right", 2**70, restarts=1), together(2**70, restarts=1))
+    assert list(session.pairs()) == [] and session.check() == []
 
 
 # What version 2 may gain without becoming version 3 (the design, §9) ------------------------------------------

@@ -253,7 +253,7 @@ TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
     EXPECT_EQ(at(root), Held::nobody) << name;
     EXPECT_EQ(at(root / name / "1"), Held::nobody) << name;
     EXPECT_EQ(last["video"], name == "c" ? "full" : "condensed") << name;
-    const std::vector<std::string> roomy{"closed", "closed_by", "lab_clock", "opened", "opened_by", "run"}, filled{"closed", "closed_by", "condensed", "lab_clock", "opened", "opened_by", "run", "space_low"};
+    const std::vector<std::string> roomy{"closed", "closed_by", "eyes_compared", "lab_clock", "opened", "opened_by", "run"}, filled{"closed", "closed_by", "condensed", "eyes_compared", "lab_clock", "opened", "opened_by", "run", "space_low"};
     EXPECT_EQ(program.named(name), name == "c" ? roomy : filled) << name;
     const CopyCounts counts = copy(name);
     EXPECT_EQ(counts.stopped, "");
@@ -451,7 +451,7 @@ TEST(Sessions, a_refused_open_leaves_nothing_behind_and_the_next_one_works) {
   ASSERT_TRUE(opened["ok"]) << opened;
   program.images(5);
   EXPECT_TRUE(program.close()["whole"]);
-  EXPECT_EQ(program.named("a"), (std::vector<std::string>{"closed", "closed_by", "lab_clock", "opened", "opened_by", "run"}));
+  EXPECT_EQ(program.named("a"), (std::vector<std::string>{"closed", "closed_by", "eyes_compared", "lab_clock", "opened", "opened_by", "run"}));
 }
 
 struct AnyMotors final : Motors {
