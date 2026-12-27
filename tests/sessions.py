@@ -194,6 +194,12 @@ def apart(first: int, behind: str, triggers: int, **more) -> dict:
     return compared(first, "apart", behind, triggers, "box", **more)
 
 
+def judged(eye: str, first: int, last: int, state: str = "right", off: int | None = None, *, restarts: int = 0, **more) -> dict:
+    """A line `pulses_judged`, by hand too."""
+    return {"lab_ns": 1, "run": 1, "pulse": last, "event": "pulses_judged", "eye": eye, "restarts": restarts, "first": first, "last": last, "state": state,
+            "off": off, "why": "written by hand", **more}
+
+
 def alone(message: live.Message, sample: live.Sample) -> bytes:
     return live.pack(replace(message, samples=(sample,)))
 

@@ -170,6 +170,7 @@ TEST(Recorder, the_caller_goes_on_though_every_writer_stands_still) {
   gate.open();
   EXPECT_TRUE(rig.end());
   const auto counts = rig.recorder.counts();
+  EXPECT_EQ(nlohmann::json::parse(text(folder.session() / "live.json")).at("closed").at("notes_lost"), counts.notes_lost);
   for (const auto& eye : counts.eyes) EXPECT_EQ(eye.images + eye.lost, kPulses) << "every image is in the video or counted";
   const std::string events = text(folder.session() / "events.jsonl");
   for (const char* said : {"\"video_lost\"", "\"not_noted\"", "\"notes_lost\"", "\"exchanges_lost\""}) {
@@ -905,6 +906,8 @@ TEST(Recorder, a_word_too_long_for_its_place_is_refused_and_counted) {
   EXPECT_FALSE(rig.recorder.setting("x", Eye::left, "1", std::string(201, '1'), "a test"));
   EXPECT_EQ(rig.recorder.counts().notes_lost, 3U);
   EXPECT_TRUE(rig.end());
+  // A reader goes by this number: a line that is lost may have said that what was proven of the two eyes holds no longer.
+  EXPECT_EQ(nlohmann::json::parse(text(folder.session() / "live.json")).at("closed").at("notes_lost"), 3);
   EXPECT_FALSE(rig.recorder.event({.event = "after the end"}));
 }
 

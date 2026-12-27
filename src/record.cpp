@@ -1447,6 +1447,7 @@ struct Recorder::Work final : RowsTell {
                        {"exchanges.bin", exchanges.sum()},
                        {"rows", live_bin.items()},
                        {"rows_lost", live_bin.lost()},
+                       {"notes_lost", notes_refused + events.lost() + settings.lost()},
                        {"video_kept", keeper.condensed() ? "condensed" : "full"}};
     // Not said of a file that is not all there: what was cut is for `check` to name.
     const bool rows_whole = live_bin.whole() && events.whole() && settings.whole() && exchanges.whole();
