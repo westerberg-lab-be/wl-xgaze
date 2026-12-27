@@ -19,6 +19,8 @@ struct BoxPulse {
   std::uint32_t pulse = kBoxPulseUnknown;  ///< its own count, from when it was started; it wraps before 4294967295, which is "not known"
   /// The right camera's exposure began so long after the left's, in 0.1 µs; `kApartUnknown` not known. Beyond ±3.2767 ms it stops there.
   std::int16_t apart_100ns = kApartUnknown;
+  std::uint32_t boot = 0;  ///< its count of its own starts,
+  std::uint32_t run = 0;   ///< and of its runs of pulses since the last of them: `pulse` begins anew with each
 };
 
 /// Its counts since it was started.
@@ -54,7 +56,7 @@ class NoEyeBox final : public EyeBox {
 
 /// The simulation's: **it made every pulse that has a row**, and both cameras began an exposure on each, the right one `apart_ns`
 /// after the left. So an image that has no row's place in the video was lost on the way, never untriggered. Its count is the
-/// cameras' pulse count, as the simulated cameras take theirs from it.
+/// cameras' pulse count, as the simulated cameras take theirs from it: where that starts over, it began a new run. It was started once.
 class SimEyeBox final : public EyeBox {
  public:
   explicit SimEyeBox(std::int64_t apart_ns = 0) noexcept;
@@ -65,6 +67,8 @@ class SimEyeBox final : public EyeBox {
  private:
   std::int16_t apart_;
   BoxCounts counts_;
+  std::uint64_t last_ = 0;  // the pulse asked for before
+  std::uint32_t run_ = 0;
 };
 
 }  // namespace xgaze

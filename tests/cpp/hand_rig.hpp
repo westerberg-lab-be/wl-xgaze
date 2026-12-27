@@ -58,6 +58,12 @@ class HandCamera final : public Camera {
   /// Never says `Waited`: it waits for an image however long that takes.
   void never_waits(bool on) { never_waits_.store(on); }
   void end(std::string_view why) { put(Given{{}, {}, why, true}); }
+  /// What it says its black level is, from now on. Until then it says nothing.
+  void black(double level) { black_ = level; }
+  std::optional<double> black_level() const noexcept override {
+    const double level = black_;
+    return std::isnan(level) ? std::nullopt : std::optional(level);
+  }
 
  private:
   struct Given {
@@ -88,6 +94,7 @@ class HandCamera final : public Camera {
   }
 
   std::atomic<bool> only_broken_{false}, never_waits_{false};
+  std::atomic<double> black_{kNotFound};
   std::mutex mutex_;
   std::condition_variable there_;
   // A list, not a deque: one ask for memory with every image, on every library. libstdc++'s deque asks for a block every

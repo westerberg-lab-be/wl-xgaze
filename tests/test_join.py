@@ -680,6 +680,241 @@ def test_a_simulated_swing_after_a_saccade_is_not_in_gaze_nor_in_the_shift(rate)
     assert worst > 0.7 and leans > 0.02, "not marked, it shows: this test can see it"
 
 
+# ------------------------------------------------------------------------------------- a pause
+
+
+FALSE = (9.0, 9.0)
+
+
+def paused(*parts, joiner=None):
+    """A joiner after `(samples, fine, coarse, told)` one part after the other at 1000/s, fine True, None or a place, and its answer to every step.
+    A number is a pause: that many ms from the step before it to the step after it."""
+    joiner, n, answers = joiner or join.Joiner(), 0, []
+    for part in parts:
+        if isinstance(part, int):
+            joiner.pause()
+            n += part - 1
+            continue
+        many, fine, coarse, told = part
+        for _ in range(many):
+            answers.append(joiner.step(n / 1000, (3.0, 2.0) if fine is True else fine, off((3.0, 2.0)) if coarse else None, settling=told))
+            n += 1
+    return joiner, answers
+
+
+GOOD, COARSE, NEITHER = (True, True, False), (None, True, False), (None, False, False)
+
+
+@pytest.mark.parametrize("lost", [0, 5])
+def test_after_a_long_pause_fine_is_given_at_once(lost):
+    """Whether it was in use as the pause began, or had just been lost."""
+    for ms, name in ((49, "coarse" if lost else "fine"), (50, "fine"), (1000, "fine")):
+        _, came = paused((300, *GOOD), (lost, *COARSE), ms, (1, *GOOD))
+        assert came[-1][2] == name, ms
+
+
+def test_after_a_long_pause_coarse_alone_has_its_shift_and_fine_waits():
+    joiner, came = paused((300, *GOOD), 1000, (5, *COARSE), (60, *GOOD))
+    assert came[300:305] == [AT] * 5
+    assert [name for *_, name in came[305:]] == ["coarse"] * 50 + ["fine"] * 10
+
+
+def test_what_waited_as_a_long_pause_began_is_in_no_shift():
+    """Nobody saw whether a saccade followed. After a short pause it counts."""
+    unseen = (10, FALSE, True, False)
+    assert paused((300, *GOOD), unseen, 1000, (1, *COARSE))[0].shift == pytest.approx(OFF_BACK)
+    assert paused((300, *GOOD), unseen, 1000, (60, *GOOD), (1, *COARSE))[0].shift == pytest.approx(OFF_BACK)
+    joiner, _ = paused((300, *GOOD), unseen, 100, (60, *GOOD), (1, *COARSE))  # so short that what counted before it is in the next shift too
+    assert joiner.shift == pytest.approx(OFF_BACK) and len(joiner._apart) > 300
+    assert paused((300, *GOOD), unseen, 49, (1, *COARSE))[0].shift[0] > 1.6
+
+
+@pytest.mark.parametrize("told", [False, None])
+def test_a_run_not_yet_50_ms_long_is_dropped_by_a_long_pause(told):
+    before = (300, True, True, told), (10, None, True, told), (40, FALSE, True, told)
+    joiner, came = paused(*before, 60, (5, None, True, told), (60, True, True, told), (1, None, True, told))
+    assert [name for *_, name in came[355:415]] == ["coarse"] * 50 + ["fine"] * 10
+    assert joiner.shift == pytest.approx(OFF_BACK)
+
+
+@pytest.mark.parametrize("told", [False, None])
+@pytest.mark.parametrize("ms", [60, 1000])
+def test_a_false_p4_given_at_once_leaves_nothing_behind(told, ms):
+    """Not in the shift either, where settling is told before it was good for 50 ms."""
+    before = (300, True, True, told), ms, (40, FALSE, True, told)
+    joiner, came = paused(*before, (5, None, True, told))
+    assert came[300][2] == "fine" and came[-1] == AT
+    assert not [a for a in joiner._apart if a[1] > 2]
+    joiner, came = paused(*before, (5, FALSE, True, True))
+    assert came[-1] == AT
+    joiner, came = paused(*before, (1, *NEITHER), (30, FALSE, True, told), (5, None, True, told))
+    assert came[-6][2] == "fine" and came[-1] == AT, "an image lost whole does not prove it"
+    joiner, came = paused(*before, 60, (5, None, True, told))
+    assert came[-1] == AT, "nor does another pause"
+    joiner, came = paused(*before)
+    t = 0.299 + ms / 1000 + 0.039 + 0.060  # a gap that nobody called a pause
+    assert joiner.step(t, FALSE, off((3.0, 2.0)))[2] == "coarse" and joiner.shift == pytest.approx(OFF_BACK)
+    joiner.step(t + 0.001, None, off((3.0, 2.0)))
+    assert not [a for a in joiner._apart if a[1] > 2]
+
+
+def test_a_false_p4_after_a_pause_is_forgotten_over_a_gap_that_nobody_called_a_pause():
+    """The P4 after the gap is another run: what it proves is not the one before."""
+    joiner, _ = paused((300, *GOOD), 100, (40, FALSE, True, False))
+    for n in range(80):
+        joiner.step(0.5 + n / 1000, (3.0, 2.0), off((3.0, 2.0)), settling=False)
+    joiner.step(0.58, None, off((3.0, 2.0)), settling=False)
+    assert joiner.shift == pytest.approx(OFF_BACK)
+
+
+def test_settling_told_before_a_p4_is_proven_only_puts_its_differences_off():
+    """Not in the shift set as settling is told. In the next one, if this P4 stays good for its 50 ms inside settling."""
+    moved = (5.0, 2.0)
+    before = (100, *GOOD), 900, (40, moved, True, False)
+    joiner, came = paused(*before, (60, moved, True, True), (2, moved, True, False), (1, *COARSE))
+    assert came[140:200] == [AT] * 60
+    assert came[-1] == (pytest.approx(5.0), pytest.approx(2.0), "coarse")
+    _, came = paused(*before, (5, moved, True, True), (1, None, True, True), (60, True, None, False), (1, *COARSE))
+    assert came[-1] == AT, "it broke after 45 ms"
+
+
+def test_an_image_lost_whole_drops_what_was_compared_of_an_unproven_p4():
+    before = (100, *GOOD), 900, (40, FALSE, True, False), (1, *NEITHER)
+    _, came = paused(*before, (60, *GOOD), (1, *COARSE))
+    assert came[141][2] == "fine" and came[-1] == AT
+    _, came = paused(*before, (40, FALSE, True, False), (1, *COARSE))
+    assert came[-1] == AT, "and starts the 50 ms again"
+
+
+def test_a_step_without_a_size_teaches_nothing_and_a_size_without_coarse_is_not_used():
+    joiner, was = _with_a_pupil()
+    learned = joiner._learned
+    joiner.step(20.0, (3.0, 2.0), off((3.0, 2.0)))
+    joiner.step(20.005, (3.0, 2.0), None, 9.0)
+    assert joiner._learned == learned and joiner._size == was
+    joiner.step(20.01, None, off((3.0, 2.0)))
+    sizes = [a[3] for a in joiner._apart if not math.isnan(a[3])]
+    assert len(sizes) == len(joiner._apart) - 1 and joiner._size_then == pytest.approx(np.mean(sizes))
+
+
+def test_a_p4_good_for_50_ms_after_a_pause_counts_from_its_first_sample():
+    joiner, _ = paused((300, *GOOD), 1000, (51, FALSE, True, False), (30, *COARSE))
+    assert joiner.shift[0] == pytest.approx(9.0 - 1.5)
+    assert len(joiner._apart) == 51
+
+
+@pytest.mark.parametrize("blink,name", [(50, "fine"), (51, "coarse")])
+def test_a_first_sample_with_neither_signal_leaves_it_open_for_50_ms(blink, name):
+    for lost in (0, 5):
+        _, came = paused((300, *GOOD), (lost, *COARSE), 1000, (blink, *NEITHER), (1, *GOOD))
+        assert all(map(nowhere, came[-1 - blink:-1])) and came[-1][2] == name
+    assert paused((300, *GOOD), 1000, (5, *NEITHER), (1, *COARSE), (1, *GOOD))[1][-1][2] == "coarse"
+
+
+def test_the_shift_stands_still_over_a_pause_begun_on_coarse():
+    """What waited when P4 went has counted since, for the next shift only."""
+    for first in ((), ((5, *NEITHER),)):
+        joiner, came = paused((300, *GOOD), (10, FALSE, True, False), (30, *COARSE), 1000, *first, (5, *COARSE))
+        assert came[-1] == AT and len(joiner._apart) == 310
+
+
+def test_short_pauses_change_nothing():
+    """Anything at all told at random, with a pause called before every step or none, however often, and some samples refused."""
+    rng = np.random.default_rng(5)
+    for seed in range(30):
+        plain, stopped, t = join.Joiner(), join.Joiner(), 100.0
+        word = None if seed % 3 == 0 else False
+        kind = 0
+        for _ in range(600):
+            refused = rng.random() < 0.02  # it takes no time: the pause is from the step before it to the one after it
+            t += 0 if refused else rng.choice([0.001, 0.002, 0.030, 0.049], p=[0.6, 0.3, 0.05, 0.05])
+            kind = int(rng.integers(4)) if rng.random() < 0.05 else kind
+            if word is not None and rng.random() < 0.05:
+                word = bool(rng.integers(2))
+            at = tuple(rng.normal(0, 1, 2))
+            step = (t - 0.2 if refused else t, at if kind != 1 and kind != 3 else None, off(at) if kind < 2 else None,
+                    3 + rng.random(), word if rng.random() < 0.8 else None)
+            for _ in range(int(rng.integers(3))):
+                stopped.pause()
+            answers = plain.step(*step), stopped.step(*step)
+            assert repr(answers[0]) == repr(answers[1])
+            assert (plain.shift, plain.slope, plain.refused, plain._apart, plain._waiting) == (
+                stopped.shift, stopped.slope, stopped.refused, stopped._apart, stopped._waiting)
+
+
+def test_short_pauses_running_never_let_in_a_fine_just_lost():
+    """Each is judged from the step before it, so they do not add up to a long one."""
+    _, came = paused((300, *GOOD), *[30, (1, *COARSE)] * 10, 30, (30, *GOOD), 21, (1, *GOOD))
+    assert [name for *_, name in came[300:]] == ["coarse"] * 40 + ["fine"]
+
+
+def test_settling_is_not_carried_over_a_long_pause():
+    before = (100, *GOOD), (20, FALSE, True, True)
+    not_told = (1, True, True, None)
+    assert paused(*before, 500, not_told)[1][-1][2] == "fine"
+    assert paused(*before, 49, not_told)[1][-1][2] == "coarse", "a short one leaves the last word standing"
+    joiner, came = paused(*before, 500, (20, FALSE, True, True), (40, *GOOD))
+    assert [name for *_, name in came[120:]] == ["coarse"] * 50 + ["fine"] * 10
+    assert joiner.shift == pytest.approx(OFF_BACK)
+    # A blink first, and settling told in it: fine is not given as it ends.
+    assert paused(*before, 500, (5, None, False, True), (1, *GOOD))[1][-1][2] == "coarse"
+    # Not told, but told once: differences go on waiting for their 20 ms.
+    joiner, _ = paused(*before, 500, (60, True, True, None), (10, FALSE, True, None), (1, None, True, None))
+    assert joiner.shift == pytest.approx(OFF_BACK)
+
+
+def test_a_pause_before_anything_was_given_changes_nothing():
+    for before in ((), ((3, *NEITHER),)):
+        assert paused(*before, 1000, (100, *NEITHER), (1, *GOOD))[1][-1][2] == "fine", "the very first fine sample"
+        _, came = paused(*before, 1000, (1, *COARSE), (1, *GOOD))
+        assert came[-2] == (1.5, 2.8, "coarse") and came[-1][2] == "coarse"
+
+
+def test_a_refused_sample_is_not_the_first_one_after_a_pause():
+    joiner, _ = paused((300, *GOOD), (5, *COARSE))
+    joiner.pause()
+    for t in (0.2, 0.304, NAN):
+        assert nowhere(joiner.step(t, FALSE, off((3.0, 2.0)), settling=True))
+    assert joiner.refused == 3
+    assert joiner.step(1.0, (3.0, 2.0), off((3.0, 2.0)))[2] == "fine"
+
+
+def test_a_clock_set_anew_in_a_pause_forgets_the_pause_too():
+    joiner, _ = paused((900, *GOOD))
+    joiner.pause()
+    assert joiner.step(0.1, None, (1.0, 1.0)) == (1.0, 1.0, "coarse")
+    assert joiner.step(0.16, (3.0, 2.0), (1.0, 1.0))[2] == "coarse", "no pause was called on this clock"
+
+
+def test_the_slope_stays_over_a_pause_and_a_false_p4_after_it_teaches_nothing():
+    joiner, was = _with_a_pupil()
+    learned = joiner._learned
+    joiner.pause()
+    for n in range(8):  # 40 ms of a P4 that is given, and may be a false one
+        assert joiner.step(30.0 + n / 200, FALSE, off((3.0, 2.0)), 4.0)[2] == "fine"
+    assert joiner._learned == learned
+    for n, mm in enumerate((None, 3.5, 6.0)):
+        x, y, _ = joiner.step(30.04 + n / 200, None, off((3.0 + 0.6 * (mm or 4.0), 2.0 - 0.2 * (mm or 4.0))), mm)
+        assert abs(x - 3.0) < 0.01 and abs(y - 2.0) < 0.01
+
+
+def test_a_pause_counts_as_50_ms_toward_the_10_s():
+    def learn(until):
+        joiner = join.Joiner()
+        for t in ticks(0, until, 200):
+            mm = 3.0 + 0.5 * math.sin(t)
+            if t > 5.0:
+                if not joiner._learned_at > 5.0:
+                    joiner.pause()
+                t += 100.0
+            joiner.step(t, (3.0, 2.0), off((3.0 + 0.6 * mm, 2.0)), mm)
+        joiner.step(200.0, None, off((3.0, 2.0)), 3.0)
+        return joiner.slope
+    # The first 50 ms after it are not learned from, and the pause counts as 50 ms.
+    assert learn(9.95) is None
+    assert learn(10.1) == (pytest.approx(-0.6), pytest.approx(0, abs=1e-9))
+
+
 # ------------------------------------------------------------------------------------- the fast rules
 
 
@@ -742,6 +977,25 @@ def test_a_lost_sample_restarts_the_count():
     line = join.Line(5, 0, 1, 0)
     xs = [0, 0, 6, NAN, 6, 6, 6]
     assert fired(join.Crossed(line), [(n / 1000, x, 0) for n, x in enumerate(xs)]) == [0.005]
+
+
+@pytest.mark.parametrize("ms", [0, 10, 1000])
+def test_a_pause_restarts_the_count_as_a_lost_sample_does(ms):
+    """However short, and also with no pulse missed."""
+    def stopped(rule, steps, after):
+        out = []
+        for n, (t, x, y) in enumerate(steps):
+            if n == after:
+                rule.pause()
+            out.append(rule.step(t + (ms / 1000 if n >= after else 0), x, y) is not None)
+        return [n for n, yes in enumerate(out) if yes]
+    assert stopped(join.Fast(), at_speeds([200.0] * 8), 3) == [6]
+    assert stopped(join.Fast(), at_speeds([200.0] * 12), 5) == [3], "nor does it fire again"
+    def across(xs, after):
+        return stopped(join.Crossed(join.Line(5, 0, 1, 0)), [(n / 1000, x, 0) for n, x in enumerate(xs)], after)
+    assert across([0, 0, 6, 6, 6, 6], 3) == [4]
+    assert across([0, 0, 6, 6, 6, 6], 2) == [3], "it was on the near side before"
+    assert across([0, 0, 6, 6, 6, 6], 4) == [3], "nor does it fire again"
 
 
 def test_speed_is_true_visual_angle():
@@ -850,12 +1104,16 @@ def test_the_golden_traces():
         joiner = join.Joiner(trace["keep_s"], trace["back_s"], trace.get("settle_wait_s", 0.02))
         fast = join.Fast(trace["speed_deg_s"], trace["speed_samples"])
         crossed = join.Crossed(join.Line(*trace["line"]), trace["line_samples"])
-        assert ("settling" in trace["columns"]) == ("settle_wait_s" in trace) == path.stem.startswith("settling_")
+        assert ("settling" in trace["columns"]) == ("settle_wait_s" in trace) == path.stem.startswith(("settling_", "pause_"))
+        assert ("pause" in trace["columns"]) == path.stem.startswith("pause_")
         for row in trace["steps"]:
             assert len(row) == len(trace["columns"])
             step = dict(zip(trace["columns"], row))
             t, x, y, name, sped, past = (step[k] for k in ("t", "x", "y", "signal", "fast", "crossed"))
             pair = [None if p is None else tuple(map(float, p)) for p in (step["fine"], step["coarse"])]
+            if step.get("pause"):
+                for each in (joiner, fast, crossed):
+                    each.pause()
             answer = joiner.step(float(t), *pair, pupil_mm=step.get("pupil_mm"), settling=step.get("settling"))
             assert answer[2] == name, (path.stem, t)
             assert answer[:2] == pytest.approx((_number(x), _number(y)), abs=1e-8, nan_ok=True), (path.stem, t)
@@ -876,6 +1134,19 @@ def test_the_settling_traces_hold_what_they_are_for():
     assert {(True, True, True, "coarse"), (True, True, False, None), (True, False, True, "coarse"), (True, False, False, None),
             (False, True, True, "coarse"), (False, True, True, "fine"), (None, True, True, "coarse"), (None, True, True, "fine")} <= seen
     assert not {s for s in seen if s[0] and s[3] == "fine"}
+
+
+def test_the_pause_traces_are_worth_having():
+    """Each has an answer that a joiner and rules never told of the pauses get wrong, but the one where they were all short."""
+    for path in GOLDEN.glob("pause_*.json"):
+        trace, joiner, wrong = json.loads(path.read_text(encoding="utf-8")), join.Joiner(), 0
+        fast = join.Fast()
+        for row in trace["steps"]:
+            step = dict(zip(trace["columns"], row))
+            assert step["pause"] in (True, None)
+            x, y, name = joiner.step(step["t"], step["fine"], step["coarse"], step["pupil_mm"], step["settling"])
+            wrong += name != step["signal"] or bool(name) and abs(x - step["x"]) > 1e-8 or fast.step(step["t"], x, y) != step["fast"]
+        assert (wrong == 0) == (path.stem == "pause_short"), path.stem
 
 
 def test_a_trace_fails_a_joiner_with_20_ms_built_in():

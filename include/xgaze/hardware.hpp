@@ -24,10 +24,20 @@ struct PcHeat {
 /// On Linux from `/sys` (the thermal zones, the hwmon drivers k10temp and coretemp, and cpufreq, read from `sys`); elsewhere nothing.
 PcHeat pc_heat(const std::string& sys = "/sys");
 
+/// A camera back end from outside this repository: its name, and the commit it was built from as the build says it.
+struct BackEndOf {
+  std::string name, commit;
+};
+
 /// What a recording is told of the rig. Each part may be left out: the files then say that nothing is known.
 struct Hardware {
   /// What each camera said of itself once open: left, right.
   std::array<CameraReport, 2> cameras{CameraReport{.read = "not told"}, CameraReport{.read = "not told"}};
+  /// The back ends from elsewhere that the program was built with, and which of them read each camera. None: a built-in camera.
+  std::vector<BackEndOf> back_ends = {};
+  std::array<std::optional<BackEndOf>, 2> read_by = {};
+  /// Each camera's black level now, from the recorder's own thread, once a second. None, or nothing said: as it was when it was opened.
+  std::function<std::optional<double>(Eye)> black_level = nullptr;
   /// Each camera's temperatures, from the recorder's own thread, once a minute. None: not asked.
   std::function<std::optional<CameraHeat>(Eye)> heat = nullptr;
   /// This PC's. None: `pc_heat`.

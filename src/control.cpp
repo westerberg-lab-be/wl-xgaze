@@ -981,8 +981,9 @@ struct Control::Work {
     Hardware out;
     for (std::size_t k = 0; k < 2; ++k) {
       out.cameras[k] = tracker->report(k == 0 ? Eye::left : Eye::right);
-      if (!parts.read_by[k].empty()) out.cameras[k].read += " (" + parts.read_by[k] + ")";
     }
+    out.back_ends = parts.back_ends, out.read_by = parts.read_by;
+    out.black_level = [gate = heat_gate](Eye eye) { return gate->black_level(eye); };
     out.heat = [gate = heat_gate](Eye eye) { return gate->heat(eye); };
     out.box = parts.box;
     out.moved = moved;
@@ -1506,7 +1507,7 @@ struct Control::Work {
 
   std::optional<Recording> recording;  // before the tracker, whose threads write to it
   std::unique_ptr<Tracker> tracker;
-  /// Whom a recorder's thread asks how warm the cameras are: the tracker of the moment, or nobody while there is none.
+  /// Whom a recorder's thread asks how warm the cameras are, and what their black level is: the tracker of the moment, or nobody while there is none.
   struct HeatGate {
     std::mutex mutex;  // between the console's thread and a recorder's, never the path's
     const Tracker* tracker = nullptr;
@@ -1517,6 +1518,10 @@ struct Control::Work {
     std::optional<CameraHeat> heat(Eye eye) {
       const std::lock_guard hold(mutex);
       return tracker ? tracker->heat(eye) : std::nullopt;
+    }
+    std::optional<double> black_level(Eye eye) {
+      const std::lock_guard hold(mutex);
+      return tracker ? tracker->black_level(eye) : std::nullopt;
     }
   };
   const std::shared_ptr<HeatGate> heat_gate = std::make_shared<HeatGate>();
