@@ -4,10 +4,13 @@ and flag. Any camera may use any socket.
 The socket is the camera's own type (M8, 6 contacts), wired as Basler's a2A2464-115g5mBAS has it: 1 = 24 V, 2 = Line 1 (trigger),
 3 = its return, 4 = Line 2 (barcode), 5 = nothing, 6 = 0 V.
 
-**The supply:** TPS1H200A, limit 0.8 V x 2500 / 2.87k = 0.70 A (+-15 %), one second between tries, and a flag. Its input is
+**The supply:** TPS1H200A, limit 0.8 V x 2500 / 4.02k = 0.50 A (+-20 %), one second between tries, and a flag. Its input is
 tied to the 5 V: a restart of the MCU takes no camera's power away. The flag also goes low when under 5 to 20 mA are drawn,
 so an empty socket reads as a fault: the firmware asks only for the sockets that are in use. No ceramic stands across the
 output: a soft short there would draw up to the limit and heat.
+
+**12 Ohm in each supply** (two of 24, 2 W each), so that a camera may be plugged in live: lead and camera capacitor would swing up to 46 V without
+them, and Basler allows 30 (hardware/spice/hot_plug.py). The price: 3.0 V and 0.7 W for a camera of 5.2 W.
 
 **The lines** stand a short to 0 V and to 24 V in the cable, and an eye camera plugged in by mistake: 5 V driver, 150 Ohm for the
 trigger and 120 for the barcode, a clamp at 5 V behind it, then a resettable fuse of 50 mA toward the plug. Into an eye camera's Line
@@ -18,7 +21,7 @@ One SN74LVC8T245 carries four triggers and four barcodes: eight inputs of 15 mA 
 
 from __future__ import annotations
 
-from box_lib import C0603, CAMERAS, M8, TPS1H200A, BoxSheet
+from box_lib import C0603, CAMERAS, M8, BoxSheet
 
 TITLE = "cameras"
 FILE = "cameras.kicad_sch"
@@ -27,11 +30,9 @@ SIDE_B = [str(n) for n in range(21, 13, -1)]
 
 
 def supply(s: BoxSheet, i: int) -> None:
-    s.own(TPS1H200A, {"8": "+24V", "1": "+5V", "2": "+5V", "5": f"CAM{i}_RETRY", "4": f"CAM{i}_CL", "7": f"CAM{i}_24V",
-                      "3": f"CAM{i}_FLT_N", "6": "GND", "9": "GND"}, "TPS1H200AQDGNRQ1", "Texas Instruments")
-    s.r("100k", "+5V", f"CAM{i}_RETRY")
-    s.r("2.87k", f"CAM{i}_CL", "GND")
-    s.r("10k", "+3V3", f"CAM{i}_FLT_N")
+    s.switch("+24V", "+5V", f"CAM{i}_SW24V", f"CAM{i}_FLT_N", "4.02k")
+    for _ in range(2):
+        s.r("24", f"CAM{i}_SW24V", f"CAM{i}_24V", "Resistor_SMD:R_2512_6332Metric")
     s.c24("100n 50V soft", "+24V", "GND", C0603)
     s.tvs("D_Zener", f"CAM{i}_24V", "GND", "SMAJ26A-E3/61")
 

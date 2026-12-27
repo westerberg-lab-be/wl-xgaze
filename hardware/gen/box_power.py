@@ -6,19 +6,25 @@ over temperature (TI SLVSE94G p.8):
 
     on      (340k + 20k) / 20k  x 1.176 / 1.2   / 1.224 V  = 21.2 / 21.6 / 22.0 V rising
     off     the same            x 1.09  / 1.122 / 1.15  V  = 19.6 / 20.2 / 20.7 V falling
-    too high (442k + 20k) / 20k x 1.176 / 1.2   / 1.224 V  = 27.2 / 27.7 / 28.3 V rising, back at 25.2 to 26.6 V
+    too high (427k + 20k) / 20k x 1.176 / 1.2   / 1.224 V  = 26.3 / 26.8 / 27.4 V rising, back at 24.4 to 25.7 V
 
-Current limit 18 / 4.02k = 4.48 A (+-7 %), twice that for 25 ms. The start: 20.8e3 x 24 V x 47 nF = 23 ms, so the
-470 uF take 0.5 A.
+Current limit 18 / 3k = 6.0 A (+-7 %), under a 160 W brick's own 7.0 A, twice that for 25 ms. The start: 20.8e3 x 24 V x 47 nF = 23 ms, so the
+500 uF take 0.5 A.
+
+**A part that half shorts** heats without blowing a fuse. Across the 24 V, before the limit and behind it, every capacitor and clamp is two in
+series, and each converter, camera, lamp and the motors have a limit of their own (docs/hardware/parts.md, section 1).
 
 **Welfare items 2 and 4:** `+24V_LM` is the supply of every lamp and of the motors, and it passes the hand switch on the
 case. The 15 V for the eye lamp's driver is made from it, so the switch darkens that lamp too, with no program's help. The
 switch stands ahead of the two ways off that each lamp has; it replaces neither.
+
+**Never more than 30 V at a camera's plug** (Basler's page, read 2026-12-27). With the resistors' 0.1 % and 25 ppm/K and the pin's 150 nA the
+cut-off is at 27.6 V at most; until the chip has opened, 12.8 A for 14 us lift the 500 uF by at most 1.0 V. A test adds it up.
 """
 
 from __future__ import annotations
 
-from box_lib import C0603, C0805, C1206, C1210, BULK, LMR36015S, M12L, SWITCH, WE_SL5, BoxSheet
+from box_lib import C0603, C0805, C1206, C1210, BULK, LMR36015S, M12L, SWITCH, CHOKE, BoxSheet
 
 TITLE = "power"
 FILE = "power.kicad_sch"
@@ -28,16 +34,17 @@ SRP60 = "Inductor_SMD:L_Bourns_SRP6060FA"
 
 def header(s: BoxSheet, poles: int, value: str, nets: dict) -> str:
     fp = f"Connector_Phoenix_MC:PhoenixContact_MC_1,5_{poles}-G-3.81_1x{poles:02d}_P3.81mm_Horizontal"
-    return s.bought("Connector_Generic", f"Conn_01x{poles:02d}", value, nets, fp, "J", {4: "1803293", 5: "1803303"}[poles],
+    return s.bought("Connector_Generic", f"Conn_01x{poles:02d}", value, nets, fp, "J", {3: "1803280", 4: "1803293", 5: "1803303"}[poles],
                     "Phoenix Contact")
 
 
 def buck(s: BoxSheet, vin: str, local: str, out: str, bottom: str, coil: tuple[str, str], cout: str, pg: str) -> None:
     """TI's Design 2 (SNVSBV9, Table 10-5): 1 MHz at every load, so no bursts at light load, and spread over +-4 % or so."""
-    s.l("2.2u", vin, local, SRP50)  # its own input filter: 2.2 uH into 4.7 uF, 50 kHz, damped by the 470 uF behind it
-    s.c24("4.7u 50V soft", local, "GND", C1206)
-    s.c24("100n 50V soft", local, "GND", C0603)
-    s.c24("100n 50V soft", local, "GND", C0603)
+    s.l("2.2u", vin, local, SRP50)  # its own input filter: 2.2 uH into 6 uF, 44 kHz, damped by the 500 uF behind it
+    for _ in range(3):  # TI asks for 4.7 uF that are left at 24 V: a pair keeps 1.57
+        s.c24("4.7u 50V soft", local, "GND", C1206)
+    for _ in range(2):  # and for 0.22 at each side: a pair keeps 0.33
+        s.c24("1u 50V soft", local, "GND", C0805)
     s.flag(local)
     p = out.replace("+", "")
     s.own(LMR36015S, {"2": local, "10": local, "9": local, "5": f"{p}_VCC", "6": "GND", "1": "GND", "11": "GND",
@@ -61,13 +68,14 @@ def build(s: BoxSheet) -> None:
     s.own(M12L, {"1": "24V_RAW", "4": "24V_RAW", "2": "0V_RAW", "3": "0V_RAW", "5": None, "SH": "CHASSIS"},
           "859-LP5-103R004", "NorComp", note="on the case; wires to the 5-pole header")
     header(s, 5, "24V IN", {"1": "24V_RAW", "2": "24V_RAW", "3": None, "4": "0V_RAW", "5": "0V_RAW"})
-    s.bought("Device", "Fuse", "5A 125V", {"1": "24V_RAW", "2": "24V_F"}, "Fuse:Fuse_Littelfuse-NANO2-451_453", "F",
-             "0453005.MR", "Littelfuse Inc.")
-    s.tvs("D_TVS", "24V_F", "0V_RAW", "SMCJ28CA-E3/57T")
-    s.own(WE_SL5, {"1": "24V_F", "4": "24V_IN", "2": "0V_RAW", "3": "GND"}, "744273501", "Wurth Elektronik")
-    # Two in series: one that cracks into a short leaves the other. Nothing but the brick limits a soft short here.
-    s.c24("1u 50V soft", "24V_IN", "24V_MID", C0805)
-    s.c24("1u 50V soft", "24V_MID", "GND", C0805)
+    s.bought("Device", "Fuse", "7A 125V", {"1": "24V_RAW", "2": "24V_F"}, "Fuse:Fuse_Littelfuse-NANO2-451_453", "F",
+             "0453007.MR", "Littelfuse Inc.")
+    s.own(CHOKE, {"1": "24V_F", "4": "24V_IN", "2": "0V_RAW", "3": "GND"}, "ACM12V-701-2PL-TL00", "TDK Corporation")
+    # Nothing but the brick limits a soft short here. So everything across the 24 V is two in series, each good for the whole of it.
+    mid = s.middle("24V_IN")
+    s.tvs("D_TVS", "24V_IN", mid, "5.0SMDJ24CA")  # each stands 24 V alone, so one may fail; together they begin at 53.4 V, and the chip stands 67
+    s.tvs("D_TVS", mid, "GND", "5.0SMDJ24CA")
+    s.c24("1u 50V soft", "24V_IN", "GND", C0805)
     s.bought("Transistor_FET", "Q_NMOS_SSSGD_AvalancheRated", "CSD19537Q3",
              {"1": "24V_IN", "2": "24V_IN", "3": "24V_IN", "4": "IN_BGATE", "5": "24V_FET"},
              "Package_SON:VSON-8_3.3x3.3mm_P0.65mm_NexFET", "Q", "CSD19537Q3", "Texas Instruments")
@@ -75,23 +83,29 @@ def build(s: BoxSheet) -> None:
              "Package_TO_SOT_SMD:SOT-23", "Q", "BSS138", "onsemi")
     s.bought("Power_Management", "TPS26630RGE", "TPS26631RGE",
              {"1": "24V_FET", "2": "24V_FET", "3": "IN_BGATE", "4": "IN_DRV", "5": "24V_IN", "6": "IN_UVLO", "7": "IN_OVP",
-              "8": "GND", "9": "IN_DVDT", "10": "IN_ILIM", "11": "GND", "12": None, "13": "IMON24", "14": "IN24_FLT_N",
+              "8": "GND", "9": "IN_DVDT", "10": "IN_ILIM", "11": "GND", "12": "IN_SHDN_N", "13": "IMON24", "14": "IN24_FLT_N",
               "15": "IN_PGTH", "16": None, "17": "+24V", "18": "+24V", **{str(n): None for n in range(19, 25)}, "25": "GND"},
              "Package_DFN_QFN:Texas_RGE0024H_VQFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias", "U", "TPS26631RGER",
              "Texas Instruments", note="MODE at 0 V: tries again by itself; SHDN open: on")
+    # The program's cut of the input, NOT FITTED: the reviewer decides (docs/hardware/parts.md, section 1). Without it the pin is open, and the box is on.
+    s.bought("Transistor_FET", "Q_NMOS_GSD", "BSS138", {"1": "IN_CUT", "2": "GND", "3": "IN_SHDN_N"}, "Package_TO_SOT_SMD:SOT-23", "Q", "BSS138", "onsemi",
+             dnp=True)
     for net in ("24V_IN", "24V_FET"):
         s.flag(net)
     s.r01("340k", "24V_IN", "IN_UVLO")
     s.r01("20k", "IN_UVLO", "GND")
-    s.r01("442k", "24V_IN", "IN_OVP")
+    s.r01("427k", "24V_IN", "IN_OVP")  # a behavior camera must never get more than 30 V
     s.r01("20k", "IN_OVP", "GND")
-    s.r("4.02k", "IN_ILIM", "GND")
+    s.r("3k", "IN_ILIM", "GND")
     s.c("47n", "IN_DVDT", "GND")
     s.r("499k", "+24V", "IN_PGTH")
     s.r("56k", "IN_PGTH", "GND")
-    s.r("12.1k", "IMON24", "GND")  # 27.9 uA/A: 1.0 V at 3 A, 3.0 V at the 9 A the chip lets through for 25 ms
+    s.r("8.2k", "IMON24", "GND")  # 27.9 uA/A: 1.1 V at 5 A, 2.9 V at the 12.8 A the chip lets through for 25 ms
     s.r("10k", "+3V3", "IN24_FLT_N")
-    s.bought("Device", "C_Polarized", BULK[0], {"1": "+24V", "2": "GND"}, BULK[1], "C", BULK[2], BULK[3])
+    mid = s.middle("+24V")
+    for a, b in (("+24V", mid), (mid, "GND")):  # 500 uF; the resistors share the voltage out
+        s.bought("Device", "C_Polarized", BULK[0], {"1": a, "2": b}, BULK[1], "C", BULK[2], BULK[3])
+        s.r("22k", a, b)
     s.c24("4.7u 50V soft", "+24V", "GND", C1206)
     s.newline()
 
@@ -109,9 +123,14 @@ def build(s: BoxSheet) -> None:
     s.flag("+24V_LM")
     s.newline()
 
-    buck(s, "+24V", "24V_B5", "+5V", "24.9k", ("10u", SRP50), "22u 10V", "PG5_N")  # 5.02 V
+    # A limit of their own for both converters: a part in them that half shorts gets 17 or 37 W at most, not the whole input's.
+    s.switch("+24V", "+24V", "24V_S5", "B5_FLT_N", "3.3k")  # 0.61 A; it needs 0.3
+    s.tp("B5_FLT_N")
+    s.switch("+24V_LM", "+24V_LM", "24V_S15", "B15_FLT_N", "1.5k")  # 1.33 A; it needs 0.9
     s.newline()
-    buck(s, "+24V_LM", "24V_B15", "+15V", "7.15k", ("22u", SRP60), "22u 25V", "PG15_N")  # 14.99 V, behind the hand switch
+    buck(s, "24V_S5", "24V_B5", "+5V", "24.9k", ("10u", SRP50), "22u 10V", "PG5_N")  # 5.02 V
+    s.newline()
+    buck(s, "24V_S15", "24V_B15", "+15V", "7.15k", ("22u", SRP60), "22u 25V", "PG15_N")  # 14.99 V, behind the hand switch
     s.newline()
     # 3.3 V: linear, 6.5 uV rms, 250 mA: the core, the receivers' pull-ups and the ADC's reference are quiet.
     s.bought("Regulator_Linear", "LP5907MFX-3.3", "LP5907MFX-3.3", {"1": "+5V", "2": "GND", "3": "+5V", "4": None, "5": "+3V3"},

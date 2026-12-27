@@ -7,7 +7,7 @@ changed resistor changes the simulation.
 **What the models are.** TI gives the TPS2663's model out only on request (its forum, read 2026-12-27), so the chip here is a behavioral
 one of our own, from its data sheet's figures (TI SLVSE94G, pp. 7 to 9): both comparators with their least, typical and greatest
 thresholds, 31 mOhm, the current limit, the ramp and the longest delay before it opens. The outer transistor is a one-way path of 15 mOhm, as the chip drives it.
-The surge clamp is Vishay's SMCJ28CA from two points of its sheet. So a result here is SIMULATED with typical shapes and worst thresholds;
+The choke is read from TDK's two curves at 1 MHz. The surge clamps are Littelfuse's figures for the 5.0SMDJ24CA, two points. So a result here is SIMULATED with typical shapes and worst thresholds;
 heat, the chip's own faults and the clamp's temperature are not in it. The bench has the last word (Task 29).
 """
 
@@ -48,27 +48,28 @@ class Values:
     cout: float
 
 
-def bench(v: Values, c: Corner, source: str, step: float, stop: float, load: float = 9.2) -> str:
-    """The netlist. `source` is the supply's PWL text; `load` in ohms, 9.2 being 62 W at 24 V."""
+def bench(v: Values, c: Corner, source: str, step: float, stop: float, load: float = 5.0, lead: float = 0.0) -> str:
+    """The netlist. `source` is the supply's PWL text; `load` in ohms, 5 being 115 W at 24 V, everything at once."""
     limit = 2 * 18e3 / v.ilim  # A: 18 / kOhm, and twice that for up to 31 ms, which is the worse case here
     rate = 1 / (20.8e3 * v.dvdt)  # V a second for each volt in: t = 20.8e3 x V x C
     return f"""* eye box, 24 V input, behavioral
 Vs src 0 PWL({source})
-Rs src raw 50m
+Rs src lead 50m
+Ls lead raw {lead or 1e-9}
 Vr raw_ret 0 0
 Rfuse raw f 20m
-* the clamp, both ways: 31.1 V and up, 45.4 V at 33 A
-Dt1 f m1 tvs
-Dt2 raw_ret m1 tvs
+* two clamps in series, both ways: 53.4 V and up, 77.8 V at 129 A
+Dt1 sys m1 tvs
+Dt2 0 m1 tvs
 Rt m1 0 1e9
-.model tvs d(is=1e-14 n=1 bv=31.1 ibv=1m rs=0.35)
-Lc1 f sysr 5u
-Rc1 sysr sys 5.5m
-Lc2 raw_ret ret 5u
-Rc2 ret 0 5.5m
-Klc Lc1 Lc2 0.89
+.model tvs d(is=1e-14 n=1 bv=53.4 ibv=1m rs=0.09)
+Lc1 f sysr 8.8u
+Rc1 sysr sys 6m
+Lc2 raw_ret ret 8.8u
+Rc2 ret 0 6m
+Klc Lc1 Lc2 0.946
 Rl1 f sys 50k
-Cin sys cin 0.5u
+Cin sys cin 0.33u
 Rcin cin 0 20m
 * dividers
 Ru1 sys uv {v.uvlo[0]}
@@ -106,6 +107,24 @@ Resr co 0 40m
 Bload out 0 I = V(out)/10k + 0.5*(1+tanh(4*(V(out)-18)))*V(out)/{load}
 .options reltol=1e-3 abstol=1e-9 method=gear
 .tran {step} {stop} 0 {step * 4}
+.end
+"""
+
+
+def after_a_short(lead: float, amps: float) -> str:
+    """The input's node when the chip has just opened on a short: the lead's current has nowhere to go but the capacitor and the clamps."""
+    return f"""* interrupted short
+Vs src 0 25.2
+Rs src a 60m
+Ls a sys {lead} ic={amps}
+Cin sys cin 0.33u ic=5
+Rcin cin 0 20m
+Dt1 sys m1 tvs
+Dt2 0 m1 tvs
+Rt m1 0 1e9
+.model tvs d(is=1e-14 n=1 bv=53.4 ibv=1m rs=0.09)
+.options reltol=1e-3 method=gear
+.tran 2e-8 6e-5 0 4e-8 uic
 .end
 """
 

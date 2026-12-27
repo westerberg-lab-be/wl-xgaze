@@ -22,18 +22,14 @@ GPIO = {
     13: "BARCODE", 14: "LAMP_B1_TRIG", 15: "LAMP_B2_TRIG", 16: "CTRL_TX", 17: "CTRL_RX", 18: "LAMP_E_LEVEL",
     19: "LAMP_E_SUPPLY", 20: "ALIVE_E", 21: "ALIVE_B", 22: "ALIVE_M", 23: "MOTOR_RELAY", 24: "LAMP_B1_STEADY",
     25: "LAMP_B2_STEADY", 26: "LAMP_B1_SUPPLY", 27: "LAMP_B2_SUPPLY", 28: "LAMP_B1_TRIG_RB", 29: "LAMP_B2_TRIG_RB",
-    30: "ALIVE_S", 31: "LED_LIMIT_TEST", 32: "ISO_L_LOST", 33: "ISO_R_LOST", 34: "FLAGS_LOAD_N", 35: "FLAGS_CLK",
+    30: "ALIVE_S", 31: "LED_LIMIT_FULL", 32: "LED_ID", 33: "IN_CUT", 34: "FLAGS_LOAD_N", 35: "FLAGS_CLK",
     36: "MOTOR_TX", 37: "MOTOR_RX", 38: "FLAGS_DATA", 39: "LED_LIMIT_CLEAR", 40: "LEVEL_RB", 41: "I_LAMP_B1",
     42: "I_LAMP_B2", 43: "IMON24", 44: "V24_LM_SENSE", 45: "I_LED",
+    46: "LED_LIMIT_THR", 47: "DRIVER_TEMP",
 }
-SPARE = (46, 47)
 #: These light a lamp, feed one, keep a guard open or close the relay: 8.2k to 0 V at each.
 HELD_LOW = ("LAMP_B1_TRIG", "LAMP_B2_TRIG", "LAMP_E_LEVEL", "LAMP_E_SUPPLY", "ALIVE_E", "ALIVE_B", "ALIVE_M", "ALIVE_S",
-            "MOTOR_RELAY", "LAMP_B1_STEADY", "LAMP_B2_STEADY", "LAMP_B1_SUPPLY", "LAMP_B2_SUPPLY")
-#: Task 23 draws the far end of these; until then each ends in a test point.
-FOR_TASK_23 = (*HELD_LOW, "LAMP_B1_TRIG_RB", "LAMP_B2_TRIG_RB", "LED_LIMIT_TEST", "LED_LIMIT_CLEAR", "LEVEL_RB", "I_LAMP_B1",
-               "I_LAMP_B2", "I_LED", "MOTOR_TX", "MOTOR_RX")
-
+            "MOTOR_RELAY", "LAMP_B1_STEADY", "LAMP_B2_STEADY", "LAMP_B1_SUPPLY", "LAMP_B2_SUPPLY", "LED_LIMIT_FULL", "LED_LIMIT_CLEAR", "IN_CUT")
 GPIO_PIN = {**{i: 77 + i for i in range(4)}, **{i: i - 3 for i in range(4, 8)}, **{i: i - 2 for i in range(8, 12)},
             **{i: i - 1 for i in range(12, 16)}, **{i: i for i in range(16, 24)}, **{i: i + 1 for i in range(24, 28)},
             28: 36, 29: 37, 30: 38, 31: 39, 32: 40, **{i: i + 9 for i in range(33, 40)}, 40: 49,
@@ -84,11 +80,10 @@ def build(s: BoxSheet) -> None:
     s.r("100", "SWD_RESET", "RUN")
     s.newline()
     s.note("WELFARE ITEMS 2 AND 4: 8.2k to 0 V at every pin that can light a lamp, feed one, keep a guard open or close the relay.",
-           "Task 23 draws what they drive; until then each ends in a test point.")
+           "And at the second limit's full and clear lines.")
     for net in HELD_LOW:
         s.r("8.2k", net, "GND")
-    for net in ("LAMP_B1_TRIG_RB", "LAMP_B2_TRIG_RB", "LEVEL_RB", "I_LAMP_B1", "I_LAMP_B2", "I_LED", "MOTOR_RX"):
-        s.r("100k", net, "GND")
-    for net in FOR_TASK_23:
         s.tp(net)
+    for net in ("I_LED", "LED_LIMIT_THR"):  # from a board that may be unplugged
+        s.r("100k", net, "GND")
     s.tp("+1V1")

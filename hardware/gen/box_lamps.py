@@ -1,0 +1,163 @@
+"""Sheet "lamps": WELFARE ITEM 2. The eye lamp's level and supply, and the two behavior lamps, each with two ways off.
+
+**A guard** (`BoxSheet.guard`) is on only while the program's main loop gives edges on an ALIVE pin, at least one in 25 ms, and while the
+reset sheet says that the MCU and its supplies are well. Each way off has a guard in a package of its own:
+
+    eye lamp        way A: the level is 0           GUARD_EA   ALIVE_E, GUARDS_OK_A, the plate's loop
+                    way B: the driver has no 15 V   GUARD_EB   ALIVE_E, GUARDS_OK_B, the plate's loop
+    behavior lamps  way A: the line is low          GUARD_BA   ALIVE_B, GUARDS_OK_A
+                    way B: the lamp has no 24 V     GUARD_BB   ALIVE_B, GUARDS_OK_B
+    "held on"       only with                       GUARD_BS   ALIVE_S, GUARDS_OK_A
+
+The case's hand switch stands ahead of both supplies (sheet power).
+
+**The eye lamp's level:** a gate that runs from a 5.000 V reference of its own (0.05 %, 3 ppm/K) turns the PWM into 0 or 5 V, so no fault of the program gives more than 5.003 V, whatever the box's 5 V do; two filters of 47 us (3.4 kHz
+each); a follower. PWM at 73 kHz (2048 steps) leaves 0.3 % of ripple, and from full scale it falls under 1 % in 0.35 ms (COMPUTED).
+**The second limit** sits on a sealed board of its own, with the driver's supply and the lamp's current in it. This board gives it 15 V behind way B's switch,
+15 V for its latch, and ten signals, one of them its own check of the LED. A cut wire reads "holding", "hot", "over" and lowers its threshold. Too hot: it opens the driver's supply by itself and
+stays so until a person has confirmed. Over: warns only (the PI, 2026-12-27).
+The lamp's pair comes from that board to a plug beside the plate's signal plug; it joins nothing else here.
+**The 15 V:** the driver takes 15 VA at most (Thorlabs 20947-D02 p.14), 1.0 A. The switch limits at 1.21 A (1.03 to 1.39), under the converter's 1.5 A, so the driver's own
+capacitors are charged slowly and the 15 V stay up.
+If it limits for 0.15 s it stays off until its input has been low, so that this limit and the lamp's own never make the lamp blink. The lamps' switches do the same after 32 ms.
+
+**A behavior lamp has one line (the PI's design of 2026-12-27, passed on by wl-xspectator): a pulse is a flash, held on is steady.**
+The one-shot, for each lamp its own:
+- A rising TRIG sets the flip-flop, and a capacitor charges: 41.2k x 100n = 4.12 ms, C0G, 5 %.
+- FLASH = flip-flop AND trigger AND "capacitor under 0.265 x 3.3 V". That ends the light 1.27 ms after the start at the latest (1.19 to 1.35).
+- At 0.886 x 3.3 V, after 8.96 ms (8.2 to 9.6), the flip-flop is cleared and the capacitor emptied. Until it is down to 0.04 x 3.3 V, the clear
+  stays, so a line that toggles fast cannot start the next flash early. Never more light than 1.35 in 8.2 ms, 17 %.
+- HOLD = trigger AND the STEADY pin AND its guard: only this passes the one-shot by.
+Then the line passes the lamp's enable: way A's guard AND "this lamp has its 24 V" (over about 12 V), so it is low when the supply is off.
+
+**The current:** TPS26600, 12 / 13k = 0.92 A (0.87 to 0.98), a PLACEHOLDER in one resistor, large enough to change by hand: 40.2k is
+0.30 A, 8.06k is 1.49 A, and everything on the way is good for 1.5 A. It holds and does not trip. If "held on" fails on, this limit and
+the lamp's own hold the lamp at its steady level. Ahead of it stands the switch of way B, another type. A start into the lamp's 1000 uF takes
+8e3 x 24 V x 1 uF = 0.19 s at 0.13 A.
+"""
+
+from __future__ import annotations
+
+from box_lib import C0603, C0805, C1206, LAMPS, M12B, SOT23, BoxSheet
+from box_cameras import line
+from box_power import header
+
+TITLE = "lamps"
+FILE = "lamps.kicad_sch"
+
+
+def divider(s: BoxSheet, net: str, top: str, bottom: str, out: str) -> None:
+    s.r(top, net, out)
+    s.r(bottom, out, "GND")
+
+
+def eye(s: BoxSheet) -> None:
+    s.note("WELFARE ITEM 2: THE EYE LAMP. Way A: the level through a gate that its guard holds at 0. Way B: the driver's 15 V, a guard of its own.")
+    for way in "AB":
+        s.and2(f"GUARDS_OK_{way}", "LOOP_SIG_OK", f"CLR_E{way}")
+        s.guard("ALIVE_E", f"CLR_E{way}", f"GUARD_E{way}")
+    s.newline()
+    s.bought("Reference_Voltage", "REF5050AD", "REF5050", {"1": None, "2": "+15V", "3": None, "4": "GND", "5": None, "6": "LEVEL_5V", "7": None, "8": None},
+             "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "U", "REF5050ID", "Texas Instruments")
+    s.c("1u", "+15V", "GND")
+    s.c("10u", "LEVEL_5V", "GND", C0805)
+    s.and2_5v("LAMP_E_LEVEL", "GUARD_EA", "LEVEL_PWM", "LEVEL_5V")
+    s.r("4.7k", "LEVEL_PWM", "LEVEL_F1")
+    s.c("10n C0G", "LEVEL_F1", "GND", C0603)
+    s.r("47k", "LEVEL_F1", "LEVEL_F2")
+    s.c("1n C0G", "LEVEL_F2", "GND", C0603)
+    s.bought("Amplifier_Operational", "TLV9061xDBV", "TLV9061", {"1": "LEVEL_BUF", "2": "GND", "3": "LEVEL_F2", "4": "LEVEL_BUF", "5": "LEVEL_5V"},
+             "Package_TO_SOT_SMD:SOT-23-5", "U", "TLV9061IDBVR", "Texas Instruments")
+    s.c("100n", "LEVEL_5V", "GND")
+    s.r("100", "LEVEL_BUF", "LEVEL_OUT")
+    s.r("8.2k", "LEVEL_OUT", "GND")
+    divider(s, "LEVEL_OUT", "10k", "15k", "LEVEL_RB")  # 5 V reads 3.0 V
+    s.newline()
+    s.and2("LAMP_E_SUPPLY", "GUARD_EB", "E15V_ON")
+    s.r("8.2k", "E15V_ON", "GND")
+    s.switch("+15V", "E15V_ON", "E15V_SW", "E15_FLT_N", "1.65k", latch="470n")
+    s.r("4.7k", "E15V_SW", "GND")
+    divider(s, "E15V_SW", "100k", "22k", "E15V_SEEN")
+    s.r01("10k", "+3V3", "DRIVER_TEMP")  # warns before the driver's 40 C; an open lead reads as "cold beyond belief"
+    s.c("100n", "DRIVER_TEMP", "GND")
+    s.xh("DRIVER: WARMTH", ("DRIVER_TEMP", "GND", None))
+    s.bought("Device", "Thermistor_NTC", "10k", {"1": "DRIVER_TEMP", "2": "GND"}, "", "RT", "NTCALUG03A103G", "Vishay BC Components",
+             note="on the wall beside the lamp's driver, on its own leads")
+    s.bought("Device", "Polyfuse", "120mA 30V", {"1": "+15V", "2": "E15V_LATCH"}, "Fuse:Fuse_1206_3216Metric", "F", "MF-NSMF012-2", "Bourns Inc.")
+    s.xh("LIMIT: POWER", ("E15V_SW", "GND", "E15V_LATCH", "GND"))
+    s.xh("LIMIT: SIGNALS", ("I_LED", "LED_LIMIT_THR", "LED_LIMIT_HOLD_N", "LED_LIMIT_HOT_N", "LED_LIMIT_OVER_N", "LED_LIMIT_FULL", "LED_LIMIT_CLEAR",
+                            "LED_OK", "GND", "GND"))
+    s.r("10k", "LED_OK", "GND")  # high: the LED's forward voltage is right. The limit's board holds the lamp dark by itself; this says why
+    for flag in ("HOLD_N", "HOT_N", "OVER_N"):
+        s.r("10k", f"LED_LIMIT_{flag}", "GND")
+    s.xh("DRIVER: LEVEL", ("LEVEL_OUT", "GND"))
+    header(s, 3, "LAMP'S PAIR", {"1": "LED_A", "2": "LED_K", "3": "CHASSIS"})
+
+
+def one_shot(s: BoxSheet, b: str) -> None:
+    from box_lib import LVC1G74
+    p = f"LAMP_{b}"
+    s.own(LVC1G74, {"1": f"{p}_TRIG", "2": "+3V3", "7": "+3V3", "6": f"{p}_CLR_N", "4": "GND", "5": f"{p}_RUN", "3": f"{p}_REST", "8": "+3V3"},
+          "SN74LVC1G74DCUR", "Texas Instruments")
+    s.c("100n", "+3V3", "GND")
+    s.r01("41.2k", "+3V3", f"{p}_RAMP")
+    s.c("100n C0G 5%", f"{p}_RAMP", "GND", C1206)
+    s.r("22", f"{p}_RAMP", f"{p}_DIS")
+    s.bought("Transistor_FET", "Q_NMOS_GSD", "BSS138", {"1": f"{p}_REST", "2": "GND", "3": f"{p}_DIS"}, SOT23, "Q", "BSS138", "onsemi")
+    s.r01("100k", "+3V3", f"{p}_SHORT")
+    s.r01("36k", f"{p}_SHORT", "GND")
+    s.compare(f"{p}_SHORT", f"{p}_RAMP", f"{p}_IN_TIME")
+    s.r("10k", "+3V3", f"{p}_IN_TIME")
+    s.r01("100k", "+3V3", f"{p}_LONG")
+    s.r01("100k", f"{p}_LONG", "GND")
+    s.r("4.7k", f"{p}_LONG", f"{p}_CLR_N")
+    s.compare(f"{p}_LONG", f"{p}_RAMP", f"{p}_CLR_N")
+    s.r("10k", "+3V3", f"{p}_CLR_N")
+
+
+def behavior(s: BoxSheet, b: str) -> None:
+    p = f"LAMP_{b}"
+    s.note(f"WELFARE ITEM 2: BEHAVIOR LAMP {b[1]}. One-shot, held on, enable; then the supply: switch (way B), current limit, socket.")
+    one_shot(s, b)
+    s.newline()
+    s.and3(f"{p}_RUN", f"{p}_IN_TIME", f"{p}_TRIG", f"{p}_FLASH")
+    s.and3(f"{p}_STEADY", "GUARD_BS", f"{p}_TRIG", f"{p}_HOLD")
+    s.gate("74LVC1G32", {"1": f"{p}_FLASH", "2": f"{p}_HOLD", "3": "GND", "4": f"{p}_WANT", "5": "+3V3"}, "SN74LVC1G32DBVR")
+    s.and2("GUARD_BA", f"{p}_ON", f"{p}_ENABLE")
+    s.and2_5v(f"{p}_WANT", f"{p}_ENABLE", f"{p}_5V")
+    line(s, f"{p}_5V", f"{p}_LINE", "150")
+    s.r("10k", f"{p}_LINE", "GND")
+    divider(s, f"{p}_LINE", "10k", "15k", f"{p}_TRIG_RB")
+    s.bought("Diode", "BAT54S", "BAT54S", {"1": "GND", "3": f"{p}_TRIG_RB", "2": "+3V3"}, SOT23, "D", "BAT54SLT1G", "onsemi")
+    s.newline()
+    s.and2(f"{p}_SUPPLY", "GUARD_BB", f"{p}_SW_ON")
+    s.r("8.2k", f"{p}_SW_ON", "GND")
+    s.switch("+24V_LM", f"{p}_SW_ON", f"{p}_SW24V", f"{p}_SW_FLT_N", "1k", latch="100n")  # 2.0 A: above any limit that may be set below
+    s.c24("1u 50V soft", f"{p}_SW24V", "GND", C0805)  # the limiter asks for 0.1 uF at each side
+    s.bought("Power_Management", "TPS26600RHF", "TPS26600RHF",
+             {**{str(n): None for n in (*range(1, 8), 11, 16, 21)}, "8": f"{p}_SW24V", "9": f"{p}_SW24V", "10": "GND", "12": "GND", "13": "GND", "14": None,
+              "15": "GND", "17": "GND", "18": f"I_{p}", "19": f"{p}_ILIM", "20": f"{p}_DVDT", "22": f"{p}_FLT_N", "23": f"{p}_24V", "24": f"{p}_24V", "25": "GND"},
+             "Package_DFN_QFN:Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm_ThermalVias", "U", "TPS26600RHFR", "Texas Instruments",
+             note="MODE at 0 V: holds the limit; UVLO and OVP at 0 V: its own 15 V and 33 V")
+    s.c24("1u 50V soft", f"{p}_24V", "GND", C0805)
+    s.r("13k", f"{p}_ILIM", "GND", "Resistor_SMD:R_1206_3216Metric")
+    s.c("1u", f"{p}_DVDT", "GND")
+    s.r("23.2k", f"I_{p}", "GND")  # 78.3 uA/A: 1.7 V at 0.92 A, 2.7 V at 1.5 A
+    s.r("10k", "+3V3", f"{p}_FLT_N")
+    s.tvs("D_Zener", f"{p}_24V", "GND", "SMAJ26A-E3/61")
+    divider(s, f"{p}_24V", "100k", "15k", f"{p}_SENSE")
+    s.gate("74LVC1G17", {"1": None, "2": f"{p}_SENSE", "3": "GND", "4": f"{p}_ON", "5": "+3V3"}, "SN74LVC1G17DBVR")
+    s.xh(f"LAMP {b[1]}", (f"{p}_24V", f"{p}_LINE", "GND", None, "GND"))
+    s.own(M12B, {"1": f"{p}_24V", "2": f"{p}_LINE", "3": "GND", "4": None, "5": "GND"}, "54-00354", "Tensility International Corp",
+          note="on the case; its leads end in the plug beside")
+
+
+def build(s: BoxSheet) -> None:
+    eye(s)
+    s.note("WELFARE ITEM 2: THE BEHAVIOR LAMPS' GUARDS, on edges from other pins than the eye lamp's.")
+    s.guard("ALIVE_B", "GUARDS_OK_A", "GUARD_BA")
+    s.guard("ALIVE_B", "GUARDS_OK_B", "GUARD_BB")
+    s.guard("ALIVE_S", "GUARDS_OK_A", "GUARD_BS")
+    for b in LAMPS:
+        behavior(s, b)
+    s.esd("LAMP_B1_LINE", "LAMP_B2_LINE", "CHASSIS")

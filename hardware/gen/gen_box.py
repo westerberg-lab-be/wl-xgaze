@@ -1,6 +1,7 @@
 """Generate the eye box's schematic (hardware/box/) and this repository's symbol and footprint library (hardware/lib/):
 
     box_power.py  box_reset.py (WELFARE items 2 and 4)  box_mcu.py  box_fibers.py  box_cameras.py  box_eyes.py  box_plate.py
+    box_lamps.py (WELFARE item 2)  box_motors.py (WELFARE item 4)
 
 Every file this writes is generated: change the generator, never the file. Two runs write the same bytes, so `--check`
 says whether the committed files are this generator's.
@@ -9,9 +10,6 @@ says whether the committed files are this generator's.
     python3 hardware/gen/gen_box.py --check   # change nothing; exit 1 if a file is not current
 
 Needs KiCad 10.0.5's symbol library, found at the usual place or in KICAD10_SYMBOL_DIR.
-
-**Not drawn yet, all Task 23's:** the lamps' outputs and guards, the second limit's plug, the motors' relay and plug. Every net they
-need ends in a test point here, held off.
 """
 
 from __future__ import annotations
@@ -28,8 +26,10 @@ sys.path.insert(0, str(HERE))
 import box_cameras  # noqa: E402
 import box_eyes  # noqa: E402
 import box_fibers  # noqa: E402
+import box_lamps  # noqa: E402
 import box_lib  # noqa: E402
 import box_mcu  # noqa: E402
+import box_motors  # noqa: E402
 import box_plate  # noqa: E402
 import box_power  # noqa: E402
 import box_reset  # noqa: E402
@@ -37,7 +37,7 @@ import hub_common  # noqa: E402
 import kicad_sch as ks  # noqa: E402
 
 HARDWARE = HERE.parent
-SHEETS = (box_power, box_reset, box_mcu, box_fibers, box_cameras, box_eyes, box_plate)
+SHEETS = (box_power, box_reset, box_mcu, box_fibers, box_cameras, box_eyes, box_plate, box_lamps, box_motors)
 
 TABLE = """({kind}_lib_table
 \t(version 7)

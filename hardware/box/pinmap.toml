@@ -22,7 +22,7 @@ EXP_L = 10
 EXP_R = 11
 EXP_TX_PIO = 12
 BARCODE = 13
-# WELFARE item 2: the behavior lamps' trigger, through the one-shot (Task 23)
+# WELFARE item 2: the behavior lamps' trigger, through the one-shot
 LAMP_B1_TRIG = 14
 LAMP_B2_TRIG = 15
 # The control pair, UART0
@@ -46,10 +46,10 @@ LAMP_B2_SUPPLY = 27
 LAMP_B1_TRIG_RB = 28
 LAMP_B2_TRIG_RB = 29
 ALIVE_S = 30
-LED_LIMIT_TEST = 31
-# An eye's isolated supply is lost; the slow flags' shift registers
-ISO_L_LOST = 32
-ISO_R_LOST = 33
+LED_LIMIT_FULL = 31
+# WELFARE item 2: the number in the LED's plug, one wire. Then the program's cut of the whole input, its transistor NOT FITTED, and the slow flags' shift registers
+LED_ID = 32
+IN_CUT = 33
 FLAGS_LOAD_N = 34
 FLAGS_CLK = 35
 # The motors' controllers, UART1
@@ -58,41 +58,54 @@ MOTOR_RX = 37
 # Flags' data; WELFARE item 2: clears the second limit
 FLAGS_DATA = 38
 LED_LIMIT_CLEAR = 39
-# Analog (GPIO40 to 47 are the ADC's): the level read back, both behavior lamps' currents, the 24 V current, the lamps' and motors' 24 V, the eye lamp's current
+# Analog (GPIO40 to 47 are the ADC's): the level read back, both behavior lamps' currents, the 24 V current, the lamps' and motors' 24 V, the eye lamp's current, the second limit's threshold, the warmth at its driver
 LEVEL_RB = 40
 I_LAMP_B1 = 41
 I_LAMP_B2 = 42
 IMON24 = 43
 V24_LM_SENSE = 44
 I_LED = 45
+LED_LIMIT_THR = 46
+DRIVER_TEMP = 47
 
-[spare]
-gpio = [46, 47]
-
-# The slow flags: three 74HC165 in a chain, read on FLAGS_DATA; bit 0 comes out first.
+# The slow flags: five 74HC165 in a chain, read on FLAGS_DATA; bit 0 comes out first.
 [flags]
-MOTOR_POWER_ON = 2
-LED_LIMIT_HOLD_N = 3
-LAMP_B2_FLT_N = 4
-LAMP_B1_FLT_N = 5
-LOOP_MOTOR_OK = 6
-LOOP_SIG_OK = 7
-SETUP3 = 8
-SETUP2 = 9
-SETUP1 = 10
-SETUP0 = 11
-HANDSW_ON_N = 12
-PG15_N = 13
-PG5_N = 14
-IN24_FLT_N = 15
-CAM8_FLT_N = 16
-CAM7_FLT_N = 17
-CAM6_FLT_N = 18
-CAM5_FLT_N = 19
-CAM4_FLT_N = 20
-CAM3_FLT_N = 21
-CAM2_FLT_N = 22
-CAM1_FLT_N = 23
+LED_OK = 4
+ISO_R_LOST = 5
+ISO_L_LOST = 6
+B5_FLT_N = 7
+B15_FLT_N = 8
+E15V_SEEN = 9
+LED_LIMIT_OVER_N = 10
+LED_LIMIT_HOT_N = 11
+LAMP_B2_SW_FLT_N = 12
+LAMP_B1_SW_FLT_N = 13
+LAMP_B2_ON = 14
+LAMP_B1_ON = 15
+E15_FLT_N = 16
+MOTOR_FLT_N = 17
+MOTOR_POWER_ON = 18
+LED_LIMIT_HOLD_N = 19
+LAMP_B2_FLT_N = 20
+LAMP_B1_FLT_N = 21
+LOOP_MOTOR_OK = 22
+LOOP_SIG_OK = 23
+SETUP3 = 24
+SETUP2 = 25
+SETUP1 = 26
+SETUP0 = 27
+HANDSW_ON_N = 28
+PG15_N = 29
+PG5_N = 30
+IN24_FLT_N = 31
+CAM8_FLT_N = 32
+CAM7_FLT_N = 33
+CAM6_FLT_N = 34
+CAM5_FLT_N = 35
+CAM4_FLT_N = 36
+CAM3_FLT_N = 37
+CAM2_FLT_N = 38
+CAM1_FLT_N = 39
 
 # Pins of the package that are no GPIO
 [fixed]

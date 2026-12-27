@@ -12,31 +12,88 @@ maker's page. Stock is DigiKey's on 2026-12-27; "not read" means that the figure
 |---|---|---|---|---|
 | **NorComp 859-LP5-103R004**, M12 L-coded socket, male, on the case ([drawing](https://content.norcomp.net/rohspdfs/Circulars/M12/859-LP5-103R001.pdf)) | The one power input. 1, 4 plus; 2, 3 minus; FE to nothing | 63 V, 16 A; hole 15.4 mm with flats 13.5 mm apart | 50 | |
 | **Phoenix 1803303** (MC 1,5/5-G-3,81) and **1803293** (4 poles) | The input's wires and the hand switch's to the board | 8 A, 160 V a pole, UNVERIFIED | not read | M |
-| **Littelfuse 0453005.MR** ([453 series](https://www.littelfuse.com/assetdocs/littelfuse-fuse-452-454-datasheet)) | Last resort for a short before the electronic fuse | 5 A, 125 V. A brick of 100 W limits itself first, so it may never blow | not read | M |
-| **Vishay SMCJ28CA-E3/57T** ([sheet](https://www.vishay.com/docs/88394/smcj.pdf)) | Surge clamp, both ways, at the socket | stands 28 V; conducts from 31.1 to 34.4 V; 45.4 V at 33 A | 2,449 | |
-| **Würth 744273501** ([rev. 005.000](https://www.we-online.com/components/products/datasheet/744273501.pdf)) | Common-mode choke against what the brick's cable brings | 5 A, 80 V, 500 Ω at 100 MHz, 5.5 mΩ; its leakage of 570 nH filters too | 6,268 | |
+| **Littelfuse 0453007.MR** ([453 series](https://www.littelfuse.com/assetdocs/littelfuse-fuse-452-454-datasheet)) | Last resort for a short before the electronic fuse | 7 A, 125 V DC, breaks 50 A. The brick limits itself at 7 to 10 A, so it may blow late or never | 626 | M |
+| **Bourns 5.0SMDJ24CA**, two in series ([DigiKey](https://www.digikey.ca/en/products/detail/bourns-inc/5-0SMDJ24CA/7671871)) | Surge clamp, both ways, behind the choke | each stands 24 V alone, so one may fail; the pair conducts from 53.4 V, 77.8 V at 129 A (figures from Littelfuse's sheet of the same type; Bourns' own not read) | 29,648 | |
+| **TDK ACM12V-701-2PL-TL00** ([sheet of 2023-09-07](https://datasheet.sic-components.com/cmf_automotive_power_acm12v_en.pdf), a dealer's copy; TDK's own site refused us) | Common-mode choke against what the brick's cable brings | 8 A, 80 V, 700 Ω at 100 MHz, 6 mΩ | 13,157 | |
 | **TI TPS26631RGER** ([SLVSE94G](https://www.ti.com/lit/ds/symlink/tps2663.pdf)) | Electronic fuse: on between two voltages, current limit, tries again by itself | 4.5 to 60 V; thresholds 1.176 to 1.224 V; limit 18/R(kΩ) A, ±7 %; opens 8.5 to 14 µs after a high voltage | 1,258 | M: TI gives its model on request only ([its forum](https://e2e.ti.com/)) |
 | **TI CSD19537Q3** ([sheet](https://www.ti.com/lit/ds/symlink/csd19537q3.pdf)) and **onsemi BSS138** ([sheet](https://www.onsemi.com/pdf/datasheet/bss138-d.pdf)) | Outer transistor and its driver: block a reversed supply | 100 V, 12 mΩ | not read | |
-| **Panasonic EEU-FR1H471**, 470 µF, 50 V | Holds the 24 V, takes the energy of a switched load | ripple current and life UNVERIFIED | not read | M |
+| **Chemi-Con EKYA350ELL102MK20S**, 1000 µF, 35 V, two in series with 22 kΩ across each | Hold the 24 V, take the energy of a switched load: 500 µF together | either stands 24 V alone; ripple current, impedance and life UNVERIFIED | 260 | M |
+| **TI TPS1H200AQDGNRQ1**, two more | A limit of its own ahead of each converter: 0.61 A for 5 V, 1.33 A for 15 V | section 5 | 42,867 | |
 
-**What it does.** COMPUTED from the dividers (0.1 % resistors, Yageo RT) and the chip's limits over temperature: on at 21.2 to 22.0 V, off again at 19.6 to 20.7 V; off above 27.2 to 28.3 V, back at 25.2 to 26.6 V. SIMULATED (`hardware/spice/box_input.py`, our own model of the chip):
+**What it does.** COMPUTED from the dividers (0.1 % resistors, Yageo RT) and the chip's limits over temperature: on at 21.2 to 22.0 V, off again at 19.6 to 20.7 V; off above 26.3 to 27.4 V, back at 24.4 to 25.7 V. SIMULATED (`hardware/spice/box_input.py`, our own model of the chip):
 
 | At the socket | Behind the input |
 |---|---|
 | 0 to 21 V, and the lab's 5, 12 and 19 V supplies | nothing |
 | 24 V ±5 % | on, after a soft start of about 23 ms |
-| slowly up to 30 V | 28.0 V at most, then off |
+| slowly up to 30 V | 27.2 V at most, then off |
 | 0 to −24 V, plug reversed | nothing; 0.24 mA flow through the dividers |
-| **a failed brick:** 24 V jumps to 45 V, in 10 µs to 100 ms | **28.0 V at most, above 25 V for 15 ms at most**, then off. Before the fuse the clamp holds 44 to 48 V; the chip stands 60 |
+| **a failed brick:** 24 V jumps to 45 V, in 10 µs to 100 ms | **27.2 V at most; above 25 V for 12 ms at most if it jumps within 10 ms, 49 ms if it creeps up in 100**, then off. The 45 V stand at the chip, which bears 60 for good and 67 at the very most |
+| 24 V plugged in live, leads of 1 to 6 µH, either way round | the chip sees 50 V at most, for microseconds |
+| the chip opens on a dead short | 61 V at the chip, for microseconds |
 
-So what reaches a camera's or lamp's 24 V contact is **28.3 V at most, for as long as the fault lasts** (COMPUTED: the highest threshold), and no more for a moment, since 470 µF take the surge that comes in within the 14 µs. A brick made for medical use guards its own output too; how, is read when it is chosen.
-A supply that is above the threshold only by a little, 27 V say, is passed on. **UNVERIFIED: what the behavior camera stands above 24 V.** Basler's page names 24 V and no highest value.
+### A camera never gets 30 V
 
-**A ceramic that turns into a soft short** (the lab's rule of 2026-12-27). Behind the electronic fuse it can draw the limit less what the box takes: 1.5 to 4 A, so **36 to 100 W before the fuse opens** (COMPUTED). No fuse prevents that. So:
-all ceramics across 24 V have soft ends (section 9); before the fuse there are only two, in series; across a camera's output there is none, since 0.6 to 0.8 A could leave 14 W in it; none stands within 5 mm of a screw, an edge or a socket (Task 26's test); and the current in the 24 V is measured
-(27.9 µA/A into 12.1 kΩ: 0.34 V per ampere), so the program can warn of a current that nothing explains.
+**A demand: never more than 30 V at a behavior camera's plug.** Basler's page: 12 to 24 V, 10.8 V at least, and "a maximum of 30 VDC must not be exceeded". The test `test_a_behavior_camera_never_gets_30_v` adds up everything at its worst, so a later change of parts can't use up the margin (COMPUTED):
 
-**The hand switch** (sheet `power`; welfare items 2 and 4). It carries the supply of all lamps and motors itself: at most 1.0 A for the eye lamp's 15 V, 0.8 A for the behavior lamps, about 2 A for three motors, so **5 A at 28 V DC or more**. Two poles: one for the power, one that tells the program. The type is **not final**: NKK's S6A family, on-on, two poles, 20 A at 30 V DC (from a dealer's text, UNVERIFIED), or the same with a cover.
+| | V |
+|---|---|
+| The cut-off, highest: chip over temperature, resistors 0.1 % and 25 ppm/K over 60 K, 150 nA into the pin | 27.6 |
+| Until the chip has opened: 12.8 A for 14 µs into 500 µF less 20 %, and its 40 mΩ (UNVERIFIED) | +1.0 |
+| The chip counts those 14 µs from 20 mV over its threshold | +0.5 |
+| **Together** | **29.1** |
+
+- The cut-off was lowered twice for this (442 to 432 to 427 kΩ; the second time because the larger brick needs a higher current limit). A good brick, 24.7 V at most by its sheet, stays 1.5 V under the lowest cut-off. After a cut-off the box may stay dark until the brick is unplugged once; only a failing brick causes one.
+- **A camera's supply switched on:** the chip raises it by 0.6 V/µs at most, so the lead swings by about 1 V over it at most, and with a brick at its worst that is still under 30 (COMPUTED). **Another camera unplugged:** its 0.2 A goes into 500 µF; nothing is seen.
+- **A camera plugged in or out live:** lead and camera capacitor would swing. Hence **12 Ω in each camera's supply**. SIMULATED (`hardware/spice/hot_plug.py`): 0.05 to 10 µF, of a kind that loses capacitance too, leads of 1 to 10 m, a contact that bounces:
+
+| Highest at the camera | Without resistor | With 12 Ω | With 12 Ω, and the switch never opens |
+|---|---|---|---|
+| Brick at 25.2 V | 46 V | 22.5 V | 27.1 V up to 5 m, 30.6 V at 10 m |
+| Brick failing, just under the cut-off, 27.9 V | 55 V | 24.7 V | 30.3 V at 5 m, 35 V at 10 m |
+
+  TI says that the switch opens "typically" within 1 µs. So the 30 V hold without counting on it up to 5 m at any good brick. **Camera leads: 5 m at most.** The printed rule, "brick off before plugging a camera", stays until the first camera's capacitor is measured.
+- **What the 12 Ω cost:** at 24 V a camera of 5.2 W gets 21 V and the box 0.7 W more heat; 3.6 W for five. At the lowest voltage at which the box stays on, 19.5 V, over 10 m of 0.14 mm², it gets 13.8 V; Basler wants 12 (COMPUTED). The switch's least limit then still allows 5.3 W, so only little more. Two resistors share the load, so a fault just under the limit leaves 2.1 W in each of 2 W, warm but not dangerous.
+- **The eye cameras** take no supply from this box, so there is nothing to damp there.
+
+### A part that half shorts
+
+A cracked ceramic or a failing clamp or chip can draw a current **under** the limit, and then no fuse opens. So: across 24 V, up to the branches' own limits, every capacitor and clamp is **two in series, each good for the whole 24 V**, the ceramics with soft ends besides; and every branch has a limit of its own. Two tests hold that.
+Most heat in one part, COMPUTED for a brick at 24.7 V and every limit at its highest. It lasts until the part fails for good or somebody unplugs the brick; only over its limit does a branch end by itself (lamps and motors after about 32 ms, the driver's 15 V after 150 ms; cameras and converters retry 40 ms in each second).
+
+| Where | Limit, highest | Most heat | What can still do it alone |
+|---|---|---|---|
+| **(a) Before the electronic fuse** | the brick's: 6.67 A, 7 to 10 A before it gives up | 165 W, up to 247 before it hiccups; the 7 A fuse doesn't open for it | the electronic fuse and its outer transistor, the choke, socket and wires |
+| **(b) Right behind it** | 6.42 A, less what the box takes | **155 W in an idle box**, 134 with 1 A taken, 17 with everything on | supply pins of the switches (TPS1H200A), the electronic fuse |
+| (c) A behavior camera | 0.60 A | 15 W ahead of the 12 Ω, 10.5 behind | switch, clamp, socket, lead |
+| (c) A behavior lamp | 2.2 A, then 0.98 | 54 W between switch and limiter, 24 behind | the limiter; plug, lead, lamp |
+| (c) The motors, never while recording | 1.61 A | 40 W | relay's far side, controllers |
+| (c) The 15 V converter; the driver's 15 V | 1.53 A of 24 V; 1.39 of 15 | 38 W; 21 | converter; driver, limit board |
+| (c) 5 V and 3.3 V | 0.70 A of 24 V | 17 W | converter, MCU |
+
+- (a) can't come down on this board, only with a limit in the brick or a smaller brick: 125 W gives about 129.
+- **The price of two clamps in series:** they begin at 53 V instead of 31, so the chip sees more in the two last rows above, still under its 67 V.
+- **The first failure of a pair goes unnoticed.** Nothing measures the point between the two.
+- **Placement:** the two ceramics of a pair at right angles to each other, so that one bend is unlikely to crack both (advice of Samsung's engineers in an article at Arrow, "MLCC failsafe strategy", **read only through a search summary**), out of the board's corners, 10 mm from screws, edges and sockets where there is room, never under 5.
+- That the closed metal case would hold a flame inside is UNVERIFIED.
+
+**Should the program be able to cut the input?** Drawn, and **its transistor not fitted**: `IN_CUT` (GPIO33) would pull the electronic fuse's shutdown pin low. Without the transistor, and with a dead or starting MCU, the box is on. The reviewer decides.
+
+| For | Against |
+|---|---|
+| The only thing that could end (b) by itself | It takes the MCU's own supply too: the box starts again, sees the same, cuts again |
+| | A false alarm ends a session, and takes the cameras' supply |
+| | It can't end (a) at all |
+
+Without it the program only warns of a current that nothing explains. **How small a one can be seen:** the chip's reading is right to 8 % between 0.6 and 2 A (25.66 to 30.14 µA/A; its curve is wider below 0.6 A), times 8.2 kΩ, 0.23 V per ampere. So with 2 A flowing, 0.16 A or 4 W is the error before anything else; with 4.9 A, 0.4 A or 10 W (taken as 8 % there too). The cameras' own current isn't known better than "5.2 W typical". Set once on the bench against a meter and against the same box's usual current, more could be seen; that is UNVERIFIED.
+
+**For the reviewer, first:** (b), 155 W behind the first limit in an idle box, and the few parts that can do it alone; how copper, distance to plastics and cables, and the case are laid out around them; then the pairs' first failure, the cut's transistor, and (a).
+
+### A supply over 24 V
+
+**The rule stays: any supply up to 24 V.** The input isn't made for a 48 V brick; the lab's 5, 12 and 19 V ones only leave the box dark.
+
+**The hand switch** (sheet `power`; welfare items 2 and 4). It carries the supply of all lamps and motors itself: at most 1.0 A for the eye lamp's 15 V, 2.0 A for the behavior lamps (3.2 if their limit goes to 1.5 A), about 2 A for three motors, so **6 A at 28 V DC or more**. Two poles: one for the power, one that tells the program. The type is **not final**: NKK's S6A family, on-on, two poles, 20 A at 30 V DC (from a dealer's text, UNVERIFIED), or the same with a cover.
 - A welded contact: the second pole says "off" while 24 V are still there (`V24_LM_SENSE`). The program sees both, reports a fault, and lights and moves nothing. The two poles share a lever, so a broken lever is not seen.
 - A broken wire to the second pole reads "off", so everything stays dark. The same wire shorted to 0 V reads "on", but the voltage tells the truth.
 - It adds a way off and replaces none. The motors' slide holds by its screw without power (**UNVERIFIED** until the slide's test).
@@ -68,7 +125,7 @@ all ceramics across 24 V have soft ends (section 9); before the fuse there are o
 | **JST SM03B-SRSS-TB**, **SM02B-SRSS-TB**; **C&K KMR211NG LFS** | Debug plug, reset by the debugger, start button | | not read | M |
 
 **The held break** (COMPUTED): a line lit without a pause resets after 107 ms, 79 to 122 ms over capacitor (−24/+10 %), resistors and threshold; the PC holds it for 500. A stream of zero bytes settles at 0.8 V, half of the threshold of 1.65.
-**Pins:** `hardware/box/pinmap.toml`. 46 of 48 are used, and 24 slow flags come in through three **TI SN74HC165PWR** shift registers.
+**Pins:** `hardware/box/pinmap.toml`. 48 of 48 have a name; GPIO33, the input's cut, is the one that could be given up. 36 slow flags come in through five **TI SN74HC165PWR** shift registers, which have four places left.
 
 ## 4. The fibers (sheet `fibers`)
 
@@ -81,19 +138,20 @@ all ceramics across 24 V have soft ends (section 9); before the fuse there are o
 
 ## 5. The behavior cameras (sheet `cameras`)
 
-**24 V, three voltages compared.** Basler's page for the [a2A2464-115g5mBAS](https://docs.baslerweb.com/a2a2464-115g5mbas) names 24 V DC and 5.2 W at most. Made on the board, 12 V for eight cameras would need a third converter of 42 W beside the receivers, for nothing. So the cameras get the box's 24 V.
-The camera is **not in series production yet**: every figure of it may change, and the page gives neither a highest voltage nor the current when it starts.
+**24 V, three voltages compared.** Basler's page for the [a2A2464-115g5mBAS](https://docs.baslerweb.com/a2a2464-115g5mbas) names 12 to 24 V DC, never more than 30, and 5.2 W typical. Made on the board, 12 V for eight cameras would need a third converter of 42 W beside the receivers, for nothing. So the cameras get the box's 24 V.
+The camera is **not in series production yet**: every figure of it may change, and the page doesn't give the current when it starts.
 
 | Part | What it does | Figures relied on | Stock | Misses |
 |---|---|---|---|---|
-| **TI TPS1H200AQDGNRQ1**, eight ([SLVSEE0E](https://www.ti.com/lit/ds/symlink/tps1h200a-q1.pdf)) | Each camera's switch, current limit and flag | 4 to 40 V; 0.8 V × 2500 / R; set to 0.70 A ±15 %; 40 ms on, 1 s off in a short | 42,867 | |
+| **TI TPS1H200AQDGNRQ1**, eight ([SLVSEE0E](https://www.ti.com/lit/ds/symlink/tps1h200a-q1.pdf)) | Each camera's switch, current limit and flag | 4 to 40 V; 0.8 V × 2500 / R; set to 0.50 A ±20 %; 40 ms on, 1 s off in a short | 42,867 | |
+| **Bourns CRM2512-FX-24R0ELF**, two for each camera ([sheet](https://www.bourns.com/docs/product-datasheets/crm-fx.pdf), not read) | 12 Ω against the swing of a camera plugged in live | 2 W, 1 % | 6,989 | |
 | **Vishay SMAJ26A-E3/61**, **SMAJ5.0A-E3/61**, **SMAJ6.0A-E3/61** ([sheet](https://www.vishay.com/docs/88390/smaj50a.pdf)) | Clamps at the supply and the lines | | not read | |
 | **TI SN74LVC8T245PWR**, two ([sheet](https://www.ti.com/lit/ds/symlink/sn74lvc8t245.pdf)) | 3.3 V to 5 V, four triggers and four barcodes each | 32 mA a line, 100 mA a package | not read | |
 | **Bourns MF-NSMF005/60X-2** ([sheet](https://www.bourns.com/docs/product-datasheets/mfnsmf.pdf)) | Resettable fuse in every line that leaves | holds 0.05 A, trips at 0.15 A, 60 V, 2.8 to 20 Ω | 1,390 | M |
 | **TI ESD2CAN24DBZRQ1** ([sheet](https://www.ti.com/lit/ds/symlink/esd2can24-q1.pdf)) | Static clamp to the case, at every plug | 24 V, 3 pF: with 150 Ω that is 0.5 ns, so no edge is changed (COMPUTED) | not read | |
 | **Amphenol LTW M8AS-06PFFR-SF8001**, eight ([DigiKey](https://www.digikey.com/en/products/detail/amphenol-ltw/M8AS-06PFFR-SF8001/7618862)) | The camera's socket: female, so no pin is live | 30 V, 1.5 A; panel hole 10.1 mm with a flat at 9.1; panel 2.0 to 4.5 mm; board 1.6 mm at most | 220 | M |
 
-- 0.70 A for 40 ms fills about 1,100 µF, and 5.2 W need 0.22 A. If a camera takes more when it starts, one resistor changes.
+- 0.5 A for 40 ms fills about 800 µF, and 5.2 W need 0.25 A. If a camera takes more when it starts, one resistor changes.
 - **The flag also falls when under 5 to 20 mA are drawn**, so an empty socket reads as a fault. The firmware asks only for the sockets named as in use.
 - **A supply stays on while the MCU restarts**; nothing but its own fuse takes it away.
 - **The hole numbers of the M8 socket are derived**, since the drawing doesn't number them (`hardware/gen/box_lib.py`). The first one is rung out before it is soldered.
@@ -109,6 +167,12 @@ No ready-made lead with the right plugs at both ends was found; each is made fro
 | Carries | 24 V | trigger, Line 1 | trigger's return | barcode, Line 2 | nothing | 0 V | **shield joined at the box, open at the camera** |
 
 **Label both ends: "EYE BOX, 24 V, behavior camera only".** Kiosks and their cameras stand elsewhere.
+
+> **24 V never on a 4-pin M8, at the box or on any lead.** The bare LED units of the behavior lamps end in a male 4-pin M8 and have no current limit of their own. `test_no_4_pin_m8_anywhere_...` holds it for the box; for leads it is a rule.
+
+**Can such a 4-pin plug be pushed into a camera's 6-pin socket?** By Amphenol LTW's drawings [M8AS-XXPFFR-SF8001](https://www.digikey.com/en/products/detail/amphenol-ltw/M8AS-06PFFR-SF8001/7618862) rev. D and M8AS-XXPMMR-SF8001 rev. C, sheet 2 each, **it cannot seat**: the pins miss the nearest contacts by 0.42 and 0.73 mm, and the 4-pin plug's key is deeper and narrower than the 6-pin socket's notch. But its size lets it be held against the face, and there **LED pin 1 lies closest to contact 1, the 24 V**; pin 2 to the trigger, pin 4 to barcode, pin 3 to the empty contact 5. How deep the contacts lie isn't drawn, and the LED's plug is another maker's. So **UNVERIFIED: to be tried with real parts and no power, by force too, at the socket and at the lead's camera end, which is female as well.**
+
+> **Camera leads: 5 m at most** (section 1). This stands beside the sockets, with "brick off before plugging a camera".
 
 > **Only the behavior camera's own model on this lead. The kiosk's camera (a2A2464-77umBAS) has the same plug and may be destroyed: 24 V on pin 1.**
 
@@ -135,7 +199,7 @@ Basler's [boA1936-400cm](https://docs.baslerweb.com/boa1936-400cm): Line 1 is is
 
 ## 7. The camera plate (sheet `plate`)
 
-| | Signals | Motors (Task 23) |
+| | Signals | Motors |
 |---|---|---|
 | On the box, female, board-mounted | **NorComp 181-026-213R561** ([drawing](https://content.norcomp.net/rohspdfs/Connectors/18Y/181/181-YYY-213RYY1.pdf)) | **NorComp 182-025-213R561** ([drawing](https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/927/182-YYY-213RYY1.pdf)) |
 | Contacts | 26 in three rows | 25 in two rows |
@@ -144,8 +208,8 @@ Basler's [boA1936-400cm](https://docs.baslerweb.com/boa1936-400cm): Line 1 is is
 | Ready-made lead, male to male | Amphenol CS-DSDHD26MM0-005, 99, $37.41 | Amphenol CS-DSDMDB25MM-005, 101, $20.30 |
 | May the drawing be copied? | no, only with NorComp's written permission | the same |
 
-**Which contact is what:** `hardware/gen/box_plate.py`. **Each plug is coded:** 10 kΩ in the plate's plug between two contacts. Two comparators, not a program, pass 1.40 to 1.90 V only (COMPUTED with 1 % parts: 10 kΩ gives 1.65). No plug, a broken wire or a missing resistor gives 3.3 V; a short or a foreign cable that grounds the contact 0 V.
-**What happens when a lead is pulled:** signals, with the lamp lit: the loop falls with it, and the lamp must be switched on again by a person, so nothing flashes at plugging in (Task 23). Motors, while recording: nothing, they have no power then.
+**Which contact is what:** `hardware/gen/box_plate.py` and `box_motors.py`. **Each plug is coded:** 10 kΩ in the plate's plug between two contacts. Two comparators for each plug, not a program, pass 1.40 to 1.90 V only (COMPUTED with 1 % parts: 10 kΩ gives 1.65), so a resistor of 7.4 to 13.6 kΩ passes and any other is refused. No plug, a broken wire or a missing resistor gives 3.3 V; a short or a foreign cable that grounds the contact 0 V.
+**What happens when a lead is pulled:** signals, with the lamp lit: the loop falls with it, and the lamp must be switched on again by a person, so nothing flashes at plugging in. Motors, while recording: nothing, they have no power then.
 UNVERIFIED for both leads (the maker's site did not answer): wiring one to one, wire gauge, and what the shield joins. The leads are rung out before use.
 
 ## 8. Behavior lamps: the plug
@@ -166,37 +230,170 @@ UNVERIFIED for both leads (the maker's site did not answer): wiring one to one, 
 
 | Rail | Recording | At most |
 |---|---|---|
-| 24 V, eight behavior cameras at 5.2 W | 41.6 W (five: 26.0) | 8 × 0.8 A for 40 ms |
+| 24 V, eight behavior cameras at 5.2 W and their 12 Ω | 47 W (five: 30) | 8 × 0.6 A for 40 ms |
 | 5 V and 3.3 V: MCU, fibers, lines, isolated supplies | 2.5 W | 5 W |
-| 15 V, eye lamp's driver | 4.6 W | 22 W, the converter's 1.5 A |
-| 24 V, two behavior lamps | about 13 W | 18.2 W at 0.38 A each |
+| 15 V, eye lamp's driver at 65 W/m² | about 7 W (its efficiency taken as 0.8) | 17 W, the driver's 15 VA and the converter's loss |
+| 24 V, two behavior lamps at a limit of 0.92 A, a placeholder | about 7 W flashing, **43 W steady** | 47 W, 0.98 A each |
 | Motors, never while recording | 0 | set to 0.5 A a phase, one at a time: about 6 W with its controller |
-| **Together** | **about 62 W** | **67 W while recording; about 70 W while setting up** |
+| **Together** | **about 100 W with both lamps steady, 64 W flashing** | **114 W: 4.9 A at the brick's lowest, 23.3 V; with a motor moving 5.2 A** |
 
-**A 100 W brick (4.17 A) is enough**, with 30 W to spare. The box's own limit, 4.2 to 4.8 A, lies above it, so an overloaded brick gives way first and everything restarts, cameras too.
-**Heat inside:** about 8 to 10 W (converters 1.5, board 2.5, lamp driver up to 4.6, the rest small). A case of 440 × 150 × 60 mm has 0.2 m²; at 8 W/m²K that is **about 6 °C above the booth**. No fan.
-**UNVERIFIED:** what the LEDD1B takes from its 15 V. Its own brick is rated 2.66 A and our converter gives 1.5; its true draw is measured first.
+**The eye cameras** get their 15.8 W over their coax from the PC, not from this box: 0 W here.
+**A 100 W brick (4.17 A) is no longer enough** with both lamps steady. It would do for two steady lamps up to 0.49 A each, or for flashes only.
+
+**The brick this input is drawn for: Mean Well GSM160B24-R7B** ([sheet of 2026-04-03](https://www.meanwell.com/Upload/PDF/GSM160B/GSM160B-SPEC.PDF); [DigiKey](https://www.digikey.com/en/products/detail/mean-well-usa-inc/GSM160B24-R7B/7703465)). Chosen for the drawing; the lab may still settle on another brick of 24 V, medical, floating, 125 W or more.
+
+| Asked for | By its sheet |
+|---|---|
+| 24 V, enough current | 24 V ±3 %, 6.67 A, 160 W |
+| Medical | IEC 60601-1, 2 × MOPP between mains and output, touch current under 100 µA |
+| Output floats | Class II, a mains inlet without an earth contact (IEC 320-C8), so no earth can reach the output |
+| No fan | the sheet names none ("fanless" stands beside its altitude rule); cooled by air alone. Its sound: UNVERIFIED |
+| Fails high | shuts down at 105 to 135 %, so 32.4 V at most, and stays off until unplugged. The box cuts off before that |
+| Plug | 4-pin power DIN with lock, male; 1 and 4 plus, 2 and 3 minus. The lead to the M12 L-coded plug is worked out for several of the lab's devices together, not here |
+| Stock and price | 127, $59.90 (2026-12-27) |
+
+**What changed on the board for it:** fuse 5 to 7 A, choke 5 to 8 A, current limit 4.5 to 6.0 A (5.58 to 6.42), cut-off 0.3 V lower, the current's reading rescaled. Socket (16 A), header (two contacts of 8 A for each pole), transistor and tracks stay or are laid for 6.4 A. The limit lies under the 7.0 A at which the brick gives up, so an overload ends in the box and not in a brick that hiccups.
+
+**What may run at once:** at the 0.92 A limit, everything, even a motor beside both steady lamps, with 7 % left. **Two lamps set over about 1.1 A each may not be steady while a motor moves, and over about 1.2 A not together at all**; the branches themselves are good for 1.5 A. Motors never move while recording anyway.
+**The lamp's own current must stay under the limit's lowest, 0.86 A**, or the limit does the lamp's work and turns the difference into heat in the box.
+
+**Heat inside, if the driver sat in the same room as everything else, not a measurement:** the lamps' and cameras' power leaves the box. What stays is about 15 W with five cameras and both lamps steady (converters 2, board 2.5, lamp driver 1.5 to 2.5, limit board 0.8, the cameras' resistors 3.6, the input's parts 1.7 at 4.9 A, the lamps' switches 0.6, rest small), 17 W with eight, 1.5 W less when they flash. A case of 440 × 150 × 75 mm has 0.22 m²; at 8 W/m²K that is **about 9 °C above the booth**, 10 with eight cameras. No fan.
+**The lamp's driver is allowed 40 °C at most** ([Thorlabs 20947-D02](https://media.thorlabs.com/globalassets/items/l/le/led/ledd1b/20947-d02.pdf), p. 15):
+
+| Booth at 25 °C | Air in the box | Left to 40 °C |
+|---|---|---|
+| Recording, five cameras, both behavior lamps steady | 34 °C | 6 |
+| The lamp's limit at work, 13 W more in its transistor on the wall, until a person comes | 41 °C | **1 too many** |
+
+With a booth of 27 °C, and the limit's transistor at the 16.6 W its own board's document now names, it is worse: a wall of 3 mm aluminum bolted to the frame stays at 33 to 38 °C, **but the air inside is at 44 to 51 °C. The closed box doesn't hold 40 °C.** So the driver gets a room of its own.
+
+**The driver's compartment** (COMPUTED): at one end of the case, about 100 × 150 × 75 mm, a solid metal wall to the main room, vents to the booth low and high, 15 cm² open each, under the same sealed cover.
+
+| Booth at 27 °C | Air at the driver | Left to 40 °C |
+|---|---|---|
+| Recording, 1.2 to 2.5 W lost in the driver | 33 to 36 °C | 4 to 7 |
+| The lamp's limit at work, its transistor on the main room's wall | 34 to 37 °C | 3 to 6 |
+
+- **Vents:** perforated plate, holes of 3 mm at most, about a third open, so no tool or finger reaches the knob or the switch.
+- **Shielding:** the main room stays closed; the lines pass the inner wall in one small cutout. How much noise the driver sends out of its vents is UNVERIFIED; the plate stands near.
+- **The limit's board** sits on the other side of the inner wall, beside the cutout, its transistor on the case's outer wall. The main room then reaches about 45 °C in that fault, which its parts stand.
+- **The sensor** (Vishay NTCALUG03A103G, a ring on two wires, plug **B3B-XH-A**) is in the compartment, so the console's warning at 37 °C means the driver and not a warm day. It darkens nothing.
+- Height: the driver's 60 × 47 × 60 mm, 73 with its knob, need about **75 mm**.
+- **Should the driver change** (a Thorlabs DC40 was named; it is higher, has a fan and takes more): the compartment is a part of its own, and the 15 V limit is one resistor, up to the converter's 1.5 A. Nothing more is drawn for it.
 
 ## 11. The case's long side (COMPUTED)
 
-Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; power, 25; five fibers at 14, 70; hand switch, 28: **416 mm**, within the 44 cm the PI agreed to.
+Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; power, 25; five fibers at 14, 70; hand switch, 28: **416 mm**, within the 44 cm the PI agreed to. The driver's compartment has no plug of its own; whether it fits beside the row or behind it, the first placement shows.
 
-## 12. Task 23: what is known already
+## 12. The lamps (sheet `lamps`, WELFARE item 2)
 
-| Part | For |
+| Part | What it does | Figures relied on | Stock | Misses |
+|---|---|---|---|---|
+| **TI SN74LVC1G123DCUR**, six with the motors' ([sheet](https://www.ti.com/lit/ds/symlink/sn74lvc1g123.pdf)) | A guard: on for 25 to 41 ms after each edge from the program | 1.0 to 1.1 × R × C | not read | |
+| **TI SN74LVC1G11DBVR**, **SN74LVC1G32DBVR**, **SN74LVC1G17DBVR**, **SN74LVC1G74DCUR** | Gates and the one-shot's flip-flop, a part each | | not read | |
+| **TI SN74AHCT1G08DBVR** ([sheet](https://www.ti.com/lit/ds/symlink/sn74ahct1g08.pdf)) | 3.3 V in, 5 V out: the eye lamp's level, the lamps' lines, the motors' serial line | high from 2.0 V | not read | |
+| **TI REF5050ID** ([sheet](https://www.ti.com/lit/ds/symlink/ref50.pdf)) | A 5.000 V of its own for the eye lamp's level | ±0.05 %, 3 ppm/K, 10 mA; 5.2 to 18 V in | not read; its cheaper sister REF5050AIDR has none | L |
+| **TI TLV9061IDBVR** ([sheet](https://www.ti.com/lit/ds/symlink/tlv9061.pdf)) | The level's follower, from those 5.000 V, so never above them | rail to rail | not read | |
+| **TI TPS26600RHFR**, two ([SLVSDG2](https://www.ti.com/lit/ds/symlink/tps2660.pdf)) | Each behavior lamp's current limit: holds, does not trip | 12 / R(kΩ) A, one resistor of size 1206 for each lamp, changed by hand: 40.2 k is 0.30 A, 13 k 0.92, 8.06 k 1.49; reads the current back, 72 to 85 µA/A | **0 now**, 2,905 expected 29 December | **D for now** |
+| **TI TPS1H200AQDGNRQ1**, four more | Way B of each lamp, and of the motors | see section 5 | 42,867 | |
+| **Bourns MF-NSMF012-2** | The 15 V for the limit board's latch | holds 0.12 A, 30 V | 98,866 | M |
+| **JST B2B-XH-A**, **B4B-XH-A**, **B5B-XH-A**, **B10B-XH-A** ([DigiKey](https://www.digikey.com/en/products/detail/jst-sales-america-inc/B4B-XH-A/1651047)) | Plugs inside the box, each another number of contacts | 3 A, 250 V | 66,034 (4 contacts) | M |
+| **Phoenix 1803280** (3 poles) | The eye lamp's pair from the limit board to the plate's plug | 8 A, UNVERIFIED | not read | M |
+| **TDK C3216C0G1H104J160AA**; **Murata GRM1885C1H103JA01D**, **GRM1885C1H102JA01D** | Capacitors that set times: C0G, no loss with voltage | 100 nF, 5 %; 10 and 1 nF | not read | |
+
+**How it works** stands in `hardware/gen/box_lamps.py`. In short: each lamp has two ways off, each with a guard in a chip of its own; no single failed chip leaves a lamp lit when the program hangs or the box resets (a test tries each chip).
+
+| Behavior lamp | COMPUTED |
 |---|---|
-| TI TPS26600 ([SLVSDG2](https://www.ti.com/lit/ds/symlink/tps2660.pdf)); PWPR 0 in stock until March, RHFR 2,905 expected 29 December | each behavior lamp's current limit: 0.38 A as a placeholder, holds and does not trip |
-| a switch of another type ahead of it | second way off |
-| Pololu Tic T500, three ([page](https://www.pololu.com/product/3134)) | motor controllers. Its serial input is sure to read a high from 4 V only |
+| A flash ends after | 1.19 to 1.35 ms, whatever the program does |
+| The next one can start after | 8.2 to 9.6 ms. So at most 17 % of the time lit |
+| "Held on" | only with its own pin and its own guard |
+| Current | 0.92 A, **a placeholder in one resistor**; ±5 % at 1 A by the sheet, and the resistor's 1 %: 0.87 to 0.98 |
+| Start into 1,000 µF | 0.19 s at 0.13 A, whatever the limit is |
 
-## 13. UNVERIFIED, all in one place
+**If "held on" fails on:** that lamp stays at its steady level, held by two current limits, until way B or the hand switch takes its 24 V. The program sees it: the line is read back.
 
-1. The behavior camera above 24 V, its starting current, and what its case joins. It is not in series production.
+**Two limits in a row, once the driver has failed and passes its 15 V straight on:** the lamp's own holds at 1.305 A at most, the box's switch at 1.03 to 1.39. SIMULATED with models of our own (`hardware/spice/two_limits.py`; the driver's coil and capacitor are unknown and swept): the current is held steadily by the lower one, and if that is the box's, it ends after 0.15 s for good. For this the switch **latches off** instead of trying again, which would have made the lamp blink 40 ms in each second. It lights again only after the program has taken its input low, which a person's confirmation comes before.
+
+**Is it the right LED?** Two checks, neither of which counts until real LEDs have been measured. (1) The memory chip in the LED's own plug, probably 1-Wire, **UNPROVEN**: one wire (`LED_ID`, GPIO32, contact 15 of the signals' plug, 0 V on 24), 2.2 kΩ to 3.3 V, 150 Ω, clamp and resettable fuse, so a strand of the LED's pair on it harms no pin. No number, or another than at sealing: the program keeps the lamp dark. (2) The limit's board checks the forward voltage and holds the lamp dark by itself; `LED_OK` only says so. The LED's pair has two contacts a pole, 3 A each, so that an empty one stands beside it.
+
+**The eye lamp's second limit is a board of its own.** Its two plugs here: 4 contacts (15 V switched, 0 V, 15 V for its latch, 0 V) and 10 (I_MON at 1.5 V per ampere, V_LIM, NOT_HOLDING, NOT_HOT, NOT_OVER, FULL, CLEAR, LED_OK, two 0 V). A cut wire reads as the fault and lowers the light. Both analog lines have an input of the MCU; the switched 15 V are read as a flag.
+**The 15 V:** the driver takes 15 VA at most, 1.0 A. For the Thorlabs M850LP1 at its full 1.2 A and 3.85 V it is about 0.45 A (COMPUTED, efficiency taken as 0.8). The converter gives 1.5 A, 1.5 times the most. The switch limits at 1.03 to 1.39 A, so the driver's own capacitors, whose size Thorlabs doesn't publish, are charged gently.
+**A demand: 65 W/m² is the most, not the middle.** The level comes from a reference of its own, not from the box's 5 V, which may be 2 % off:
+- It can't pass 5.005 V with accuracy, 60 K and aging added (a test holds that). Its last stage loses a little and may drift by 0.3 % (COMPUTED).
+- **At sealing the driver is set with this box's own level at full scale**, not with a bench supply, and to **64.7 W/m² or less as read**, less what the driver itself is found to drift on the bench, less the light meter's own error. Thorlabs gives no figure for its drift.
+- A driver or a main board that is exchanged is sealed again.
+
+**Does the 15 V limit ever hold back a healthy driver?** Its least is 1.03 A, the driver's most 1.0 A by its 15 VA, and 0.45 A with this LED. At the start the program holds the level at 0, so only its capacitors fill. If they were very large, the switch would hold on for 0.15 s, enough for about 10,000 µF; nothing is harmed (bench).
+
+## 13. The motors (sheet `motors`, WELFARE item 4)
+
+| Part | What it does | Figures relied on | Stock | Misses |
+|---|---|---|---|---|
+| **Pololu 3135**, Tic T500 without pins soldered on, three ([page](https://www.pololu.com/product/3135)) | A motor's controller; stops at its end switches by itself | 4.5 to 35 V; serial high from 4 V; 38.1 × 26.7 mm, about 11 mm high | not read | M, L |
+| **Omron G5LE-14 DC24** ([sheet](https://omronfs.omron.com/en_US/ecb/products/pdf/en-g5le.pdf)) | The relay ahead of controllers and brakes | 8 A at 30 V DC; 10 ms on, 5 ms off | not read | M |
+| **NorComp 182-025-213R561** | The plug | see section 7 | 3,235 | M |
+
+**Soldered on pins, with two screws each,** not in sockets: a socket can work loose. They get warm only while motors run.
+**A relay that sticks closed** is noticed: `MOTOR_POWER_ON` reads the voltage behind the contact, whatever was asked. And it powers nothing: an electronic switch with the same guard stands behind it.
+
+**1. Does a motor's current fit one contact and one 26 AWG wire?** The Tic can be set to 3.1 A at most.
+
+| | Set as planned, 0.5 A | A braked motor, 1 A | The Tic's most, 3.1 A |
+|---|---|---|---|
+| Contact, rated 5 A | yes | yes | yes |
+| Lead's warming, 0.134 Ω/m, three motors at a standstill (COMPUTED, roughly) | 1 °C | 4 °C | 20 to 35 °C |
+
+So nothing burns even then. The program sets 1 A at most and reads the setting back. The lead's gauge is UNVERIFIED.
+
+**2. Which wires can touch?** In the plug a motor's wire has only motor wires, the brakes' contacts and 0 V beside it; a test holds that. In the lead anything can touch, so: 24 V on a switch's wire puts 5 mA into a clamp; on the loop's wire the loop reads "wrong" and the motors go off.
+**3. The coding resistor missing, shorted or wrong, or a wire broken:** motors off for either plug; the eye lamp too for the signals' plug. In hardware, and a test for each.
+
+| Contacts | |
+|---|---|
+| 1 to 6, 14 to 19 | three motors, four each |
+| 7, 20, and 8 | two brakes and their 0 V: empty until a slide needs one |
+| 9, 10, 11, 22, 23, 24, and 21 | six end switches and their 0 V |
+| 12 | 0 V as a guard |
+| 25, 13 | the loop and its 0 V |
+
+None is left over. **A printer's or serial lead plugged in by mistake** joins 25 to 0 V or leaves it open: refused, so its wires never get power.
+
+## 14. What is left of the capacitors
+
+Ceramics lose capacitance under voltage. TDK's curves for the parts on 24 V: [4.7 µF](https://www.farnell.com/datasheets/3921044.pdf) −53 % at 24 V, [1 µF](https://www.farnell.com/datasheets/3921001.pdf) −54 % at 24 V; and about −21 % for either at 12 V, which is what each of a pair bears; then 10 % tolerance and 5 % for warmth. **So a pair in series leaves almost as much as one part did.** **Three places were too small and are changed:**
+
+| Chip | At | Asked for | Left before | Left now | Source |
+|---|---|---|---|---|---|
+| LMR36015S, input, two | 12 V each | 4.7 µF | **1.9** | 4.8 from three pairs, and the pair below | SNVSBV9, "Input Capacitor Selection" |
+| the same, beside each pin | 12 V each | 0.22 µF | **under 0.09** | 0.33 | the same |
+| TPS26600, IN and OUT | 12 V each | 0.1 µF | **under 0.09; none** | 0.33 each | SLVSDG2, 7.3 |
+| TLV803E, two | 3.3, 5 V | 0.1 µF | **0.09; shared** | 0.8 of its own (5 V curve UNVERIFIED) | SBVS157 |
+| TPS26631, IN: two of 1 µF in series | 12 V each | 0.1 µF | 0.33 | the same | SLVSE94G, recommended conditions |
+| TPS26631, OUT | 12 V each | 0.1 µF | 400 | the same | the same |
+| LMR36015S, 15 V output: 3 × 22 µF, 25 V | 15 V | 2.2 µF by its equation 6 for a step of 1 A and 5 %; its table names 2 × 15 µF rated at 12 V | 66 rated; 10 or more if 85 % were lost (curve UNVERIFIED) | the same | SNVSBV9 |
+| LMR36015S, 5 V output: 3 × 22 µF, 10 V | 5 V | table: 2 × 15 µF rated | 66 rated | the same | the same |
+| LMR36015S, VCC and BOOT | 5 V | 1 µF; 100 nF, rated 16 V or more | rated so | the same | the same |
+| REF5050, in and out | 15, 5 V | 0.1 µF; 1 µF | 1 µF rated 25 V, 0.3 or more; 10 µF rated 16 V, 5 or more (curves UNVERIFIED) | new | REF50xx sheet |
+| LP5907, in and out | 5, 3.3 V | 0.7 µF | in: 1 µF beside 66; out: 10 µF rated | the same | LP5907 sheet, note 1 |
+| LP2985-50, in and out | 7, 5 V | 1 µF | 10 µF rated, 50 % by its own rule: 5 | the same | LP2985 sheet, note 1 |
+| RP2354B | 3.3, 1.1 V | 4.7 µF, 100 nF: Raspberry Pi's own parts | as in its guide | the same | hardware guide |
+
+TPS1H200A names none. The other small chips name "0.1 µF" as the part to fit, not as what must be left; each has its own.
+**Distance from screws and edges:** Vishay's rule of thumb is 5 mm, Murata's 10. Task 26 takes 10 where there is room, and never under 5 for those on 24 V.
+
+## 15. UNVERIFIED, all in one place
+
+1. The behavior camera's input capacitor and starting current, and what its case joins. It is not in series production.
 2. The M8 socket's hole numbers, and how far its pins stand behind the panel (7.9 mm, scaled from the drawing).
 3. The hand switch's exact number and rating.
-4. The LEDD1B's draw from 15 V, also when it is switched on.
+4. The LEDD1B's efficiency, and its capacitors when it is switched on.
 5. The two ready-made plate leads: wiring, gauge, shield.
 6. Whether the M12 socket's shell joins the cable's shield to a bare panel, and whether FE touches it (Task 29 measures both).
-7. That the brick's 0 V floats, and how high its output goes when it fails.
+7. That the brick's 0 V floats (by its class it does), what it gives when it fails, and whether it can be heard.
 8. How fast the resettable fuse trips; how evenly the two eye triggers leave.
-9. Stock marked "not read", and four numbers taken from memory until DigiKey is asked again: CGA4J3X7R1H105K125AE, CGA3E2X7R1H104K080AE, EEU-FR1H471, GRM32ER71E226KE15L.
+9. Stock marked "not read", and one number taken from memory until DigiKey is asked again: GRM32ER71E226KE15L.
+10. How the LED's memory chip answers, over 1.5 m beside the LED's current.
+11. Whether the driver's compartment stays as cool as computed, and what noise leaves its vents.
+12. The advice on pairs at right angles, read through a search summary only.
+13. How a Tic T500 behaves with a missing 5 V on its serial line, and its height with parts (from Pololu's drawing).

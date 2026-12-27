@@ -41,6 +41,8 @@ def build(s: BoxSheet) -> None:
     s.own(TLV803E_R, {"3": "+3V3", "2": "GND", "1": "SUP_N"}, "TLV803EA29RDBZR", "Texas Instruments",
           note="pinout R: pin 1 RESET, pin 2 GND, unlike its neighbor's")
     s.own(TLV803E, {"3": "+5V", "1": "GND", "2": "SUP_N"}, "TLV803EA43DBZR", "Texas Instruments")
+    for rail in ("+3V3", "+5V"):  # each asks for 0.1 uF at least, and a 100 nF part keeps 0.09
+        s.c("1u", rail, "GND")
     s.r("10k", "+3V3", "SUP_N")
     s.bought("Diode", "BAT54S", "BAT54S", {"1": "RUN", "3": "SUP_N", "2": None}, SOT23, "D", "BAT54SLT1G", "onsemi",
              note="one of its two diodes is used")

@@ -1,9 +1,10 @@
-"""The eye box's schematic, as KiCad reads it (Task 22): hardware/gen/gen_box.py makes it, `kicad-cli` checks and exports it, and
+"""The eye box's schematic, as KiCad reads it (Tasks 22 and 23): hardware/gen/gen_box.py makes it, `kicad-cli` checks and exports it, and
 every test below asks that netlist. Only the test for doubled references reads the .kicad_sch text.
 
 The input's behavior is simulated in ngspice with the values the netlist has (hardware/spice/box_input.py says what its models are).
 
-WELFARE items 2 and 4: `test_run_pin_...`, `test_the_supervisor_and_the_reset_...`, `test_every_lamp_and_relay_pin_...`, `test_the_hand_switch_...`.
+WELFARE items 2 and 4: `test_run_pin_...`, `test_the_supervisor_and_the_reset_...`, `test_every_lamp_and_relay_pin_...`, `test_the_hand_switch_...`,
+and the part named after them.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 BOX = ROOT / "hardware" / "box"
-SHEETS = ["box", "power", "reset", "mcu", "fibers", "cameras", "eyes", "plate"]
+SHEETS = ["box", "power", "reset", "mcu", "fibers", "cameras", "eyes", "plate", "lamps", "motors"]
 CAMERAS = range(1, 9)
 sys.path[:0] = [str(ROOT / "hardware" / "gen"), str(ROOT / "hardware" / "spice")]
 
@@ -95,6 +96,17 @@ def ohms(value: str) -> float:
     return float(m[1]) * {"": 1, "k": 1e3, "M": 1e6}[m[2]]
 
 
+def in_series(box, a: str, b: str, kind: str) -> list[str]:
+    """The parts of a kind that stand two and two in series between a and b, both of each pair, checked to be twins."""
+    out = []
+    for mid in {n for r in box.on(a) if r.startswith(kind) for n in box.ends(r)} - {a}:
+        if mid.startswith("24VM_"):
+            pair = [r for x in (a, b) for r in box.between(x, mid, kind)]
+            assert len(pair) == 2 and box.parts[pair[0]]["mpn"] == box.parts[pair[1]]["mpn"], (a, mid, pair)
+            out += pair
+    return out
+
+
 def farads(value: str) -> float:
     m = re.match(r"([\d.]+)([pnu])", value)
     return float(m[1]) * {"p": 1e-12, "n": 1e-9, "u": 1e-6}[m[2]]
@@ -139,13 +151,12 @@ def test_pinmap_matches_the_netlist(box) -> None:
     names = box.libpins[(box.parts[ref]["lib"], box.parts[ref]["sym"])]
     at = {int(re.match(r"GPIO(\d+)", nm)[1]): num for num, (nm, _) in names.items() if nm.startswith("GPIO")}
     assert len(at) == 48
-    assert {box.net[(ref, at[g])]: g for g in at if g not in pins["spare"]["gpio"]} == pins["gpio"]
-    assert all(box.is_nothing(ref, at[g]) for g in pins["spare"]["gpio"])
-    assert sorted([*pins["gpio"].values(), *pins["spare"]["gpio"]]) == list(range(48))
+    assert {box.net[(ref, at[g])]: g for g in at} == pins["gpio"]
+    assert sorted(pins["gpio"].values()) == list(range(48))
     for net, numbers in pins["fixed"].items():
         assert {box.net[(ref, str(n))] for n in numbers} == {net}
     assert [pins["gpio"][f"TRIG_B{i}"] for i in CAMERAS] + [pins["gpio"]["TRIG_EL"], pins["gpio"]["TRIG_ER"]] == list(range(10))
-    assert all(pins["gpio"][n] >= 40 for n in ("LEVEL_RB", "I_LAMP_B1", "I_LAMP_B2", "IMON24", "V24_LM_SENSE", "I_LED"))  # the ADC's
+    assert all(pins["gpio"][n] >= 40 for n in ("LEVEL_RB", "I_LAMP_B1", "I_LAMP_B2", "IMON24", "V24_LM_SENSE", "I_LED", "LED_LIMIT_THR", "DRIVER_TEMP"))  # the ADC's
 
 
 def test_the_flags_come_out_in_the_order_the_pinmap_says(box) -> None:
@@ -159,23 +170,23 @@ def test_the_flags_come_out_in_the_order_the_pinmap_says(box) -> None:
             bit += 1
         before = box.net[(chip, "10")]
         chip = next((r for r in box.refs(sym="74HC165") if box.net[(r, "9")] == before), None)
-    assert (got, bit) == (want, 24)
+    assert (got, bit) == (want, 40)
 
 
 def test_every_supply_output_has_its_own_fuse_and_flag(box) -> None:
     flags = set()
     for i in CAMERAS:
-        switch = [r for r in box.on(f"CAM{i}_24V") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1"]
+        switch = [r for r in box.on(f"CAM{i}_SW24V") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1"]
         assert len(switch) == 1, i
         r = switch[0]
-        assert box.pin(r, "OUT") == f"CAM{i}_24V" and box.pin(r, "VS") == "+24V"
+        assert box.pin(r, "OUT") == f"CAM{i}_SW24V" and box.pin(r, "VS") == "+24V"
         assert box.pin(r, "IN") == box.pin(r, "DIAG_EN") == "+5V"  # no program and no reset takes a camera's supply away
         assert box.pin(r, "FAULT") == f"CAM{i}_FLT_N" and box.on(f"CAM{i}_FLT_N", sym="74HC165")
         flags.add(box.pin(r, "FAULT"))
         limit = 0.8 * 2500 / ohms(box.parts[box.between(box.pin(r, "CL"), "GND", "R")[0]]["value"])
-        assert 0.6 < limit < 0.8
+        assert 0.45 < limit < 0.55
     assert len(flags) == 8
-    assert len(box.refs(mpn="TPS1H200AQDGNRQ1")) == 8
+    assert len(box.refs(mpn="TPS1H200AQDGNRQ1")) == 8 + 6  # and the driver's 15 V, two lamps, the motors, the two converters
 
 
 def test_eight_sockets_wired_alike(box) -> None:
@@ -257,9 +268,14 @@ def test_every_port_has_surge_protection_at_its_connector(box) -> None:
         assert {f"CAM{i}_TRIG", f"CAM{i}_BARC"} <= case_clamped
         assert [box.parts[d]["mpn"] for d in box.between(f"CAM{i}_24V", "GND", "D")] == ["SMAJ26A-E3/61"]
     plate = box.refs(mpn="181-026-213R561")[0]
+    motors = box.refs(mpn="182-025-213R561")[0]
+    assert {box.net[(motors, str(n))] for n in range(1, 26) if box.net[(motors, str(n))].startswith(("SW", "LOOP"))} <= case_clamped
+    assert {"LAMP_B1_LINE", "LAMP_B2_LINE"} <= case_clamped
+    for net in ("LAMP_B1_24V", "LAMP_B2_24V", "MOTOR_M24V", "BRAKE1", "BRAKE2"):  # a motor's wires are held by its controller to its 24 V
+        assert [box.parts[d]["mpn"] for d in box.between(net, "GND", "D")] == ["SMAJ26A-E3/61"]
     lines = {box.net[(plate, str(n))] for n in range(1, 27) if not box.is_nothing(plate, str(n))} - {"GND", "CHASSIS", "LED_A", "LED_K"}
     assert lines <= case_clamped, lines - case_clamped
-    assert [box.parts[d]["mpn"] for d in box.between("24V_F", "0V_RAW", "D")] == ["SMCJ28CA-E3/57T"]
+    assert [box.parts[d]["mpn"] for d in in_series(box, "24V_IN", "GND", "D")] == ["5.0SMDJ24CA"] * 2
 
 
 def test_fe_of_the_supply_plug_meets_no_net(box) -> None:
@@ -357,8 +373,8 @@ def test_the_supervisor_and_the_reset_force_both_guard_lines_off_through_parts_o
             used.append(buf[0])
         assert sources == {"RUN", "SUP_N"}
         used.append(gate[0])
-        drivers = [r for r, _ in box.nodes[f"GUARDS_OK_{way}"] if r.startswith("U")]
-        assert drivers == gate
+        for r, p in box.nodes[f"GUARDS_OK_{way}"]:  # nothing else drives it: gates' and guards' inputs only
+            assert not r.startswith("U") or r == gate[0] or p in {"SN74LVC1G123DCUR": "3"}.get(box.parts[r]["mpn"], GATES.get(box.parts[r]["mpn"], ("",))[0])
         assert [ohms(box.parts[r]["value"]) for r in box.between(f"GUARDS_OK_{way}", "GND", "R")] == [8200]
     assert len(set(used)) == 4  # two packages a way, none shared
 
@@ -383,21 +399,24 @@ def test_the_hand_switch_cuts_the_lamps_and_the_motors_supply_itself(box) -> Non
     assert box.between("+3V3", "HANDSW_ON_N", "R")
     assert ohms(box.parts[box.between("+24V_LM", "V24_LM_SENSE", "R")[0]]["value"]) >= 100e3
     fifteen = next(r for r in box.refs(mpn="LMR36015SFBRNXR") if box.pin(r, "PG") == "PG15_N")
-    assert box.between("+24V_LM", box.net[(fifteen, "2")], "L")  # the eye lamp's 15 V comes from behind the switch
+    ahead = {n: next(r for r in box.on(n) if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1") for n in ("24V_S5", "24V_S15")}
+    assert box.pin(ahead["24V_S15"], "VS") == "+24V_LM" and box.between("24V_S15", box.net[(fifteen, "2")], "L")  # the eye lamp's 15 V comes from behind the switch
     five = next(r for r in box.refs(mpn="LMR36015SFBRNXR") if box.pin(r, "PG") == "PG5_N")
-    assert box.between("+24V", box.net[(five, "2")], "L")  # the cameras' triggers and the MCU go on
+    assert box.pin(ahead["24V_S5"], "VS") == "+24V" and box.between("24V_S5", box.net[(five, "2")], "L")  # the cameras' triggers and the MCU go on
 
 
-def test_the_loop_says_ok_for_its_own_resistor_only(box) -> None:
+@pytest.mark.parametrize("loop", ["LOOP_SIG", "LOOP_MOTOR"])
+def test_a_missing_shorted_or_wrong_coding_resistor_reads_not_ok(box, loop) -> None:
+    """WELFARE items 2 and 4. 0 Ohm: shorted; a billion: missing, a broken wire or no plug."""
     top, mid, low = (ohms(box.parts[box.between(a, b, "R")[0]]["value"]) for a, b in
-                     (("+3V3", "LOOP_HIGH"), ("LOOP_HIGH", "LOOP_LOW"), ("LOOP_LOW", "GND")))
+                     (("+3V3", f"{loop}_HIGH"), (f"{loop}_HIGH", f"{loop}_LOW"), (f"{loop}_LOW", "GND")))
     total = top + mid + low
     window = (3.3 * low / total, 3.3 * (low + mid) / total)
-    feed = ohms(box.parts[box.between("+3V3", "LOOP_SIG_P", "R")[0]]["value"])
+    feed = ohms(box.parts[box.between("+3V3", f"{loop}_P", "R")[0]]["value"])
     at = {plug: 3.3 * plug / (plug + feed) for plug in (0.0, 1e3, 4.7e3, 9.9e3, 10.1e3, 22e3, 1e9)}
     assert [window[0] < v < window[1] for v in at.values()] == [False, False, False, True, True, False, False]
-    u = box.on("LOOP_SIG_OK", mpn="TLV7041DBVR")
-    assert {(box.net[(r, "3")], box.net[(r, "4")]) for r in u} == {("LOOP_HIGH", "LOOP_SIG"), ("LOOP_SIG", "LOOP_LOW")}
+    u = box.on(f"{loop}_OK", mpn="TLV7041DBVR")
+    assert {(box.net[(r, "3")], box.net[(r, "4")]) for r in u} == {(f"{loop}_HIGH", loop), (loop, f"{loop}_LOW")}
 
 
 def test_every_capacitor_across_24_v_has_soft_ends(box) -> None:
@@ -410,11 +429,364 @@ def test_every_capacitor_across_24_v_has_soft_ends(box) -> None:
         if ref.startswith("C") and box.ends(ref) & box_lib.V24:
             seen += 1
             assert d["mpn"] in soft or d["mpn"] == box_lib.BULK[2], f"{ref} {d['mpn']} on {sorted(box.ends(ref))}"
-            assert not box.ends(ref) & {f"CAM{i}_24V" for i in CAMERAS}
-            assert box.ends(ref) not in ({"24V_IN", "GND"}, {"24V_F", "0V_RAW"}, {"24V_RAW", "0V_RAW"})
+            assert not box.ends(ref) & {f"CAM{i}_{n}" for i in CAMERAS for n in ("24V", "SW24V")}
+            assert not box.ends(ref) & {"GND", "0V_RAW"}, ref  # never one alone
     assert seen >= 16
     # and the list of 24 V nets misses none: every net that a 24 V part's supply pin or coil joins to one of them
-    assert {n for n in box.nodes if n.startswith(("24V", "+24V")) or re.fullmatch(r"CAM\d_24V", n)} == box_lib.V24
+    assert {n for n in box.nodes if (re.search("24V", n) and not n.endswith(("_CL", "_RETRY")) and not n.startswith("24VM_")) or n in ("BRAKE1", "BRAKE2")} == box_lib.V24
+
+
+# --------------------------------------------------------------------------------------------------
+# WELFARE items 2 and 4: the ways off, worked out on the netlist
+# --------------------------------------------------------------------------------------------------
+
+GATES = {"SN74LVC1G08DBVR": (("1", "2"), "4", all), "SN74AHCT1G08DBVR": (("1", "2"), "4", all), "SN74LVC1G11DBVR": (("1", "3", "6"), "4", all),
+         "SN74LVC1G32DBVR": (("1", "2"), "4", any)}
+#: What has to be true at once for a lamp to be lit: the net of way A, and of way B
+WAYS = {"eye lamp": ("LEVEL_PWM", "E15V_ON"), "behavior lamp 1": ("LAMP_B1_5V", "LAMP_B1_SW_ON"), "behavior lamp 2": ("LAMP_B2_5V", "LAMP_B2_SW_ON")}
+
+
+def logic(box: Net, given: dict[str, bool], edges: set[str], stuck: str = "") -> dict[str, bool]:
+    """Every gate's and guard's output. `given`: nets that something else drives; `edges`: pins that move; `stuck`: a part whose outputs are all high."""
+    at = dict(given)
+    for _ in range(30):
+        new = dict(at)
+        for r, d in box.parts.items():
+            if d["mpn"] in GATES:
+                ins, out, rule = GATES[d["mpn"]]
+                if box.net[(r, out)] in given:
+                    continue
+                new[box.net[(r, out)]] = r == stuck or rule(at.get(box.net[(r, p)], False) for p in ins)
+            elif d["mpn"] == "SN74LVC1G123DCUR":
+                assert box.net[(r, "1")] == "GND"
+                new[box.net[(r, "5")]] = r == stuck or (at.get(box.net[(r, "3")], False) and box.net[(r, "2")] in edges)
+        if new == at:
+            return at
+        at = new
+    raise AssertionError("the logic does not settle")
+
+
+PINS_HIGH = {n: True for b in "12" for n in (f"LAMP_B{b}_TRIG", f"LAMP_B{b}_STEADY", f"LAMP_B{b}_SUPPLY", f"LAMP_B{b}_ON", f"LAMP_B{b}_RUN", f"LAMP_B{b}_IN_TIME")}
+PINS_HIGH |= {"LAMP_E_LEVEL": True, "LAMP_E_SUPPLY": True, "MOTOR_RELAY": True}
+WELL = {"GUARDS_OK_A": True, "GUARDS_OK_B": True, "LOOP_SIG_OK": True, "LOOP_MOTOR_OK": True}
+ALIVE = {"ALIVE_E", "ALIVE_B", "ALIVE_S", "ALIVE_M"}
+
+
+def lit(at: dict[str, bool]) -> set[str]:
+    return {lamp for lamp, ways in WAYS.items() if all(at[w] for w in ways)}
+
+
+def test_everything_can_be_on_when_all_is_well(box) -> None:
+    at = logic(box, PINS_HIGH | WELL, ALIVE)
+    assert lit(at) == set(WAYS) and at["MOTOR_ON"]
+
+
+def test_no_edges_no_light_and_no_motor_whatever_the_pins_rest_at(box) -> None:
+    at = logic(box, PINS_HIGH | WELL, set())
+    assert not any(at[w] for ways in WAYS.values() for w in ways) and not at["MOTOR_ON"]
+
+
+def test_supervisor_and_run_force_every_guard_off(box) -> None:
+    at = logic(box, PINS_HIGH | WELL | {"GUARDS_OK_A": False, "GUARDS_OK_B": False}, ALIVE)
+    assert not any(at[w] for ways in WAYS.values() for w in ways) and not at["MOTOR_ON"]
+    assert all(at[n] is False for n in at if n.startswith("GUARD_"))
+
+
+@pytest.mark.parametrize("cause", ["the program hangs", "a reset"])
+def test_no_single_part_keeps_a_lamp_lit(box, cause) -> None:
+    """Each part in turn has all its outputs high, a one-shot and a comparator too (PINS_HIGH has those already): each lamp still has a way off."""
+    well, edges = (WELL, set()) if cause == "the program hangs" else ({**WELL, "GUARDS_OK_A": False, "GUARDS_OK_B": False}, ALIVE)
+    parts = [r for r in box.parts if r.startswith("U")]
+    assert len(parts) > 80
+    for r in parts:
+        broken = dict(well)
+        if cause == "a reset":  # a part of the reset sheet that fails says "well" on the one path it stands in
+            for way in "AB":
+                if any(box.parts[r]["sheet"] == "reset" and n in (f"GUARDS_OK_{way}", f"RUN_S{way}", f"SUP_S{way}") for n in box.ends(r)):
+                    broken[f"GUARDS_OK_{way}"] = True
+        assert lit(logic(box, PINS_HIGH | broken, edges, r)) == set(), f"{r} {box.parts[r]['mpn']}"
+
+
+def test_the_two_ways_off_have_a_guard_each_in_packages_of_their_own(box) -> None:
+    guard = {box.net[(r, "5")]: r for r in box.refs(mpn="SN74LVC1G123DCUR")}
+    assert set(guard) == {"GUARD_EA", "GUARD_EB", "GUARD_BA", "GUARD_BB", "GUARD_BS", "GUARD_M"} and len(set(guard.values())) == 6
+    assert {g: box.net[(r, "2")] for g, r in guard.items()} == {"GUARD_EA": "ALIVE_E", "GUARD_EB": "ALIVE_E", "GUARD_BA": "ALIVE_B",
+                                                              "GUARD_BB": "ALIVE_B", "GUARD_BS": "ALIVE_S", "GUARD_M": "ALIVE_M"}
+    for g, r in guard.items():
+        rc = [n for n in box.ends(r) if n.endswith("_RC")][0]
+        t = ohms(box.parts[box.between("+3V3", rc, "R")[0]]["value"]) * farads(box.parts[box.between(rc, rc[:-3] + "_C", "C")[0]]["value"])
+        assert 0.020 < t * 0.99 * 0.9 * 0.85 and t * 1.1 * 1.1 * 1.01 < 0.050, g  # the guard's 20 to 50 ms over the chip's and the parts' limits
+        assert [ohms(box.parts[x]["value"]) for x in box.between(g, "GND", "R")] == [8200]
+
+
+def test_no_edge_for_the_behavior_lamps_reaches_the_eye_lamps_guards(box) -> None:
+    assert lit(logic(box, PINS_HIGH | WELL, ALIVE - {"ALIVE_E"})) == {"behavior lamp 1", "behavior lamp 2"}
+    assert lit(logic(box, PINS_HIGH | WELL, ALIVE - {"ALIVE_B"})) == {"eye lamp"}
+    assert box.on("ALIVE_E", mpn="SN74LVC1G123DCUR") and not set(box.on("ALIVE_E", mpn="SN74LVC1G123DCUR")) & set(box.on("ALIVE_B", mpn="SN74LVC1G123DCUR"))
+
+
+def test_the_signal_plugs_loop_holds_off_eye_lamp_and_motors_the_motor_plugs_the_motors_only(box) -> None:
+    at = logic(box, PINS_HIGH | WELL | {"LOOP_SIG_OK": False}, ALIVE)
+    assert not at["LEVEL_PWM"] and not at["E15V_ON"] and not at["MOTOR_ON"] and lit(at) == {"behavior lamp 1", "behavior lamp 2"}
+    at = logic(box, PINS_HIGH | WELL | {"LOOP_MOTOR_OK": False}, ALIVE)
+    assert not at["MOTOR_ON"] and lit(at) == set(WAYS)  # that plug may be out while recording
+
+
+def test_held_on_needs_its_own_pin_and_guard(box) -> None:
+    after = {f"LAMP_B{b}_{n}": False for b in "12" for n in ("RUN", "IN_TIME")}  # the one-shot's time is over
+    assert logic(box, PINS_HIGH | WELL | after, ALIVE)["LAMP_B1_5V"]
+    assert not logic(box, PINS_HIGH | WELL | after | {"LAMP_B1_STEADY": False}, ALIVE)["LAMP_B1_5V"]
+    assert not logic(box, PINS_HIGH | WELL | after, ALIVE - {"ALIVE_S"})["LAMP_B1_5V"]
+    assert logic(box, PINS_HIGH | WELL, ALIVE - {"ALIVE_S"})["LAMP_B1_5V"]  # flashes go on without it
+
+
+def test_a_lamps_line_is_low_while_its_supply_is_off(box) -> None:
+    for b, other in ("12", "21"):
+        at = logic(box, PINS_HIGH | WELL | {f"LAMP_B{b}_ON": False}, ALIVE)
+        assert not at[f"LAMP_B{b}_5V"] and at[f"LAMP_B{other}_5V"]
+        r1, r2 = (ohms(box.parts[box.between(x, y, "R")[0]]["value"]) for x, y in ((f"LAMP_B{b}_24V", f"LAMP_B{b}_SENSE"), (f"LAMP_B{b}_SENSE", "GND")))
+        assert 28.0 * r2 / (r1 + r2) < 5.5 and 20 * r2 / (r1 + r2) > 2.3  # high at any allowed supply, and never too much for the gate
+
+
+def test_every_flash_passes_the_one_shot_and_its_times_hold(box) -> None:
+    from math import log
+
+    def r(a: str, b: str) -> float:
+        return ohms(box.parts[box.between(a, b, "R")[0]]["value"])
+    for p in ("LAMP_B1", "LAMP_B2"):
+        want = [r_ for r_ in box.on(f"{p}_WANT", mpn="SN74LVC1G32DBVR")][0]
+        assert {box.net[(want, "1")], box.net[(want, "2")]} == {f"{p}_FLASH", f"{p}_HOLD"}
+        c = farads(box.parts[box.between(f"{p}_RAMP", "GND", "C")[0]]["value"])
+        rc = r("+3V3", f"{p}_RAMP") * c
+        short = r(f"{p}_SHORT", "GND") / (r(f"{p}_SHORT", "GND") + r("+3V3", f"{p}_SHORT"))
+        up, down, back = r("+3V3", f"{p}_LONG"), r(f"{p}_LONG", "GND"), r(f"{p}_LONG", f"{p}_CLR_N")
+        over = 1 / (1 / up + 1 / (back + r("+3V3", f"{p}_CLR_N")))
+        high = down / (down + over)
+        under = 1 / (1 / down + 1 / back)
+        left = under / (under + up)
+        off = 0.008 / 3.2  # the comparator's offset
+
+        def t(level: float, start: float = 0.0) -> float:
+            return rc * log((1 - start) / (1 - level))
+        flash = t(short - off) * 0.948, t(short + off) * 1.052
+        assert 1.05e-3 < flash[0] and 1.15e-3 < flash[0] and flash[1] < 1.40e-3
+        wait = t(high - off, left + off) * 0.948, t(high + off) * 1.052
+        assert 8.0e-3 < wait[0] and wait[1] < 9.8e-3
+        assert flash[1] / wait[0] < 0.175
+        ff = box.on(f"{p}_CLR_N", mpn="SN74LVC1G74DCUR")[0]
+        assert [box.net[(ff, x)] for x in "12567"] == [f"{p}_TRIG", "+3V3", f"{p}_RUN", f"{p}_CLR_N", "+3V3"] and box.net[(ff, "3")] == f"{p}_REST"
+        q = [x for x in box.on(f"{p}_REST", mpn="BSS138")][0]
+        assert box.net[(q, "3")] == f"{p}_DIS" and box.net[(q, "2")] == "GND"  # empties it to 0 V: a diode would stop above `left`
+
+
+def test_level_cannot_exceed_the_5v_rail(box) -> None:
+    gate, buf = box.on("LEVEL_PWM", mpn="SN74AHCT1G08DBVR")[0], box.refs(mpn="TLV9061IDBVR")[0]
+    assert box.net[(gate, "5")] == box.net[(buf, "5")] == "LEVEL_5V"
+    ref = [r for r, p in box.nodes["LEVEL_5V"] if r.startswith("U") and r not in (gate, buf)]
+    assert [box.parts[r]["mpn"] for r in ref] == ["REF5050ID"] and box.net[(ref[0], "2")] == "+15V" and box.net[(ref[0], "6")] == "LEVEL_5V"
+    assert 5 * (1 + 0.0005 + 3e-6 * 60 + 100e-6) < 5.005  # accuracy, 60 K, aging and load
+    assert not any("+5V" in box.ends(x) for x in box.on("LEVEL_5V"))
+    assert box.net[(buf, "4")] == box.net[(buf, "1")] == "LEVEL_BUF"  # a follower: gain 1
+    assert box.between("LEVEL_OUT", "GND", "R")
+    top, low = (ohms(box.parts[box.between(a, b, "R")[0]]["value"]) for a, b in (("LEVEL_OUT", "LEVEL_RB"), ("LEVEL_RB", "GND")))
+    assert 5.25 * low / (top + low) < 3.3
+
+
+def test_every_lamps_power_comes_from_the_one_dc_input_through_the_hand_switch(box) -> None:
+    for b in "12":
+        sw = next(r for r in box.on(f"LAMP_B{b}_SW24V") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1")
+        limit = box.on(f"LAMP_B{b}_24V", mpn="TPS26600RHFR")
+        assert box.pin(sw, "VS") == "+24V_LM" and box.pin(sw, "IN") == f"LAMP_B{b}_SW_ON"
+        assert len(limit) == 1 and box.net[(limit[0], "8")] == f"LAMP_B{b}_SW24V"  # a current limit apart from its switch, another type
+        amps = 12 / (ohms(box.parts[box.between(f"LAMP_B{b}_ILIM", "GND", "R")[0]]["value"]) / 1e3)
+        assert 0.85 < amps * 0.94 and amps * 1.06 < 1.0 and box.net[(limit[0], "13")] == "GND"  # holds, and does not trip
+    e = next(r for r in box.on("E15V_SW") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1")
+    assert box.pin(e, "VS") == "+15V" and box.pin(e, "IN") == "E15V_ON"
+
+
+def test_led_current_and_the_drivers_15_v_pass_the_second_limits_board(box) -> None:
+    pair = {"LAMP'S PAIR", "PLATE: SIGNALS"}  # from the limit's own plug straight to the plate; nothing else here touches it
+    assert {box.parts[r]["value"] for r in box.on("LED_A")} == {box.parts[r]["value"] for r in box.on("LED_K")} == pair
+    power, signals = box.refs(value="LIMIT: POWER")[0], box.refs(value="LIMIT: SIGNALS")[0]
+    assert [box.net[(power, str(n))] for n in range(1, 5)] == ["E15V_SW", "GND", "E15V_LATCH", "GND"]
+    assert [box.net[(signals, str(n))] for n in range(1, 11)] == [
+        "I_LED", "LED_LIMIT_THR", "LED_LIMIT_HOLD_N", "LED_LIMIT_HOT_N", "LED_LIMIT_OVER_N", "LED_LIMIT_FULL", "LED_LIMIT_CLEAR", "LED_OK", "GND", "GND"]
+    assert box.between("LED_OK", "GND", "R") and not box.between("+3V3", "LED_OK", "R") and box.on("LED_OK", sym="74HC165")
+    for net in ("HOLD_N", "HOT_N", "OVER_N", "FULL", "CLEAR"):  # a cut wire reads as a fault, and lowers the threshold
+        assert box.between(f"LED_LIMIT_{net}", "GND", "R") and not box.between("+3V3", f"LED_LIMIT_{net}", "R")
+    amps = 2000 / ohms(box.parts[box.between("E15V_SW_CL", "GND", "R")[0]]["value"])
+    assert amps * 0.85 > 15 / 15 and amps * 1.15 < 1.5 - 0.05  # over the driver's 15 VA, under what the converter gives
+    assert [box.parts[r]["mpn"] for r in box.between("+15V", "E15V_LATCH", "F")] == ["MF-NSMF012-2"]
+
+
+def test_the_leds_number_has_a_line_of_its_own_that_stands_the_lamps_voltage(box) -> None:
+    """WELFARE item 2: one wire and its 0 V in the signal plug, away from the LED's pair; a strand of the pair on it harms no pin."""
+    j = box.refs(mpn="181-026-213R561")[0]
+    assert box.net[(j, "15")] == "LED_ID_P" and box.net[(j, "24")] == "GND"
+    assert [sum(box.net[(j, str(n))] == net for n in range(1, 27)) for net in ("LED_A", "LED_K")] == [2, 2]
+    assert len(box.between("LED_ID_P", "LED_ID_P_C", "F")) == 1
+    assert [box.parts[d]["mpn"] for d in box.between("LED_ID_P_C", "GND", "D")] == ["SMAJ5.0A-E3/61"]
+    up, series = (ohms(box.parts[box.between(a, "LED_ID_P_C", "R")[0]]["value"]) for a in ("+3V3", "LED_ID"))
+    assert 3.47 * series / (series + up) < 0.3 and 3.47 / up < 0.004  # our low is low for the chip, and the chip can pull it low
+    assert (9.2 - 3.3) / series < 0.05 and "LED_ID" in {box.net[(d, "3")] for d in box.refs(sym="BAT54S")}
+
+
+def test_a_behavior_camera_never_gets_30_v(box) -> None:
+    """Basler: 'a maximum of 30 VDC must not be exceeded'. All tolerances at their worst together, and the 14 us in which the input is still open."""
+    top, low = (box.parts[box.between(a, b, "R")[0]] for a, b in (("24V_IN", "IN_OVP"), ("IN_OVP", "GND")))
+    assert top["mpn"].startswith("RT0603BRD") and low["mpn"].startswith("RT0603BRD")
+    off = 0.001 + 25e-6 * 60  # 0.1 %, and 25 ppm/K over 60 K
+    r1, r2 = ohms(top["value"]) * (1 + off), ohms(low["value"]) * (1 - off)
+    steady = 1.224 * (r1 + r2) / r2 + 150e-9 * r1
+    amps = 2 * 18e3 / ohms(box.parts[box.between("IN_ILIM", "GND", "R")[0]]["value"]) * 1.07
+    assert [box.parts[r]["mpn"] for r in in_series(box, "+24V", "GND", "C") if box.parts[r]["sym"] == "C_Polarized"] == ["EKYA350ELL102MK20S"] * 2
+    surge = amps * (14e-6 / (0.8 * 500e-6) + 0.04)
+    late = 0.02 * (r1 + r2) / r2  # the sheet's delay counts from 20 mV over the threshold
+    assert steady < 28.0 and steady + surge + late < 29.3
+    # and from below: a good brick, 24 V and 5 % more, is never cut off
+    assert 1.176 * (ohms(top["value"]) * (1 - off) / (ohms(low["value"]) * (1 + off)) + 1) - 150e-9 * r1 > 25.2 + 0.8
+
+
+def test_the_input_carries_everything_at_once_and_lets_go_before_the_brick(box) -> None:
+    """COMPUTED at the 160 W brick's lowest, 24 V less 3 %: two lamps steady at their limit's most, eight cameras, the eye lamp's driver at its most, a motor."""
+    lamps = 2 * 12e3 / ohms(box.parts[box.between("LAMP_B1_ILIM", "GND", "R")[0]]["value"]) * 1.06
+    recording = lamps + (8 * 5.8 + 5 + 15 / 0.9) / 23.2
+    limit = 18e3 / ohms(box.parts[box.between("IN_ILIM", "GND", "R")[0]]["value"])
+    assert recording + 6 / 23.2 < 0.93 * limit * 0.96  # 4 % left even then
+    assert limit * 1.07 < 1.05 * 160 / 24 and 4.17 < recording  # the box gives way before the brick; a 100 W one is too small
+    fuse, = box.refs(sym="Fuse")
+    assert box.parts[fuse]["mpn"] == "0453007.MR" and limit * 1.07 < 7
+    assert 2 * limit * 1.07 * 27.9e-6 * ohms(box.parts[box.between("IMON24", "GND", "R")[0]]["value"]) * 1.05 < 3.3
+
+
+def test_no_4_pin_m8_anywhere_and_24_v_leaves_on_four_kinds_of_plug_only(box) -> None:
+    """The lamps' bare LED units end in a male 4-pin M8 without any limit of their own: 24 V must never be on one."""
+    allowed = {"M8AS-06PFFR-SF8001", "54-00354", "859-LP5-103R004", "S6A"}
+    live = {"+24V", "+24V_LM", "24V_RAW", "24V_IN"} | {f"CAM{i}_{n}" for i in CAMERAS for n in ("24V", "SW24V")} | {f"LAMP_B{b}_{n}" for b in "12" for n in ("24V", "SW24V")}
+    for r, p in box.parts.items():
+        assert not re.search(r"M8\w*-0?4", p["mpn"] + p["value"] + p["fp"]), r
+        if r.startswith("J") and box.ends(r) & live:
+            assert p["mpn"] in allowed or p["fp"].startswith(("Connector_Phoenix_MC:", "Connector_JST:")), (r, p["mpn"])  # the others: on the board, inside the case
+
+
+def test_a_camera_may_be_plugged_in_live(box) -> None:
+    """SIMULATED: under 30 V at the camera whatever its capacitor, with leads of 1 to 10 m, and with a contact that bounces."""
+    import hot_plug
+
+    for i in CAMERAS:
+        both = [ohms(box.parts[r]["value"]) for r in box.between(f"CAM{i}_SW24V", f"CAM{i}_24V", "R")]
+        assert both == [24, 24]
+        assert box.parts[box.between(f"CAM{i}_SW24V_CL", "GND", "R")[0]]["value"] == "4.02k"
+    ohm = 12 * 0.99
+    brick, failing = 25.2, 27.9
+    for m in (1, 2, 3, 5, 10):
+        assert hot_plug.highest(brick, ohm, m, 1e-6) < 30 and hot_plug.highest(failing, ohm, m, 1e-6) < 30
+        if m <= 5:  # and without the switch's help
+            assert hot_plug.highest(brick, ohm, m, None) < 29
+        assert all(hot_plug.highest(brick, ohm, m, 1e-6, bounces=5, seed=k) < 30 for k in range(3))
+    assert hot_plug.highest(brick, 0, 3, 1e-6) > 30  # without the resistors it isn't so
+    # and the camera keeps its 12 V: lowest supply that stays on, longest and thinnest lead (0.14 mm2), 5.2 W; the switch's least limit
+    volts, r = 1.09 * 18 * 0.995, 12 * 1.01 + 0.5 + 10 * 0.26
+    at_camera = (volts + (volts**2 - 4 * r * 5.2) ** 0.5) / 2
+    assert at_camera > 13 and 5.2 / at_camera < 0.8 * 2500 / 4020 * 0.8
+    assert (0.8 * 2500 / 4020 * 1.2) ** 2 * 12 / 2 < 2.2  # W in each of the two, for as long as a fault lasts just under the limit
+
+
+def test_the_lamps_branch_is_good_for_any_limit_up_to_1_5_a(box) -> None:
+    for b in "12":
+        r, = box.between(f"LAMP_B{b}_ILIM", "GND", "R")
+        assert "1206" in box.parts[r]["fp"]  # changed by hand
+        ahead = 2000 / ohms(box.parts[box.between(f"LAMP_B{b}_SW24V_CL", "GND", "R")[0]]["value"])
+        assert ahead * 0.9 > 1.5 * 1.09
+        assert 85e-6 * 1.5 * 1.09 * ohms(box.parts[box.between(f"I_LAMP_B{b}", "GND", "R")[0]]["value"]) < 3.3
+
+
+#: What TDK's curves leave of a part at 12 V, half of a pair's 24, with -10 % and 5 % for warmth (sheets of 2017 and 2020)
+LEFT_12V = {"CGA5L3X7R1H475K160AE": 4.7e-6 * 0.79 * 0.855, "CGA4J3X7R1H105K125AE": 1e-6 * 0.78 * 0.855}
+
+
+def test_capacitors_keep_what_their_chips_ask_for(box) -> None:
+    def left(net: str) -> float:
+        return sum(LEFT_12V.get(box.parts[r]["mpn"], 0) for r in in_series(box, net, "GND", "C")) / 4  # two of each pair, and a pair is half of one
+    for net in ("24V_B5", "24V_B15"):
+        assert left(net) > 4.7e-6 + 2 * 0.22e-6  # LMR36015: 4.7 uF, and 0.22 at each side
+        assert len([r for r in in_series(box, net, "GND", "C") if box.parts[r]["mpn"] == "CGA4J3X7R1H105K125AE"]) == 4
+    for b in "12":
+        assert left(f"LAMP_B{b}_SW24V") > 0.1e-6 and left(f"LAMP_B{b}_24V") > 0.1e-6  # TPS26600: 0.1 uF at IN and at OUT
+    assert left("24V_IN") > 0.1e-6 and left("+24V") > 0.1e-6  # TPS26631
+    for rail in ("+3V3", "+5V"):  # TLV803E: 0.1 uF at least, and a 100 nF part may have 0.09
+        assert [r for r in box.between(rail, "GND", "C") if box.parts[r]["sheet"] == "reset" and farads(box.parts[r]["value"]) == 1e-6]
+
+
+def test_the_programs_cut_of_the_input_is_not_fitted_and_would_be_on_without_a_program(box) -> None:
+    cut = [r for r in box.on("IN_SHDN_N") if r.startswith("Q")]
+    assert len(cut) == 1 and box.parts[cut[0]]["dnp"] and [box.net[(cut[0], n)] for n in "123"] == ["IN_CUT", "GND", "IN_SHDN_N"]
+    assert len(box.on("IN_SHDN_N")) == 2 and box.between("IN_CUT", "GND", "R")  # nothing else at the chip's pin: open means on
+
+
+def test_no_single_part_that_half_shorts_heats_with_the_whole_inputs_power(box) -> None:
+    """Across 24 V, up to the branches' own limits, capacitors and clamps are two in series. What is left there: chips, each behind or being a limit."""
+    whole = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM"}
+    alone = {r for n in whole for r in box.on(n) if not r.startswith("J") and len(box.ends(r)) == 2 and box.ends(r) & {"GND", "0V_RAW"} and r[0] in "CDL"}
+    assert alone == set(), alone
+    assert {box.parts[r]["mpn"] for n in ("+24V", "+24V_LM") for r in box.on(n) if r.startswith("U")} == {"TPS26631RGER", "TPS1H200AQDGNRQ1"}
+    most = {"24V_S5": 17, "24V_S15": 37, **{f"CAM{i}_SW24V": 15 for i in CAMERAS}}
+    for net, watts in most.items():  # 24 V times the limit's most
+        r = ohms(box.parts[box.between(f"{net}_CL", "GND", "R")[0]]["value"])
+        assert 24 * 2000 / r * (1.2 if 2000 / r < 0.51 else 1.15) < watts, net
+    # and none of these limits holds its load back: 5 V at 5 W, 15 V at the driver's 15 VA and the latch's 50 mA, efficiency 0.85 and 0.9, 19.5 V
+    assert 0.85 * 2000 / 3300 > 5 / 0.85 / 19.5 and 0.85 * 2000 / 1500 > 1.1 * 15.75 / 0.9 / 19.5
+
+
+def test_motor_supply_and_brakes_pass_only_through_the_relay(box) -> None:
+    """WELFARE item 4."""
+    k = box.refs(sym="G5LE-1")[0]
+    assert box.net[(k, "1")] == "+24V_LM" and box.net[(k, "3")] == "MOTOR_24V" and box.is_nothing(k, "4")  # 3: open at rest
+    assert [r for r in box.on("+24V_LM") if "MOTOR_24V" in box.ends(r)] == [k]
+    sw = next(r for r in box.on("MOTOR_M24V") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1")
+    assert box.pin(sw, "VS") == "MOTOR_24V" and box.pin(sw, "IN") == "MOTOR_ON"  # so a welded contact alone powers nothing
+    assert all(box.net[(r, "11")] == "MOTOR_M24V" for r in box.refs(sym="TIC_T500")) and len(box.refs(sym="TIC_T500")) == 3
+    for n in "12":
+        feed = box.between("MOTOR_M24V", f"BRAKE{n}", "R")
+        assert len(feed) == 1 and box.parts[feed[0]]["dnp"]  # empty until a slide has a brake
+    q = [r for r in box.on("RELAY_COIL") if r.startswith("Q")]
+    assert len(q) == 1 and box.net[(q[0], "1")] == "MOTOR_ON"
+    assert box.on("MOTOR_POWER_ON", sym="74HC165") and "MOTOR_SENSE" in box.ends(box.on("MOTOR_POWER_ON", mpn="SN74LVC1G17DBVR")[0])
+
+
+def test_the_end_switches_stop_the_motors_without_the_program(box) -> None:
+    for i in "123":
+        tic = box.on(f"M{i}_SWF", sym="TIC_T500")[0]
+        assert box.net[(tic, "3")] == f"M{i}_SWF" and box.net[(tic, "4")] == f"M{i}_SWR"
+        for way in "FR":
+            series = ohms(box.parts[box.between(f"SW{i}{way}_P", f"M{i}_SW{way}", "R")[0]]["value"])
+            assert 5.25 * series / (series + 40e3) < 0.8 and 28.0**2 / series < 0.2  # a closed switch reads low; 24 V on the wire heat little
+        assert box.on(f"M{i}_RX", sym="TIC_T500") and not {"+3V3", "+5V"} & box.ends(tic)
+    shift = box.on("MOTOR_LINE", mpn="SN74AHCT1G08DBVR")[0]
+    assert {box.net[(shift, "1")], box.net[(shift, "2")]} == {"MOTOR_TX", "MOTOR_POWER_ON"}  # 5 V, over the 4 V that a Tic needs; low without its power
+
+
+def test_no_harmful_neighbors_in_the_plates_plugs(box) -> None:
+    """Contacts that a bent pin or a stray strand joins. A motor's wire or a brake's touches no switch and no loop, the lamp's pair nothing else."""
+    def near(rows: list[range], n: int) -> set[int]:
+        spots = {c: (i + 0.5 * (k % 2), k) for k, row in enumerate(rows) for i, c in enumerate(row)}
+        x, y = spots[n]
+        return {c for c, (a, b) in spots.items() if c != n and abs(a - x) <= 1 and abs(b - y) <= 1}
+    motors, signals = box.refs(mpn="182-025-213R561")[0], box.refs(mpn="181-026-213R561")[0]
+    net = {n: box.net[(motors, str(n))] for n in range(1, 26)}
+    hot = [n for n in net if re.match(r"M\d_|BRAKE", net[n])]
+    assert len(hot) == 14
+    for n in hot:
+        assert not {net[c] for c in near([range(1, 14), range(14, 26)], n) if re.match("SW|LOOP", net[c])}, n
+    assert {net[c] for c in near([range(1, 14), range(14, 26)], 25)} <= {"GND", "SW3R_P"}
+    net = {n: box.net[(signals, str(n))] for n in range(1, 27)}
+    pair = {"LED_A", "LED_K"}
+    for n in (n for n in net if net[n] in pair):
+        assert all(net[c] in pair or box.is_nothing(signals, str(c)) for c in near([range(1, 10), range(10, 19), range(19, 27)], n)), n
+
+
+def test_setup_pins_read_0_with_the_plug_out(box) -> None:
+    assert all(box.between(f"SETUP{i}", "GND", "R") and not box.between("+3V3", f"SETUP{i}", "R") for i in range(4))
 
 
 def footprint_dir() -> Path:
@@ -424,11 +796,30 @@ def footprint_dir() -> Path:
     pytest.fail("KiCad's footprints are not found: KICAD10_FOOTPRINT_DIR")
 
 
+def test_the_two_limits_of_the_eye_lamp_in_a_row_end_cleanly(box) -> None:
+    """WELFARE item 2, SIMULATED: the driver failed, both limits at work. Held steady, then dark for good if the box's is the lower one; never on and off."""
+    import two_limits
+
+    sw = next(r for r in box.on("E15V_SW") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1")
+    held = [box.parts[r]["value"] for r in box.between(box.pin(sw, "DELAY"), "GND", "C")]
+    assert held == ["470n"] and not box.between("+5V", box.pin(sw, "DELAY"), "R")  # latches off; the other setting would try again each second
+    for b in "12":
+        other = next(r for r in box.on(f"LAMP_B{b}_SW24V") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1")
+        assert box.between(box.pin(other, "DELAY"), "GND", "C")
+    for low in (1.03, 1.21, 1.39):
+        for box_us, lamp_us in ((5, 20), (100, 1), (20, 5)):
+            for henry, farad in ((10e-6, 10e-6), (100e-6, 10e-6), (10e-6, 1e-3), (100e-6, 1e-3)):
+                end = two_limits.run(low, 1.305, box_us, lamp_us, henry, farad)
+                what = (low, box_us, lamp_us, henry, farad, end)
+                assert (end.dark or low > 1.305) and not end.lit_again, what  # a large capacitor may end it at the start, with the higher limit too
+                assert end.ripple < 0.05 and end.held < 1.32, what
+
+
 def test_symbol_pins_match_footprint_pads(box) -> None:
     pads = {}
     for ref, d in box.parts.items():
         if not d["fp"]:
-            assert d["sym"] in ("859-LP5-103R004", "S6A_HAND_SWITCH"), f"{ref} has no footprint"
+            assert d["sym"] in ("859-LP5-103R004", "S6A_HAND_SWITCH", "54-00354", "Thermistor_NTC"), f"{ref} has no footprint"
             continue
         lib, name = d["fp"].split(":")
         if d["fp"] not in pads:
@@ -441,7 +832,7 @@ def test_every_part_can_be_bought(box) -> None:
     by_hand = {"NetTie_2", "TestPoint", "MountingHole_Pad", "SolderJumper_3_Bridged12"}
     assert [r for r, d in box.parts.items() if d["sym"] not in by_hand and not (d["mpn"] and d["maker"])] == []
     text = (ROOT / "docs/hardware/parts.md").read_text()
-    missing = {d["mpn"] for d in box.parts.values() if d["mpn"] and not d["mpn"].startswith(("RC0", "RT0", "RC2"))} - set(re.findall(r"[^\s|`,;()]+", text))
+    missing = {d["mpn"] for d in box.parts.values() if d["mpn"] and not d["mpn"].startswith(("RC0", "RT0", "RC1", "RC2"))} - set(re.findall(r"[^\s|`,;()]+", text))
     # numbers with a space in them are looked up whole
     assert {m for m in missing if m not in text} == set()
 
@@ -463,9 +854,9 @@ def input_values(box: Net):
 
     def r(a: str, b: str) -> float:
         return ohms(box.parts[box.between(a, b, "R")[0]]["value"])
-    bulk = [c for c in box.between("+24V", "GND", "C") if box.parts[c]["sym"] == "C_Polarized"]
+    bulk = [c for c in in_series(box, "+24V", "GND", "C") if box.parts[c]["sym"] == "C_Polarized"]
     return box_input.Values((r("24V_IN", "IN_UVLO"), r("IN_UVLO", "GND")), (r("24V_IN", "IN_OVP"), r("IN_OVP", "GND")), r("IN_ILIM", "GND"),
-                            farads(box.parts[box.between("IN_DVDT", "GND", "C")[0]]["value"]), farads(box.parts[bulk[0]]["value"]))
+                            farads(box.parts[box.between("IN_DVDT", "GND", "C")[0]]["value"]), farads(box.parts[bulk[0]]["value"]) / 2)
 
 
 @pytest.mark.ngspice
@@ -479,7 +870,7 @@ def test_the_24_v_input_is_off_outside_its_range_and_survives_a_reversed_plug(bo
         up = [r for r in rows if r[0] <= 0.6]
         on = next(r[1] for r in up if r[2] > 1)
         assert 20.5 < on < 22.8, (name, on)  # 24 V less 5 % is on in every corner; 12 V and 19 V supplies never are
-        assert max(r[2] for r in rows) < 28.6, name  # behind the input nothing sees more, however slowly it rises
+        assert max(r[2] for r in rows) < 28.2, name  # behind the input nothing sees more, however slowly it rises
         assert max(r[2] for r in up if r[1] < 20) < 0.1
         assert any(26.0 < r[1] < 28.9 and r[2] < r[1] - 0.3 for r in up)
         assert rows[-1][2] < 20
@@ -488,6 +879,21 @@ def test_the_24_v_input_is_off_outside_its_range_and_survives_a_reversed_plug(bo
     assert box.net[(q, "1")] == "24V_IN" and box.net[(q, "5")] == "24V_FET"
     rows = sim.run(sim.bench(v, sim.TYPICAL, "0 0 0.3 -24 0.4 -24", 2e-5, 0.4), "v(src)", "v(out)", "i(vs)")
     assert min(r[2] for r in rows) > -0.05 and max(abs(r[3]) for r in rows) < 0.005
+
+
+@pytest.mark.ngspice
+def test_the_inputs_chip_stands_a_plug_pushed_in_live_and_a_short_it_ends(box) -> None:
+    """SIMULATED, up to 24 V and 5 %, either way round. The chip stands 67 V and -60 V. The two clamps in series begin late, since each must stand 24 V alone."""
+    import box_input as sim
+
+    v = input_values(box)
+    for volts in (25.2, -25.2):
+        for lead in (1e-6, 3e-6, 6e-6):
+            rows = sim.run(sim.bench(v, sim.HIGH, f"0 0 1e-5 0 1.01e-5 {volts} 1e-3 {volts}", 2e-8, 2e-4, lead=lead), "v(sys)")
+            assert max(r[1] for r in rows) < 60 and min(r[1] for r in rows) > -57, (volts, lead)
+    for lead in (1e-6, 3e-6, 6e-6):  # it opens at three times its limit and 1 us later
+        rows = sim.run(sim.after_a_short(lead, 19 + 25.2 / lead * 1e-6), "v(sys)")
+        assert 50 < max(r[1] for r in rows) < 65, lead
 
 
 @pytest.mark.ngspice
