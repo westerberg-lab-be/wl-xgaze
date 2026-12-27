@@ -383,8 +383,7 @@ struct Control::Work {
     }
   }
 
-  /// One thing that is wrong: its name in the files, whose it is, and words for a person. Without a name it is on the console only: the
-  /// rows have what it was judged from.
+  /// One thing that is wrong: its name in the files, whose it is, and words for a person, the same on the console and in the files.
   struct Wrong {
     std::string_view event;
     Eye eye;
@@ -424,17 +423,17 @@ struct Control::Work {
       }
       const Tracker::EyeCounts &from = then.eyes[k], &to = now.eyes[k];
       if (const auto words = dim_words(static_cast<double>(to.p1_seen - from.p1_seen), static_cast<double>(to.p1_dim - from.p1_dim)))
-        out.push_back({"", side, eye + "'s " + *words});
+        out.push_back({"p1_dim", side, eye + "'s " + *words});
       if (const auto words = two_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_two - from.p1_two)))
-        out.push_back({"", side, eye + "'s " + *words});
+        out.push_back({"p1_two", side, eye + "'s " + *words});
       if (const auto words = too_dim_words(static_cast<double>(to.images - from.images), static_cast<double>(to.p1_too_dim - from.p1_too_dim)))
-        out.push_back({"", side, eye + "'s " + *words});
+        out.push_back({"p1_too_dim", side, eye + "'s " + *words});
       const Watched looks = watched_between(from, to);
       const CameraFacts& camera = setup.eyes[k].camera;
       if (const auto words = soft_words(watched_usual[k], looks, setup.eyes[k].judge.p1_widest_mm, setup.eyes[k].judge.p4_widest_mm))
-        out.push_back({"", side, eye + "'s " + *words});
+        out.push_back({"image_soft", side, eye + "'s " + *words});
       if (const auto words = slid_words(watched_usual[k], looks, camera.width * camera.um_per_px / 1000, camera.height * camera.um_per_px / 1000))
-        out.push_back({"", side, eye + "'s " + *words});
+        out.push_back({"eye_moved", side, eye + "'s " + *words});
       // Images came, and it was in hardly any of them.
       both_dark &= std::isfinite(p1_usual[k]) && now.eyes[k].images > then.eyes[k].images && !std::isfinite(part);
     }
@@ -452,10 +451,10 @@ struct Control::Work {
     };
     Recorder& to = *recording->recorder;
     for (const Wrong& one : told) {
-      if (!one.event.empty() && !in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
+      if (!in(now, one)) to.event({.event = "fault_over", .why = one.event, .eye = one.eye});
     }
     for (const Wrong& one : now) {
-      if (!one.event.empty() && !in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, 400), .eye = one.eye});
+      if (!in(told, one)) to.event({.event = one.event, .why = std::string_view(one.words).substr(0, Recorder::kMostWords), .eye = one.eye});
     }
     told = now;
   }

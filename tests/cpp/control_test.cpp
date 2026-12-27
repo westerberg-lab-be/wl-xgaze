@@ -13,6 +13,7 @@
 #include "setting_names.hpp"
 #include "watch.hpp"
 #include "xgaze/finder.hpp"
+#include "xgaze/record.hpp"
 #include "xgaze/setup.hpp"
 #include "xgaze/validity.hpp"
 
@@ -185,6 +186,17 @@ TEST(Watch, says_how_far_and_which_way_the_eye_has_moved_in_the_image) {
   EXPECT_NE(said->find("moved by 1.0 mm (0.6 mm left, 0.8 mm down), and is 4.2 mm from the image's edge"), std::string::npos) << *said;
   EXPECT_FALSE(slid_words(none, usual, 12, 10));
   EXPECT_FALSE(slid_words(usual, none, 12, 10));
+}
+
+/// The files have each sentence whole: what does not fit in the recorder's room is refused, and a cut one would lose what to do about it.
+TEST(Watch, the_longest_of_each_sentence_fits_in_the_files) {
+  const Watched usual{0.040, 0.032, 60, 50};
+  const std::string eye = "the right eye's ";
+  for (const auto& words : {dim_words(1000, 1000), two_words(1000, 1), two_words(1000, 1000), too_dim_words(1000, 1000), soft_words(usual, {10.123, 10.123, 60, 50}, 0.05, 0.06),
+                            slid_words(usual, {0.040, 0.032, 10.5, 10.5}, 100, 100)}) {
+    ASSERT_TRUE(words);
+    EXPECT_LE((eye + *words).size(), Recorder::kMostWords) << *words;
+  }
 }
 
 }  // namespace

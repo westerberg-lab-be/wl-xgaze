@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <sstream>
@@ -728,6 +729,161 @@ TEST(Sessions, a_band_changed_while_the_lamp_warning_is_on_holds_at_once) {
   }
   EXPECT_EQ(bands, (std::vector<std::pair<double, std::string>>{{0, "a tester"}, {0.15, "a tester"}}));
   EXPECT_EQ(hover.lamp.asked, 0);
+}
+
+/// A picture that brings one of the five warnings of `src/watch.hpp` after usual ones, and what the console then says of that eye.
+struct Warned {
+  const char* event;
+  const char* says;
+  std::vector<Picture> shown;  // one after the other; the last one stays
+};
+const std::vector<Warned>& five() {
+  static const std::vector<Warned> all{
+      // Dimmer step by step, each more than half of the one before, until no pixel is full: P1 is still believed.
+      {"p1_dim", "no longer fills the camera's range", {p1_at(0.55), p1_at(0.3), p1_at(0.17), p1_at(0.095), p1_at(0.053), p1_at(0.03), p1_at(0.02)}},
+      {"p1_two", "has another beside it that looks the same", {eye(200, 170, 0, 0), two_alike()}},  // without P1 first, so that nothing says where it was
+      {"p1_too_dim", "less than half as bright as the one last followed", {p1_at(0.02)}},  // at once
+      {"image_soft", "is getting softer: the bright reflection is", {eye(200, 170, 7000, 90, 0, 1.56)}},
+      {"eye_moved", "place in the image has moved by", {eye(225, 170)}},
+  };
+  return all;
+}
+/// Each in a thread and a program of its own, side by side: every one waits some seconds for the looks.
+template <typename Test>
+void side_by_side(const std::vector<Warned>& all, const Test& test) {
+  std::vector<std::thread> threads;
+  for (const Warned& one : all) {
+    threads.emplace_back([&test, &one] {
+      SCOPED_TRACE(one.event);
+      folder_of_thread = std::string("-") + one.event;
+      test(one);
+    });
+  }
+  for (std::thread& thread : threads) thread.join();
+}
+/// The left eye is shown it, the right one the usual picture. With no look between, only the `state` after it tells.
+void shown_left(Hovering& hover, const Warned& one) {
+  Program& program = hover.program;
+  program.images(50);
+  hover.look();  // how wide the spots are and where the eye is, since the session was opened
+  hover.look();  // and no image of those is in the window any more
+  for (const Picture& picture : one.shown) program.images(20, picture, program.picture);
+  program.images(300, one.shown.back(), program.picture);
+}
+/// The console's sentence that says this, whole; empty if none does.
+std::string sentence(const Json& state, const std::string& words) {
+  for (const Json& one : state["warnings"]) {
+    if (one.get<std::string>().find(words) != std::string::npos) return one;
+  }
+  return {};
+}
+/// The lines of that warning, begun and over, each with its eye.
+std::vector<Json> lines_of(const std::vector<Json>& events, const std::string& event) {
+  std::vector<Json> out;
+  for (const Json& one : events) {
+    if (one["event"] == event || (one["event"] == "fault_over" && one["why"] == event)) out.push_back(one);
+  }
+  return out;
+}
+
+/// **Every warning shown is recorded** (PI, 2026-12-13; XY-114): each of the five has its line as it begins, for its own eye alone, and its
+/// `fault_over` once the console says it no more.
+TEST(Sessions, each_warning_begins_and_ends_with_its_line) {
+  side_by_side(five(), [](const Warned& one) {
+    Hovering hover("five");
+    Program& program = hover.program;
+    ASSERT_EQ(sentence(program.state(), one.says), "");
+    shown_left(hover, one);
+    Json state = program.state();
+    ASSERT_NE(sentence(state, one.says), "") << state["warnings"];
+    program.state();  // asked again, it is no second line
+    for (int k = 0; k < 3; ++k) program.images(100), hover.look();
+    state = program.state();
+    ASSERT_EQ(sentence(state, one.says), "") << state["warnings"];
+    program.close();
+    const std::vector<Json> lines = lines_of(program.events("five"), one.event);
+    ASSERT_EQ(lines.size(), 2U) << Json(lines);
+    EXPECT_EQ(lines[0]["event"], one.event);
+    EXPECT_EQ(lines[1]["event"], "fault_over");
+    for (const Json& line : lines) EXPECT_EQ(line.value("eye", ""), "left") << line;
+  });
+}
+
+/// The files say what the console said, word for word and whole, also where a sentence is long.
+TEST(Sessions, the_words_are_the_consoles) {
+  side_by_side(five(), [](const Warned& one) {
+    Hovering hover("words");
+    shown_left(hover, one);
+    const std::string said = sentence(hover.program.state(), one.says);
+    EXPECT_TRUE(said.starts_with("the left eye's ")) << said;
+    hover.program.close();
+    const std::vector<Json> lines = lines_of(hover.program.events("words"), one.event);
+    ASSERT_FALSE(lines.empty());
+    EXPECT_EQ(lines[0]["why"], said);
+  });
+}
+
+/// A recording begun while a warning stands has it from its start, and the one before ends without a `fault_over`. The last two compare with
+/// the first seconds since the session was opened, so an `open` ends them, on the console and in the files alike.
+TEST(Sessions, a_warning_that_stands_is_in_the_next_recording) {
+  side_by_side(five(), [](const Warned& one) {
+    const bool compares = std::string_view(one.event) == "image_soft" || std::string_view(one.event) == "eye_moved";
+    Hovering hover("before");
+    Program& program = hover.program;
+    shown_left(hover, one);
+    ASSERT_NE(sentence(program.state(), one.says), "");
+    program.close();
+    EXPECT_EQ(lines_of(program.events("before"), one.event).size(), 1U) << "it stood to the end";
+    ASSERT_TRUE(program.open("next")["ok"]);
+    program.images(20, one.shown.back(), program.picture);
+    const std::string said = sentence(program.state(), one.says);
+    EXPECT_EQ(said.empty(), compares) << said;
+    program.close();
+    const std::vector<Json> lines = lines_of(program.events("next"), one.event);
+    ASSERT_EQ(lines.size(), compares ? 0U : 1U) << Json(lines);
+    if (!compares) {
+      EXPECT_EQ(lines[0]["event"], one.event);
+      EXPECT_EQ(lines[0]["why"], said);
+    }
+  });
+}
+
+/// **After a restart the same session goes on, and so does what it is compared with:** an image that is softer, or an eye that has moved, since the
+/// session's first seconds is said again once images have come, and is in the recording that the session goes on in.
+TEST(Restarted, what_has_changed_since_the_sessions_start_is_in_the_next_recording) {
+  std::mutex one_at_a_time;  // a program makes one of these, under a name that is its own only until it is made
+  side_by_side({five()[3], five()[4]}, [&one_at_a_time](const Warned& one) {
+    Kept kept = [&one_at_a_time] {
+      const std::lock_guard hold(one_at_a_time);
+      return Kept::made();
+    }();
+    {
+      Hovering hover("a", &kept);
+      shown_left(hover, one);
+      ASSERT_NE(sentence(hover.program.state(), one.says), "");
+    }
+    kept.starting({1, "it was killed", "", 1});
+    Program program(&kept, nullptr, nullptr, nullptr, false, 1);
+    const fs::path session = Json::parse(*kept.text())["session"]["folder"].get<std::string>();
+    ASSERT_TRUE(comes([&] {
+      program.control->serve(1ms);
+      return !program.state()["recording"].is_null();
+    })) << program.state();
+    EXPECT_EQ(sentence(program.state(), one.says), "") << "no image yet to judge by";
+    program.images(100, one.shown.back(), program.picture);
+    const Json state = program.state();
+    const std::string said = sentence(state, one.says);
+    ASSERT_NE(said, "") << state["warnings"];
+    const std::string number = std::to_string(state["recording"]["recording"].get<int>());
+    EXPECT_TRUE(program.close()["whole"]);
+    std::vector<Json> events;
+    std::istringstream all(text(session / number / "events.jsonl"));
+    for (std::string line; std::getline(all, line);) events.push_back(Json::parse(line));
+    const std::vector<Json> lines = lines_of(events, one.event);
+    ASSERT_EQ(lines.size(), 1U) << Json(lines);
+    EXPECT_EQ(lines[0]["why"], said);
+    EXPECT_EQ(lines[0].value("eye", ""), "left");
+  });
 }
 
 /// **An automatic restart is refused nothing for a file of another version** (welfare item 1): the session goes on, in a recording of its own, though

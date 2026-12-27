@@ -19,8 +19,8 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 - **Never two trackers on one camera.** Another is started only once the system has said that the one before is gone, with all it held.
 - **Nothing here turns the lamp up.**
 - **Every warning shown is recorded** (PI, 2026-12-13). What `warnings` in `state` says while a recording is open, the recording has, with its
-  time, however briefly it was shown: `camera_lost`, `images_dropped`, `lamp_dim` and `cameras_apart` as each begins and ends, judged both at
-  the once-a-second look and at every `state`. A fault already there when a recording begins has its line at the first look or `state`
+  time, however briefly it was shown: `camera_lost`, `images_dropped`, `lamp_dim`, `cameras_apart` and, since 2026-12-27, `p1_dim`, `p1_two`,
+  `p1_too_dim`, `image_soft` and `eye_moved`, as each begins and ends, judged both at the once-a-second look and at every `state`. A fault already there when a recording begins has its line at the first look or `state`
   after it begins, within a second, not among its first lines. What is still shown from before it (`not_taken_up` after a restart,
   `worse_since_change` while that offer stands) is in its first lines. A console that answered nothing for as long as `xgaze-run` waits
   before answering for it is `console_silent`, once it answers again (one unbroken silence only: XY-076). What else `state` warns of is in the files already, or cannot be:
@@ -83,11 +83,11 @@ tracker's console answers again, its recording has `console_silent`: how long, a
 |---|---|
 | A camera gone, images dropped, the lamp dim or off, the cameras out of step | `camera_lost`, `images_dropped`, `lamp_dim`, `cameras_apart`, and `fault_over`: at each look and each `state` |
 | What a restart could not take up: the settings, the lamp's level, the lamp warning's band; a band of the settings' file that was narrowed | `not_taken_up`, at the start of every recording while it is shown |
-| An eye's P1 no longer fills the camera's range, and is still measured | No event yet (XY-114). The rows have what it is judged from: `found_p1_height` |
-| The image is getting softer: P1 or P4 has gone half of the way from its width in the session's first seconds to its limit | No event yet (XY-114). The rows have the widths: `found_p1_sigma_px`, `found_p4_sigma_px` |
-| The eye has moved 0.5 mm or more in the image, gaze taken out: the head slipped or the camera moved | No event yet (XY-114). The rows have the positions of P1 and the pupil |
-| Two spots look alike and nothing tells which is P1: there is no signal until one is gone | No event yet (XY-114). The rows say that P1 was lost, not why |
-| The one reflection in view is less than half as bright as P1 was when last followed: there is no signal until it is brighter or the tracker is restarted (XY-124) | No event yet (XY-114). The rows say that P1 was lost, not why |
+| An eye's P1 no longer fills the camera's range, and is still measured | `p1_dim`, and `fault_over`. The rows have what it is judged from: `found_p1_height` |
+| The image is getting softer: P1 or P4 has gone half of the way from its width in the session's first seconds to its limit | `image_soft`, and `fault_over`. The rows have the widths: `found_p1_sigma_px`, `found_p4_sigma_px` |
+| The eye has moved 0.5 mm or more in the image, gaze taken out: the head slipped or the camera moved | `eye_moved`, and `fault_over`. The rows have the positions of P1 and the pupil |
+| Two spots look alike and nothing tells which is P1: there is no signal until one is gone | `p1_two`, and `fault_over`. The rows say it of each image: `found_flags`, bit 0 |
+| The one reflection in view is less than half as bright as P1 was when last followed: there is no signal until it is brighter or the tracker is restarted (XY-124) | `p1_too_dim`, and `fault_over`. The rows say it of each image: `found_flags`, bit 1 |
 | Lost samples doubled since a change; the settings from before are offered | `worse_since_change`, when it comes and at the start of every recording while it stands |
 | The rig's clock not asked, not answering, or not trusted | Every row's `sample_flags`, bit for bit ([the time messages](time-messages.md)) |
 | Images that came incomplete: no warning, but `images_incomplete` | No event yet (XY-138). The row has `came` 0 for that eye, as for an image that never came |

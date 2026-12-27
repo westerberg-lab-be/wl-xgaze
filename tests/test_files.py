@@ -1265,6 +1265,44 @@ def test_the_page_names_every_column_event_and_key_that_is_written(ran, left, wh
         assert keys_in_the_document(heading) == leaves(written)
 
 
+#: Rows of the table in `faults.md` of what `state` warns of that name no event, by how each begins, and what they say instead.
+NO_EVENT = {"The rig's clock not asked": "`sample_flags`", "Images that came incomplete": "No event yet (XY-138)", "No sample has come yet": "No row",
+            "What a restart goes on with could not be kept": "**Not recorded.**"}
+#: The five warnings of `src/watch.hpp`: some of the words of each one's row there.
+WATCHED = {"p1_dim": "no longer fills the camera's range", "image_soft": "getting softer", "eye_moved": "has moved 0.5 mm or more in the image",
+           "p1_two": "Two spots look alike", "p1_too_dim": "less than half as bright"}
+
+
+def test_every_warning_of_the_faults_page_has_its_event():
+    """Every warning shown is recorded (PI, 2026-12-13): each row of that table names an event that a program of ours writes, or says here why
+    there is none; and each warning that `state` judges has its row, and its place among those that `fault_over` ends."""
+    page = (ROOT / "docs" / "contracts" / "faults.md").read_text(encoding="utf-8")
+    table = page.split("\n## What `state` warns of, and where the files have it\n")[1].split("\n## ")[0]
+    rows = [[cell.strip() for cell in line.strip("|").split(" | ")] for line in table.splitlines() if line.startswith("| ")][1:]
+    written = events_in_the_source()
+    assert len(rows) > 15
+    without = {}
+    for warning, where in rows:
+        for begins, says in NO_EVENT.items():
+            if warning.startswith(begins):
+                assert says in where, warning
+                without[begins] = warning
+                break
+        else:
+            assert set(names_in(where)) & written.keys(), f"no event: {warning}"
+    assert without.keys() == NO_EVENT.keys()
+    for event, words in WATCHED.items():
+        (where,) = [where for warning, where in rows if words in warning]
+        assert {event, "fault_over"} <= set(names_in(where)), event
+        assert written[event] == {"eye", "why"}, event
+    source = (ROOT / "src" / "control.cpp").read_text(encoding="utf-8")
+    assert 'out.push_back({"",' not in source, "a warning that is shown and not recorded"
+    judged = set(re.findall(r'out\.push_back\(\{"(\w+)", (?:side|Eye::not_stated), ', source))
+    assert WATCHED.keys() < judged and judged <= {name for _, where in rows for name in names_in(where)}
+    (over,) = [row for row in rows_in_the_document("### `events.jsonl`", "`event`") if names_in(row[0]) == ["fault_over"]]
+    assert set(names_in(over[2])) - {"why", "state", "fault_over"} == judged
+
+
 def test_version_1s_page_is_unchanged():
     """It is frozen, and other projects have built readers from it."""
     page = (ROOT / "docs" / "contracts" / "xeyes-files.md").read_bytes()

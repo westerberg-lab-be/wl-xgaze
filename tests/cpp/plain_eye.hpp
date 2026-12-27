@@ -15,8 +15,8 @@ using Picture = std::vector<std::uint8_t>;
 
 /// A plain eye: a dark disc on gray with a full P1 and a dim P4, where the default model expects them. `p1`: how bright P1 is, in
 /// gray levels at its middle before they are cut at 255; P1's own brightness, as the finder measures it, goes with it. `p4`: the same of P4.
-/// `second`: another spot just like P1, so many pixels to its right; 0 for none.
-inline Picture eye(double middle_x = 200, double middle_y = 170, double p1 = 7000, double p4 = 90, double second = 0) {
+/// `second`: another spot just like P1, so many pixels to its right; 0 for none. `wide`: how wide P1 is, as the sigma of its bell in pixels.
+inline Picture eye(double middle_x = 200, double middle_y = 170, double p1 = 7000, double p4 = 90, double second = 0, double wide = 1.33) {
   // The same noise on every picture, drawn once: with g++'s sanitizers the drawing took longer than what it was drawn for.
   static const std::vector<double> noise = [] {
     std::mt19937 random(1);
@@ -31,8 +31,8 @@ inline Picture eye(double middle_x = 200, double middle_y = 170, double p1 = 700
     for (int x = 0; x < kWide; ++x) {
       const double dx = x - middle_x, dy = y - middle_y;
       double level = std::hypot(dx, dy) < 70 ? 40 : 90;
-      level += p1 * bell(dx + 5.4, dy - 27.5, 1.33) + p4 * bell(dx - 18.9, dy + 13.5, 1.07);
-      if (second != 0) level += p1 * bell(dx + 5.4 - second, dy - 27.5, 1.33);
+      level += p1 * bell(dx + 5.4, dy - 27.5, wide) + p4 * bell(dx - 18.9, dy + 13.5, 1.07);
+      if (second != 0) level += p1 * bell(dx + 5.4 - second, dy - 27.5, wide);
       const std::size_t at = static_cast<std::size_t>(y) * kWide + x;
       out[at] = static_cast<std::uint8_t>(std::clamp(std::round(level + noise[at]), 0.0, 255.0));
     }

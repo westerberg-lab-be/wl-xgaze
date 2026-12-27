@@ -84,7 +84,7 @@ struct Text {
 struct NoteWord {
   enum class Kind : std::uint8_t { event, setting, condense, stop_video, stop_patches } kind = Kind::event;
   Text<64> name;
-  Text<400> why;  // in a setting: what it was
+  Text<Recorder::kMostWords> why;  // in a setting: what it was
   Text<200> is;
   Text<64> who;
   double value = kNotFound;

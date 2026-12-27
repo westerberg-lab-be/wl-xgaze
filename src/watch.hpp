@@ -8,8 +8,8 @@
 #include <string>
 
 /// What the console says of one eye's images before anything is lost by it. **A warning in words and nothing more**: no mark, no
-/// sample and no lamp changes by it, and no event is written, since the files have none for it yet (XY-114). Which of them a recording can be
-/// asked for afterwards is in `docs/contracts/faults.md`.
+/// sample and no lamp changes by it. A recording has each as an event, in these same words, as it begins and ends (`src/control.cpp`): `p1_dim`,
+/// `p1_two`, `p1_too_dim`, `image_soft` and `eye_moved`, in the order below (`docs/contracts/xgaze-files.md`).
 namespace xgaze {
 
 /// A part of the images, as a person reads it.

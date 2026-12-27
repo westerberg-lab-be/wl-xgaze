@@ -821,7 +821,8 @@ TEST(Recorder, a_word_too_long_for_its_place_is_refused_and_counted) {
   Rig rig(folder);
   EXPECT_TRUE(rig.recorder.event({.event = std::string(64, 'x')}));
   EXPECT_FALSE(rig.recorder.event({.event = std::string(65, 'x')}));
-  EXPECT_FALSE(rig.recorder.event({.event = "x", .why = std::string(401, 'x')}));
+  EXPECT_TRUE(rig.recorder.event({.event = "x", .why = std::string(Recorder::kMostWords, 'x')}));
+  EXPECT_FALSE(rig.recorder.event({.event = "x", .why = std::string(Recorder::kMostWords + 1, 'x')}));
   EXPECT_FALSE(rig.recorder.setting("x", Eye::left, "1", std::string(201, '1'), "a test"));
   EXPECT_EQ(rig.recorder.counts().notes_lost, 3U);
   EXPECT_TRUE(rig.end());
