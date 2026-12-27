@@ -1,0 +1,40 @@
+MPN,Manufacturer,Description,Substitutes
+USB4105-GF-A,GCT,"USB-C receptacle, USB 2.0, 16 contacts, top mount, with shell stakes",No
+RC0603FR-075K1L,YAGEO,"Resistor 5.1 kohm, 1 %, 0.1 W, 0603",Yes
+TPD2E2U06DRLR,Texas Instruments,"ESD clamp, 2 lines, 5.5 V, 1.5 pF, SOT-553 (DRL)",No
+SMAJ26CA-13-F,Diodes Incorporated,"TVS diode, 26 V, both directions, 400 W, SMA",No
+08055C105K4Z2A,KYOCERA AVX,"Capacitor 1 uF, 50 V, X7R, 10 %, 0805, SOFT (flexible) terminations: never an ordinary type",No
+C0603X104K5RACTU,KEMET,"Capacitor 100 nF, 50 V, X7R, 10 %, 0603, SOFT (flexible) terminations: never an ordinary type",No
+TPS26600PWPR,Texas Instruments,"Electronic fuse, 60 V, reverse polarity protected, HTSSOP-16 with pad",No
+RC0603FR-0749K9L,YAGEO,"Resistor 49.9 kohm, 1 %, 0.1 W, 0603",Yes
+RC0603FR-0724K9L,YAGEO,"Resistor 24.9 kohm, 1 %, 0.1 W, 0603",Yes
+BZT52C7V5-7-F,Diodes Incorporated,"Zener diode 7.5 V, 0.5 W, SOD-123",No
+RC0603FR-0747KL,YAGEO,"Resistor 47 kohm, 1 %, 0.1 W, 0603",Yes
+12105C106K4Z2A,KYOCERA AVX,"Capacitor 10 uF, 50 V, X7R, 10 %, 1210, SOFT (flexible) terminations: never an ordinary type",No
+TPS63000DRCR,Texas Instruments,"Buck-boost converter, adjustable, 1.8 to 5.5 V in, VSON-10 with pad",No
+SRP3212A-2R2M,Bourns,"Inductor 2.2 uH, 4 A, shielded, 3.2 x 2.5 x 1.2 mm",No
+RC0603FR-07100KL,YAGEO,"Resistor 100 kohm, 1 %, 0.1 W, 0603",Yes
+GCJ188R71E105KA01D,Murata Electronics,"Capacitor 1 uF, 25 V, X7R, 10 %, 0603, SOFT (flexible) terminations: never an ordinary type",No
+1N4148W-7-F,Diodes Incorporated,"Diode 100 V, 300 mA, SOD-123",No
+RC1206FR-0710RL,YAGEO,"Resistor 10 ohm, 1 %, 0.25 W, 1206",Yes
+RC0603FR-07100RL,YAGEO,"Resistor 100 ohm, 1 %, 0.1 W, 0603",Yes
+ERA-3AEB9092V,Panasonic Electronic Components,"Resistor 90.9 kohm, 0.1 %, 25 ppm/K, 0603",No
+ERA-3AEB103V,Panasonic Electronic Components,"Resistor 10 kohm, 0.1 %, 25 ppm/K, 0603",No
+C0603C220J5GACTU,KEMET,"Capacitor 22 pF, 50 V, C0G, 5 %, 0603",Yes
+CP2105-F01-GM,Silicon Labs,"USB to dual serial bridge, QFN-24 4 x 4 mm, NOT programmed",No
+C0805X475K3RACTU,KEMET,"Capacitor 4.7 uF, 25 V, X7R, 10 %, 0805, SOFT (flexible) terminations: never an ordinary type",No
+RC0603FR-074K7L,YAGEO,"Resistor 4.7 kohm, 1 %, 0.1 W, 0603",Yes
+RC0603FR-0710KL,YAGEO,"Resistor 10 kohm, 1 %, 0.1 W, 0603",Yes
+TPS22919DCKR,Texas Instruments,"Load switch, 5.5 V, 1.5 A, with output discharge, SC-70-6",No
+SN74LVC1G97DBVR,Texas Instruments,"Configurable gate 1G97, SOT-23-6 (never the 1G98)",No
+AO3400A,Alpha & Omega Semiconductor,"N-channel MOSFET, 30 V, SOT-23",No
+RC2010FK-0743RL,YAGEO,"Resistor 43 ohm, 1 %, 0.75 W, 2010",No
+HFBR-1414TZ,Broadcom,"Fiber transmitter, 820 nm, threaded ST port, through hole",No
+LQM21PN1R0MC0D,Murata Electronics,"Inductor 1 uH, 0805",No
+HFBR-2412TZ,Broadcom,"Fiber receiver, logic output, threaded ST port, through hole",No
+RC0603FR-071K5L,YAGEO,"Resistor 1.5 kohm, 1 %, 0.1 W, 0603",Yes
+SN74LVC1G17DBVR,Texas Instruments,"Schmitt buffer 1G17, SOT-23-5",No
+APA1606CGCK,Kingbright,"LED green, side view, 1.6 x 1.2 mm",No
+RC0603FR-071KL,YAGEO,"Resistor 1 kohm, 1 %, 0.1 W, 0603",Yes
+APA1606SYCK,Kingbright,"LED yellow, side view, 1.6 x 1.2 mm",No
+RC0603FR-07470RL,YAGEO,"Resistor 470 ohm, 1 %, 0.1 W, 0603",Yes
