@@ -132,7 +132,8 @@ class TriggerMatch {
       out = {last_->pulse + counted, Said::unsure, x};
       if (clock_set || camera_ns <= last_->camera_ns) {
         out.said = Said::clock_set, out.set = clock_set ? Set::told : Set::back;
-        if (camera_ns > last_->camera_ns && hidden(camera_ns, arrived_ns)) out.set = Set::hidden;  // the caller found the same step first
+        // The caller found the hidden step first. As below, only where the clock says no trigger that the count did not see: else it was set at this image.
+        if (camera_ns > last_->camera_ns && x - static_cast<double>(counted) <= 0.5 && hidden(camera_ns, arrived_ns)) out.set = Set::hidden;
       } else if (x <= kMostPeriods) {
         const double k = std::round(x);
         const bool whole = k >= 1 && std::abs(x - k) <= kWithin;

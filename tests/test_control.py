@@ -7,6 +7,7 @@ import math
 import os
 import random
 import re
+import signal
 from itertools import pairwise
 from pathlib import Path
 
@@ -524,6 +525,41 @@ def test_open_refuses_folders_with_another_version(folder, how):
             path.write_bytes(was)
         assert console.opened(name)["recording"] == 2, "it was the version, and nothing else"
         console.closed()
+
+
+@pytest.mark.parametrize("how", ["version", "damaged", "unreadable"])
+def test_the_sessions_end_refused_while_no_tracker_runs(folder, how):
+    """`xgaze-run` answers. The session is closed by the refusal itself: `close` without `over` then finds none open, which it says as a no
+    (XY-161). Once the file is put right, `close` with `over` works."""
+    if how == "unreadable" and os.geteuid() == 0:
+        pytest.skip("root may read everything")
+    name = f"over-{how}"
+    with Console(folder, run=("--again-after", "600")) as console:
+        console.opened(name)
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        for starts in (1, 2):  # the first start after a fault comes at once, the second after ten minutes
+            wait_for(lambda starts=starts: len(re.findall(r"started xgaze-track, process (\d+)", "".join(console.said))) == starts)
+            wait_for(lambda: (console.state().get("recording") or {}).get("rows", 0) > 10)
+            os.kill(int(re.findall(r"started xgaze-track, process (\d+)", "".join(console.said))[-1]), signal.SIGKILL)
+        wait_for(lambda: console.state().get("running") == "restarting")
+        path = folder / name / "xgaze" / "session_over.json"
+        path.write_text("{" if how == "damaged" else json.dumps({"format": "xgaze-session-over", "version": 3 if how == "version" else 2}))
+        if how == "unreadable":
+            path.chmod(0)
+        said = console.no("close", who=WHO, over=True)
+        assert said == (
+            "wl-xcon's word that the session is over could not be written (xgaze-track says why on xgaze-run's output). The session is closed, and needs no "
+            "close without over. Once what is in the way is put right, say it again with close and over")
+        assert console.state()["recording"] is None and not [w for w in console.state()["warnings"] if "goes on in files of its own" in w]
+        assert console.no("close", who=WHO) == "no session is open"
+        path.unlink()
+        console.do("close", who=WHO, over=True)
+        assert json.loads(path.read_text())["who"] == WHO
+        path.write_text("{")
+        console.do("restart", who=WHO)  # a tracker that was started since has no session, and knows of no refusal
+        wait_for(lambda: console.state().get("running") == "running")
+        assert console.state()["recording"] is None
+        assert console.no("close", who=WHO) == console.no("close", who=WHO, over=True) == "no session is open"
 
 
 def test_each_recording_tells_of_the_drive_anew(folder):

@@ -308,6 +308,23 @@ def test_a_camera_whose_images_come_a_period_later_for_good_is_said(tmp_path):
     assert told(session, "camera_clock_set") == []
 
 
+@pytest.mark.parametrize("rate", [500, 1000])
+def test_a_whole_step_that_the_clock_s_own_check_finds_soon_after_a_real_miss_is_no_hidden_one(tmp_path, rate):
+    """The right camera truly misses trigger 1100, and at 1110 its clock is set forward by a period, no image late. The clock says a trigger there that the
+    count did not see, so the step is new at that image, and no late image hid it: the plain words, and the line with an "if" beside them."""
+    period = 1_000_000_000 // rate
+    session = triggered(tmp_path, missed={Eye.RIGHT: {1100}}, clock={Eye.RIGHT: lambda t: period if t >= 1110 else 0}, rate=rate, triggers=1300)
+    assert clock_lines(session) == [("right", 1110, 1, EARLY)]
+    assert [(e["pulse"], e["value"], e["why"]) for e in session.events if e["event"] == "trigger_unsure"] == [(1101, 1.0, MAY_BE_AHEAD)]
+    assert np.flatnonzero(session.rows.right_came == 0).tolist() == [1100]
+
+
+def test_two_misses_before_a_doubt_are_two_triggers_ahead_at_most(tmp_path):
+    """The right camera misses triggers 200 and 210, and its clock is set back by 0.6 of a period at 220: ahead by 2 at most, since the first."""
+    session = triggered(tmp_path, missed={Eye.RIGHT: {200, 210}}, clock={Eye.RIGHT: lambda t: -600_000 if t >= 220 else 0}, triggers=300)
+    assert [(e["pulse"], e["value"]) for e in session.events if e.get("why") == MAY_BE_AHEAD] == [(201, 2.0)]
+
+
 LONG_LATE = ("its images came later than its clock allows, for half a second together: it was set, or ran off. If it was set back while images of this "
              "camera were missing, this count's images from there on, this one too, may stand early")
 
@@ -1991,6 +2008,7 @@ def test_nothing_is_recorded_beside_what_does_not_say_its_version(ran, copied, w
     was = everything(copied)
     _, said = record(copied, "one", says=1)
     assert f"{path} " + {"damaged": "is damaged: ", "a link": "could not be read: it is a link"}[how] in said and "Nothing is recorded beside it" in said, said
+    assert said.rstrip().endswith("Record in folders that hold no such file" if how == "damaged" else "Make it readable first, or record in folders that hold no such file")
     assert everything(copied) == was
 
 

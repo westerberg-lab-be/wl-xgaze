@@ -38,7 +38,9 @@ before it changes anything, and says why. Nothing is lost while a session waits.
 
 - `xgaze-copy` copies, changes and removes nothing of a session if one of these is such a file: a recording's `storage.json` or video description, here or on the lab's storage; `live.json`,
   `session_over.json`, `recordings.json` or `lamp_dim_band.<lab_ns>.json` in the folder that `--session` names; or the lab's storage's own mark, `xgaze-lab-storage.json`. A description that is only
-  damaged keeps its own video here and stops nothing else. It looks again before `DONE`, and at the mark before each original goes;
+  damaged keeps its own video here and stops nothing else. **It looks at all of them again just before each original goes**, of the descriptions at that original's own; and at all of them,
+  every description too, after the last one, before it writes `recordings.json` over, and just before `DONE`. One that has changed by then stops it, and nothing more is removed. What changes
+  after that last look is not seen;
 - `xgaze-track --record` and the console's `open` begin no recording in a folder, the session's or the one under the storage root, that holds such a file, video descriptions aside;
 - `xgaze-track --session-over` and `close` with `over` write no `session_over.json` in a folder that is not named `xgaze`, or that holds such a file.
 
@@ -307,8 +309,9 @@ starts (`camera_ns`), wherever that step lies within a quarter of a period of a 
   In that eye's own images, all that shows it is that they come later after their exposures from then on, by a whole number of periods. **What is said of that comes late, or not at all:**
   - After 256 such images on end, one `trigger_unsure` line, the fifth of its sentences: **the eye's images from its `pulse` on may stand early**, or they only take longer now, and nothing is off. One image among them that comes less than half a period later
     than before starts the 256 again, so with one in every 256 there is never a line; nor is there if a clock set or an image that cannot be placed comes first, or the count starts over.
-  - Where the camera's `image_delay_ms` is known, also a `camera_clock_set` line about half a second after the step, "its images came later than its clock allows…", which says that the eye may stand early. **Its `pulse` is where that was found, not where the step was:** look back from there.
-    At 1000/s both lines are written. At 500/s half a second is about 250 images, so this line comes first and the fifth sentence never does.
+  - Where the camera's `image_delay_ms` is known closely enough, also a `camera_clock_set` line about half a second after the step, "its images came later than its clock allows…", which says that the eye may stand early. **Its `pulse` is where that was found, not where the step was:** look back from there.
+    How closely depends on how far apart its least and most are and on how long the camera has run: in our simulations at 1000/s, always with one exact delay, with 1.0 to 1.5 ms only for a step some seconds after the start (not at image 2000, but at 5000), and with 1.0 to 2.0 ms never.
+    Where it is known closely enough, both lines are written at 1000/s; at 500/s half a second is about 250 images, so this line comes first and the fifth sentence never does. Where it is not, the fifth sentence is all there is.
   - Nothing, if the recording ends before either (XY-158).
 
   **What a reader can look at, with two cameras,** from the first image after the step on: that eye's `arrived_ns` lies later against the other eye's than before, by the whole periods of the step. Where both cameras' `image_delay_ms` are known and their clocks were learned (half a second of images),
