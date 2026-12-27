@@ -33,6 +33,7 @@ programs write today, and nothing that is still to come. Each step of the plan w
 - a session whose folder is not named `xgaze`, or whose `DONE` does not have `system` `xgaze`;
 - the piece of a recording in which a row's `time_of` is above 2, names an eye whose `came` is 0, or is 0 though an image came; or, where the row shows whose image arrived first, names the other eye ([whose time a row carries](#whose-time-a-row-carries));
 - the piece in which bit 0 or 1 of an eye's `found_flags` is on beside a P1 (`found_p1_x` a number), or where its `came` is 0;
+- a count, or the whole recording, that a line `eyes_compared` speaks of as it cannot be ([which lines](#what-a-reader-refuses-of-these-lines));
 - a recording whose `live.json` has no `pulse_from`, or another value than `"camera"` and `"box"`, null too: nobody can say then what its `pulse` and `in_doubt` mean.
 
 **What a program that writes, copies or removes must refuse is more.** One that meets such a file in a version it does not know, or one that is damaged or could not be read, stops
@@ -54,7 +55,7 @@ Version 1 is another format, with other names (its folder is called `xeyes`), an
 everything else rightly. So a reader:
 
 - takes each column's offset and the row's size from `live.json` and `storage.json`, never from this page: a column more may make the row longer;
-- never refuses an event, a key, a column or a flag's bit that it does not know. It keeps the event as a note and passes over the rest;
+- never refuses an event, a key, a column or a flag's bit that it does not know. It keeps the event as a note and passes over the rest. In a killed recording an unknown name can also be a damaged one ([what then](#whether-the-two-eyes-stand-on-one-trigger));
 - never refuses a `revision` that it does not know.
 
 **`revision`**, in `live.json`, is a whole number, never null: which additions the program could write. Without it, a file that has no line of some event could not say
@@ -237,7 +238,7 @@ Temperatures, the eye box's counts and runs, a camera's exposure, gain and black
 | `closed.events.jsonl.bytes`, `.crc32` | the same of `events.jsonl` |
 | `closed.settings.jsonl.bytes`, `.crc32` | the same of `settings.jsonl` |
 | `closed.exchanges.bin.bytes`, `.crc32` | the same of `exchanges.bin` |
-| `closed.rows`, `.rows_lost`, `.video_kept` | how many rows it has and how many could not be written; and what the video had become, `"full"` or `"condensed"` |
+| `closed.rows`, `.rows_lost`, `.notes_lost`, `.video_kept` | how many rows it has and how many could not be written; how many events and changes of settings could not be, in the whole recording; and what the video had become, `"full"` or `"condensed"` |
 
 ### `storage.json`
 
@@ -501,6 +502,124 @@ each other, so it stays right whatever is found out later. (Ours, 2026-12-23, an
 the tracker itself doubts is in the events `trigger_unsure` and `camera_clock_set`, and the bytes do not repeat it. 0 to 253 come with the box (Task 32 of the plan). In a recording whose `pulse_from` is `"box"`, take 255 in a row that has
 the image as unproved, with no bound.
 
+**What became of a doubt: the event `pulses_judged`.** A row is written before everything about it is known, and is never changed. A line `pulses_judged` says later what a stretch of one eye's images turned out to be:
+
+| Field | Type | Meaning | Null when |
+|---|---|---|---|
+| `eye` | text | `"left"` or `"right"` | never |
+| `restarts` | whole number | which count of this recording, as in the rows | never |
+| `first`, `last` | whole number | the `pulse` of the first and the last row it is about, both with it | never |
+| `state` | text | `"right"`: the images are of their rows' pulses. `"wrong"`: they are of others, by `off`. `"not known"`: nothing proves it, or no longer | never |
+| `off` | whole number | the image's true pulse is its row's `pulse` + `off`. Never 0, and never further from 0 than 4294967295 | `state` is not `"wrong"` |
+| `why` | text | in words, for a person | never |
+
+**An eye's image is proven** if its `came` is 1 and
+
+- the last line `pulses_judged` in the file that covers its row, in its count and for its eye, says `"right"` or `"wrong"`; or
+- no such line covers it, `pulse_from` is `"box"`, and the row's `in_doubt` is 0.
+
+A line that covers it and says `"not known"` takes the proof back, though `in_doubt` be 0. Where `pulse_from` is `"camera"`, an `in_doubt` of 0 proves nothing and cannot be right; a line `pulses_judged` proves there all the same.
+**No program writes `pulses_judged` yet** (Task 32 of the plan). It is here so that a reader is built for it.
+
+### Whether the two eyes stand on one trigger
+
+**A row has the images of one `pulse`, and that does not prove that they are of one trigger.** If one camera missed its first trigger, its first image has the number 0 all the same. Its images are then of
+later triggers than the other eye's in the same rows: that eye is **behind**. By k means: in row `p` the eye behind has the image of trigger `p + k`, where the other has that of trigger `p`. It was exposed k periods later.
+
+The event `eyes_compared` says how the two stand, for a stretch of rows, from its `first` on. (Ours, 2026-12-23.)
+
+| Field | Type | Meaning | Null when |
+|---|---|---|---|
+| `restarts` | whole number | which count of this recording the line is about, as in the rows | never |
+| `first` | whole number | the first `pulse` of that count that it holds for | never |
+| `state` | text | `"together"` or `"apart"`: proven. `"not known"`: anything else | never |
+| `behind` | text | `"left"` or `"right"`: the eye that is behind | `state` is not `"apart"` |
+| `triggers` | whole number | by how many triggers: 0 if together, 1 or more if apart | `state` is `"not known"` |
+| `by` | text | what proved it: `"box"`, the eye box, or `"barcode"`, both cameras' readings of the barcode line | `state` is `"not known"` |
+| `suspected_behind` | text | a hint by the images' arrivals: the eye that may be behind | there is no hint, or it is 0; always where `state` is not `"not known"` |
+| `suspected_triggers` | whole number | the hint's number. 0: by arrivals they seem together | there is no hint; always where `state` is not `"not known"` |
+| `why` | text | the same in words, for a person | never |
+
+`lab_ns`, `run` and `pulse` say when it was found out, not what it holds for: a line can speak of rows written long before it, and a later one can correct it. Rows are never changed for it.
+
+**What is written today.** Only an eye box can prove how the eyes stand, and none is built; nothing compares the two barcodes either (XY-151). So each count that has a row has one line, `"not known"` from its first row in the file on, with no hint, and nothing else is ever said.
+A count has none if the program was killed just then, or if events were lost (`notes_lost`). The line is written as that first row is, about 0.3 s after its image at 1000/s, or as the count ends. `"together"` and `"apart"` come with the box (Task 32 of the plan), the hint and `"barcode"` with XY-151. A reader is built for all of them now.
+
+In every line that is read here, **a key that is missing is as one that is null**, and **a whole number is written without a point or an exponent**: `1.0` is none, nor is `true`.
+
+**Which line holds for a row:**
+
+1. Take the lines `eyes_compared` whose `restarts` is the row's, and whose `first` is at or below its `pulse`.
+2. Of these, those with the greatest `first`.
+3. Of these, the last in the file.
+
+**If there is none, the answer is `"not known"`.** A killed recording has its lines up to then, and may have a line about a count of which no row was written yet.
+
+**A line that was lost or damaged may have said that what was proven no longer holds.** So nothing is proven in the whole recording, and every row's answer is `"not known"`, if any of these is so:
+
+- `closed` is there, and `events.jsonl` has not the size and the CRC-32 that it gives;
+- `closed` is there, and its `notes_lost` is not 0, or not there; or a line `notes_lost` stands in `events.jsonl`;
+- a line, other than the cut last one, is not a JSON object with a text as its `event`. That is so whatever else can be read of it: a damaged line break makes one line of two;
+- `closed` is null, and a line has an `event` that this page does not name, though the recording's `revision` is not above the ones listed here. One byte of a name is then damaged. (Where `closed` is there, the CRC-32 says that nothing is damaged. Where the `revision` is higher,
+  the event may be new. In both, pass over it);
+- `closed` is null, and a line has an `event` whose name, as its bytes stand in the file, is `eyes_compared`, `pulses_judged` or `notes_lost` but for one byte, **whatever the `revision`**. No event will ever have such a name;
+- `closed` is null, and a line of another event has the key `off`, which only `pulses_judged` has, or `suspected_triggers`, which only `eyes_compared` has: it is two lines run together. No other event will ever have either.
+
+**The cut last line** is what stands after the last line break of a recording with `closed` null, if it is no whole object. A kill leaves the front of a line as it was written. **So it must be one:** text that some rest would make one whole JSON object, in whole UTF-8 letters but for the last,
+without a control character, zeros included, and without one of those two keys that is not its own. After a power cut a file can end in zeros, or in two lines run together, and a line that took an answer back can be under them. Then every row of the recording is `"not known"`. Of a front, what can be read counts:
+
+- its `event` is another than `eyes_compared`, `pulses_judged` and `notes_lost`, and this page names it, or the `revision` is higher and it is not one byte from these three: it changes nothing;
+- `eyes_compared`, and both `restarts` and `first` can be read, each whole with the `,` or `}` after it: take it as a line `"not known"` from there on. If only `restarts` can, that whole count is `"not known"`;
+- `pulses_judged`: no image of its count is proven, or none of the recording if `restarts` cannot be read;
+- anything else: every row of the recording is `"not known"`.
+
+**What no reader can find.** In a recording that was killed (`closed` is null) a few pairs can be wrong, and nobody can tell which. This needs a damaged file, or a proof that was still to be taken back when the program stopped.
+**Where one wrong pair would matter, do not use the pairs of such recordings;** each eye is good by itself.
+The reason: with `closed` null there is no sum. If a byte there was damaged so that the line still reads, such as a digit of `first`, if the file was cut just at a line's end, or if the program was killed before it could write what it had found, nothing shows it for certain.
+Nor does anything where two lines were run together so that they still make one whole object, or the front of one, and neither of those two keys is in what is left; nor, at a `revision` higher than the reader's, where more than one byte of a name is damaged: it looks like a new event.
+That is why a pair needs a second proof of its own (below). Nothing helps where the second proof is what was damaged unseen: a digit in a line `pulses_judged`, a byte of a row, or a line `pulses_judged` that would have taken a proof back and was never written.
+
+**How to pair the two eyes' images of one trigger. A pair needs two proofs, neither of which rests on the other** (decided 2026-12-27):
+
+1. **The line that holds** says which rows belong together:
+
+   | `state` | Pair them? |
+   |---|---|
+   | `"together"` | the two images of one row |
+   | `"apart"` | row `p + triggers` of the eye that is **not** behind with row `p` of the eye behind |
+   | `"not known"` | **no, and never by the hint.** Arrivals cannot tell a camera that missed a trigger from one that is only slower. Each eye is good by itself |
+
+2. **Each of the two images is itself proven** ([how](#whether-an-images-pulse-is-proved)), and both are of one pulse: the left row's `pulse` + its `off` is the right row's `pulse` + its `off`, `off` being 0 where the image is of its row's pulse. Where the two come out different, the files contradict
+   themselves: no pair. **Never shift by `off` besides:** it only confirms.
+
+So a line `eyes_compared` that takes an answer back and was lost, damaged or never written leaves no rows paired whose own images were in doubt.
+
+- For example, the right eye behind by 1: its image in row 212 is of trigger 213, and so is the left eye's in row 213. The right eye's `off` is then 1, and the left's 0.
+- Both rows must be of one count and **have the same line**. The next stretch is placed by its own proof, so a pair never reaches over a stretch's end: the eye behind has no partner for its last k rows, nor the other for its first k.
+- Both rows must be there, and `came` must be 1 for the image taken from each.
+- A count whose `pulse` does not rise from row to row gives no pair.
+- A line is about the two eyes only. It does not say which of the triggers sent a row is.
+- **No recording of today has a pair**, for no line proves anything yet.
+
+`files.open(…).eyes(restarts, pulse)` gives what the line that holds says, and `files.open(…).pairs()` the two rows, left and right, of each pair that has both proofs. `files.open(…).check()` says where the two contradict each other. `cameras_apart` is the warning that a person saw;
+`eyes_compared` and `pulses_judged` are what a reader goes by.
+
+#### What a reader refuses of these lines
+
+| What the line has | What is refused |
+|---|---|
+| a `state`, `behind` or `by` that is not in the table above | the count |
+| `"apart"` without `behind`, or with `triggers` that is no whole number of 1 or more; `"together"` with `triggers` other than 0, or with `behind`; either without `by`, or with a `suspected_` field; `"not known"` with `behind`, `triggers` or `by` | the count |
+| a `first` that is no whole number | the count |
+| a `restarts` that is no whole number, or that no row of the recording has. **Not refused:** one above the last row's, where `closed` is null or its `rows_lost` is not 0. That count's rows were not written, and the line is passed over | the recording |
+| a `first` before that count's first row in the file | the recording |
+| `live.json` with a `revision` that is no whole number from 1 on: nobody can say which events the recording may have | the recording's pairs; its rows are good all the same |
+| in a line `pulses_judged`: an `eye` or a `state` that is not in its table; a `first` or `last` that is no whole number, or `last` before `first`; `"wrong"` without an `off` as its table has it; another `state` with an `off` | the proof of every image of that count: no pairs in it |
+| in a line `pulses_judged`: a `restarts` that is no whole number, or that no row has, with the same exception as above | the proof of every image of the recording |
+
+**A line `"not known"` or `"apart"` refuses nothing**: each eye is good by itself. Nor does a hint that makes no sense, since nothing goes by it. `files.open(…).check()` names each refused line by its number in `events.jsonl`; `eyes` raises for a refused
+count, and `pairs` gives nothing of it. A negative `restarts` in the cut last line is no number of a count, so it is as one that cannot be read.
+
 ### Why an eye has no whole image
 
 Where an eye's `came` is 0, either no image of it came, or one came that was not whole: a line was lost on the cable, say. **A camera does not say which pulse an incomplete image was of**, so
@@ -763,6 +882,7 @@ not there, and the last column says so where it matters. `who` is a person as th
 | `closed` |  | The end. The last line of a recording that ended; what it held is in `live.json`'s `closed` |
 | `run` | `why` | The first pulse of a new run number. `why`: "the recording began", "the pulse count started over" or "the rig's clock turned out to be another" |
 | `absent` | `first`, `last` | Pulses that have no row |
+| `eyes_compared` | `restarts`, `first`, `state`, `behind`, `triggers`, `by`, `suspected_behind`, `suspected_triggers`, `why` | Whether the two eyes stand on one trigger, from the row `first` of count `restarts` on ([its fields, which line holds, and how to pair](#whether-the-two-eyes-stand-on-one-trigger)). Each is always there, and null as said there. Today one line for each count, `"not known"`, as its first row is written |
 | `no_row` | `eye`, `count`, `first`, `last` | Images that have none, at most one line a second |
 | `audit` | `restarts`, `pulses` | Condensed only: an audit stretch begins at `pulse` ("`video/`", above), `pulses` long. `lab_ns` is that row's |
 | `condensed` | `who`, `why`, `value` | Full became condensed. `why` and `value` only where the recorder did it itself (below) |

@@ -1437,6 +1437,7 @@ struct Recorder::Work final : RowsTell {
     pack_row(open.row, row_bytes);
     if (!live_bin.put(row_bytes)) return;
     const std::uint64_t at = live_bin_rows++;
+    if (compared != row.restarts) tell_compared(row);
     const auto there = [](const Patches& p) { return p.p1.at[0] >= 0 || p.p4.at[0] >= 0; };
     if (!there(open.patches[0]) && !there(open.patches[1])) return;
     if (deep_patches) {
@@ -1447,6 +1448,14 @@ struct Recorder::Work final : RowsTell {
       pack_row(PatchRow{at, open.row.pulse, open.row.run, open.patches}, patch_bytes);
     }
     patches.put(patch_bytes);
+  }
+  /// How the two eyes stand to each other, from a count's first row on: nothing here can prove it. **Written behind that row, never before it:** which
+  /// row is the first is known only then, since an image before it may still be told of, and a reader refuses a recording that says it of a count without a row.
+  void tell_compared(const Row& row) {
+    compared = row.restarts;
+    tell_event({{"event", "eyes_compared"}, {"restarts", row.restarts}, {"first", row.pulse}, {"state", "not known"}, {"behind", nullptr}, {"triggers", nullptr},
+                {"by", nullptr}, {"suspected_behind", nullptr}, {"suspected_triggers", nullptr},
+                {"why", "nothing here can prove that the two images of a row are of one trigger: only an eye box could"}});
   }
   /// How far `lab_ns` may be off: the kernel's largest error of the calendar clock as last looked at, while it is synchronized, and
   /// the error of the moment on this PC's clock. Unknown otherwise.
@@ -1539,6 +1548,7 @@ struct Recorder::Work final : RowsTell {
                        {"exchanges.bin", exchanges.sum()},
                        {"rows", live_bin.items()},
                        {"rows_lost", live_bin.lost()},
+                       {"notes_lost", notes_refused + events.lost() + settings.lost()},
                        {"video_kept", keeper.condensed() ? "condensed" : "full"}};
     // Not said of a file that is not all there: what was cut is for `check` to name.
     const bool rows_whole = live_bin.whole() && events.whole() && settings.whole() && exchanges.whole();
@@ -1596,6 +1606,7 @@ struct Recorder::Work final : RowsTell {
 
   std::vector<std::byte> row_bytes, patch_bytes, exchange_bytes;
   std::uint64_t live_bin_rows = 0;
+  std::optional<std::uint32_t> compared;  // the newest count that `eyes_compared` was written of
   std::optional<std::uint64_t> patches_until;  // once patches have stopped: the first row without
   std::array<std::uint64_t, 2> next_image{};  // after the last pulse of which an image came
   std::array<Ahead, 2> ahead{};
