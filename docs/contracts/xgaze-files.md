@@ -777,7 +777,7 @@ not there, and the last column says so where it matters. `who` is a person as th
 | `writing_again` | `file` | It can be written again |
 | `rows_lost`, `patches_lost`, `notes_lost`, `exchanges_lost`, `not_noted` | `count` | Could not be written, since the last such line. `notes`: events and settings. `not_noted`: what the program had to say of an image or a sample while the recorder stood still |
 | `video_lost` | `count`, `eye` | The same, of images |
-| `video_unfinished` | `why` | The drive that video goes to took nothing for a while as the recording ended, so the rows were closed without waiting for it. Images lost from here on are in `storage.json`'s `closed.images_lost` only |
+| `video_unfinished` | `why` | The video had not finished 10 s after its turn came as the recording ended, so the rows were closed before it. It goes on after them. Images lost from here on are in `storage.json`'s `closed.images_lost` only |
 | `lab_clock` | `state`, `offset_ns`, `error_ns`, `most_ns` | How this PC's calendar clock stands, below. `state`: "synchronized", "not synchronized" or "unknown"; the others are null where it does not say |
 | `opened_by`, `closed_by` | `who` | A person asked for it at the console |
 | `lamp_level` | `value` | The lamp's level for the whole session, W/m² at the eye. No such line: no lamp was asked |
@@ -852,10 +852,10 @@ and CRC-32 (zlib's) of every file beside it. A video file's are in its own descr
 - **Rows never wait for patches**, though both go to one drive. Each has its own memory and its own writing thread, and patches hold back while more than about 5 s of rows wait.
   A drive too slow for both loses patches, which is said and counted.
 - **A close takes as long as the rows' drive goes on taking what waits**, however slowly: up to 18 MB of rows, events, settings and exchanges. A drive of 1 MB a second takes 18 s for a full memory;
-  one that keeps up, no time. It gives up on a file only after 3 s without a write that succeeded (or as long as a write itself hangs). Then come patches, for 3 s at most once it is their turn, and the video, which
-  has 10 s without a step of its own.
-- **Video never keeps the rows open.** If its drive took nothing for those 10 s, `live.json` is closed with every sum, `events.jsonl` has a line `video_unfinished`, and the video is waited for after
-  that. What was lost of it then is in `storage.json` alone (`closed.images_lost`); a drive that never answers leaves that one's `closed` null.
+  one that keeps up, no time. It gives up on a file only after 3 s without a write that succeeded (or as long as a write itself hangs). Then come patches, for 3 s at most once it is their turn, and the video, for 10 s
+  in all at most.
+- **Video keeps the rows open for no longer than that.** If it had not finished by then, slow or not, `live.json` is closed with every sum, `events.jsonl` has a line `video_unfinished`, and the rest of the video
+  is written after that, for as long as it takes. What was lost of it then is in `storage.json` alone (`closed.images_lost`); a drive that never answers leaves that one's `closed` null.
 - **A description is written after its video file is on the drive** for the files that end with the recording, and for one cut at its
   front: those are synced first, and a file that cannot be is left with none, as a killed program's would be. A file finished during the
   session is described without that, for now (XY-061).

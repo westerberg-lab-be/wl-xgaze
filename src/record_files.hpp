@@ -242,8 +242,6 @@ class Video {
     const std::uint64_t held_not = dropped_ - dropped_freed, all = held();
     return (all > held_not ? all - held_not : 0) * record_bytes_;
   }
-  /// How far the writing thread has come: another number after each step that its drive took.
-  std::uint64_t steps() const noexcept { return steps_; }
   /// Whether the writing thread has done all it had to.
   bool ended() const noexcept { return ended_; }
   /// Once it has ended: whether every file has its description.
@@ -299,7 +297,6 @@ class Video {
   std::atomic<std::uint64_t> images_{0}, lost_{0};
   std::atomic<int> error_{0};
   std::atomic<bool> ending_{false}, ended_{false};
-  std::atomic<std::uint64_t> steps_{0};
   std::int64_t end_at_ = 0;
 
   // The writing thread's.

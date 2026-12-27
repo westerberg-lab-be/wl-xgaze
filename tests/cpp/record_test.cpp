@@ -809,13 +809,43 @@ TEST(Recorder, video_that_hangs_at_the_close_keeps_no_rows_open) {
 }
 
 /// The video drive goes in the middle of a recording. Rows and patches go on to its end, and are closed with their sums.
+/// Nor does one that goes on, but slowly: the rows wait ten retries for it in all, and all of the video comes after them.
+TEST(Recorder, video_that_is_slow_at_the_close_keeps_no_rows_open_and_is_all_there) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.retry_s = 0.02;
+  std::atomic<bool> slow{false};
+  limits.refuse_video = [&](Eye, std::uint64_t) {
+    if (slow) std::this_thread::sleep_for(20ms);
+    return false;
+  };
+  Rig rig(folder, limits);
+  rig.pulses(0, 500);
+  slow = true;
+  rig.pulses(500, 600);
+  rig.recorder.close();
+  EXPECT_TRUE(comes([&] { return text(folder.session() / "live.json").find("\"patches_lost\"") != std::string::npos; }));
+  EXPECT_FALSE(rig.recorder.wait(0s)) << "the rows waited for all of the video";
+  EXPECT_TRUE(rig.end());
+  for (const auto& eye : rig.recorder.counts().eyes) {
+    EXPECT_EQ(eye.images, 600U);
+    EXPECT_EQ(eye.lost, 0U);
+  }
+}
+
 TEST(Recorder, a_video_drive_lost_during_a_recording_costs_no_row_and_no_patch) {
   const Folder folder;
   RecordLimits limits = roomy();
   limits.one_drive = false, limits.retry_s = 0.05;
   Rig rig(folder, limits);
   rig.pulses(0, 1000);
-  fs::remove_all(folder.storage());
+  rig.feed.settled(folder.session().string());
+  // The writer may make a file in it meanwhile, and the throwing overload then throws (XY-058): taken away until it is gone.
+  for (int tries = 0; tries < 100 && fs::exists(folder.at / "storage"); ++tries) {
+    std::error_code error;
+    fs::remove_all(folder.at / "storage", error);
+  }
+  ASSERT_FALSE(fs::exists(folder.at / "storage"));
   rig.pulses(1000, 3000);
   EXPECT_FALSE(rig.end()) << "the video is not whole";
   const Json said = Json::parse(text(folder.session() / "live.json"))["closed"];

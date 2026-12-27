@@ -1951,6 +1951,9 @@ def test_what_the_recorder_lost_is_said(copied):
     assert "lost while recording: 5 exchanges of times with the rig" in wrong
 
 
+VIDEO_NEVER_FINISHED = "video: never finished, though the rows were closed: its drive, or the program, stopped first"
+
+
 def test_what_became_of_the_video_after_the_rows_were_closed_is_said(copied):
     """`video_unfinished`: what was lost of it after that is in `storage.json` alone, and nothing there means that it was never finished."""
     lines = [{"event": "video_lost", "eye": "left", "count": 3}, {"event": "video_unfinished", "why": "a tester"}]
@@ -1963,7 +1966,17 @@ def test_what_became_of_the_video_after_the_rows_were_closed_is_said(copied):
     wrong = opened(copied).check()
     assert "lost while recording: 8 images of the video, left eye" in wrong and not any("right eye" in one for one in wrong), wrong
     path.write_text(json.dumps(stored | {"closed": None}))
-    assert "video: never finished, for its drive took nothing more as the recording ended" in opened(copied).check()
+    assert VIDEO_NEVER_FINISHED in opened(copied).check()
+    path.unlink()  # as a storage that is gone
+    wrong = opened(copied).check()
+    assert "lost while recording: 3 images of the video, left eye" in wrong and any("no storage.json" in one for one in wrong), wrong
+
+
+def test_video_that_was_never_finished_beside_closed_rows_is_said(copied):
+    """Whether or not an event says so: a power cut just after the rows were closed leaves none."""
+    path = opened(copied).storage / "storage.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"closed": None}))
+    assert opened(copied).check() == [VIDEO_NEVER_FINISHED]
 
 
 def test_a_storage_that_goes_away_is_said_and_costs_only_itself(ran, tmp_path):

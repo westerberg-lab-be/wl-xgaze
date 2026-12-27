@@ -159,7 +159,7 @@ it is and for how long it has not answered, and everything else goes on:
 |---|---|---|
 | The drive that video goes to | `free_gb`, `hours_left`, `video_hours_left`, `waiting_for_nas` | `measurements_hours_left`, `kept`, `step`, and the warnings of the measurements' drive |
 | The measurements' drive | `measurements_hours_left`, `hours_left` | `free_gb`, `video_hours_left`, `waiting_for_nas`, `kept`, `step`. The warning says that rows wait in memory, for less than a minute, and are lost then |
-| Both, or the one there is stands still | Every one but `kept` and `step`, which say what the recorder keeps | |
+| Both, or the one there is stands still | Every one but `kept` and `step`, which say what the recorder keeps | The warning says of the rows what it says above |
 
 Before a session all of them are null then, and an `open` is refused within a second.
 

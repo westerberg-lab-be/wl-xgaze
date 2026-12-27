@@ -484,6 +484,7 @@ struct TwoDrives {
   Folder folder;
   std::atomic<std::uint64_t> videos{std::uint64_t{1} << 50}, measurements{std::uint64_t{1} << 50};
   std::atomic<bool> videos_still{false}, measurements_still{false};  // that drive answers nobody
+  std::atomic<int> videos_asked{0};
   SteppedClock clock{1'000'000'000};
   std::unique_ptr<Recorder> recorder;
   std::unique_ptr<Feed> feed;
@@ -495,6 +496,7 @@ struct TwoDrives {
     limits.free_bytes = [this](const std::string& where) {
       const bool rows = where.starts_with(folder.session().string());
       while (rows ? measurements_still : videos_still) std::this_thread::sleep_for(1ms);
+      if (!rows) ++videos_asked;
       return rows ? measurements.load() : videos.load();
     };
     xgaze::Setup setup = plain_setup(1000, 32, 32);
@@ -590,9 +592,9 @@ TEST(Space, nothing_is_condensed_once_a_person_has_stopped_video) {
   at.videos = static_cast<std::uint64_t>((60 + 300) * needs.video);  // five minutes of full video: due to be condensed
   at.measurements = static_cast<std::uint64_t>(needs.rows * 1800);   // told in the same look or a later one
   ASSERT_TRUE(at.said("measurements_low"));
+  // Of three more looks the second began after that number was there, and its answer was taken before the third.
+  for (const int from = at.videos_asked; at.videos_asked < from + 3;) std::this_thread::sleep_for(1ms);
   at.pulses(100);
-  std::this_thread::sleep_for(50ms);
-  at.pulses(1);
   at.close();
   EXPECT_EQ(at.events().find("\"event\":\"condensed\""), std::string::npos) << at.events();
   EXPECT_NE(text(at.folder.session() / "live.json").find("\"video_kept\": \"full\""), std::string::npos);

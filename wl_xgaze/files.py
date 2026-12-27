@@ -670,19 +670,23 @@ class Session:
         names = {"rows_lost": "rows", "patches_lost": "patches", "video_lost": "images of the video",
                  "notes_lost": "events or settings' changes", "not_noted": "words on images or samples",
                  "exchanges_lost": "exchanges of times with the rig"}
+        wrong: list[str] = []
         lost: dict[str, int] = {}
-        never: list[str] = []
         for event in self.events:
             if event.get("event") in names:
                 what = names[event["event"]] + (f", {event['eye']} eye" if "eye" in event else "")
                 lost[what] = lost.get(what, 0) + event["count"]
-        # The rows were closed before the video had ended: what was lost after that line is said by its own side alone.
-        if self.storage is not None and any(event.get("event") == "video_unfinished" for event in self.events):
-            if (closed := self._stored["closed"]) is None:
-                never = ["video: never finished, for its drive took nothing more as the recording ended"]
+        # The rows may be closed before the video has ended (`video_unfinished`): what was lost after that is said by its own side alone.
+        if self.storage is not None and self.about["closed"]:
+            try:
+                closed = self._stored["closed"]
+            except FormatError:  # `_check_copying` says it
+                closed = {"images_lost": {}}
+            if closed is None:
+                wrong.append("video: never finished, though the rows were closed: its drive, or the program, stopped first")
             else:
                 lost |= {f"images of the video, {eye} eye": count for eye, count in closed["images_lost"].items() if count}
-        return never + [f"lost while recording: {count} {what}" for what, count in lost.items()]
+        return wrong + [f"lost while recording: {count} {what}" for what, count in lost.items()]
 
     def _check_copying(self) -> list[str]:
         wrong, copied = [], self._stored.get("copied")

@@ -1551,9 +1551,9 @@ struct Recorder::Work final : RowsTell {
     }
     keeper.end(rows.end());
     patches_writer->finish();
-    // The rows are closed first, and nothing on the drive that video goes to keeps them: it may stand still for good.
+    // The rows are closed first, and the drive that video goes to does not keep them for long: it may stand still for good.
     if (!video_ended()) {
-      tell_event({{"event", "video_unfinished"}, {"why", "the drive that video goes to took nothing for a while as the recording ended. The rows are closed without it; storage.json says what came of the video"}});
+      tell_event({{"event", "video_unfinished"}, {"why", "the video had not finished when the rows were closed: its drive is slow or stands still. It goes on after them; storage.json says what came of the video"}});
     }
     tell_errors();
     tell_losses();
@@ -1584,14 +1584,13 @@ struct Recorder::Work final : RowsTell {
     held.reset(), root_held.reset();  // nothing more is written: it may be copied
   }
 
-  /// Whether all of the video is on its drive. Waits for it as long as it goes on, and for ten retries without a step.
+  /// Whether all of the video is on its drive. Waits for it, ten retries in all and no longer, whether it goes on slowly or stands still: the
+  /// rows are still open. What is not there by then is written after them all the same.
   bool video_ended() const {
-    const std::int64_t most = 10 * std::llround(limits.retry_s * 1e9);
-    std::uint64_t so_far = left.steps() + right.steps();
-    for (std::int64_t until = real_clock().now() + most; !left.ended() || !right.ended(); std::this_thread::sleep_for(kNap)) {
-      const std::uint64_t now = left.steps() + right.steps();
-      if (now != so_far) so_far = now, until = real_clock().now() + most;
+    const std::int64_t until = real_clock().now() + 10 * std::llround(limits.retry_s * 1e9);
+    while (!left.ended() || !right.ended()) {
       if (real_clock().now() >= until) return false;
+      std::this_thread::sleep_for(kNap);
     }
     return true;
   }

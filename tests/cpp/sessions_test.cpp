@@ -62,9 +62,11 @@ struct Program {
 
   /// `drive_gone`: from the start, as after a restart whose drive does not answer. `window_s`: what `--lost-over` says. `audits`: whether
   /// condensed video keeps its audit stretches, which fall where the calendar's minute does, so a test of the events cannot know.
-  /// `back_ends`: those the program was built with; the first of them reads the left eye's camera.
+  /// `back_ends`: those the program was built with; the first of them reads the left eye's camera. `drive_s`: after how long a drive that does
+  /// not answer is told of; longer where a test needs the other drive's numbers all the while, for a busy computer.
   explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr, bool drive_gone = false,
-                   double window_s = 10, bool audits = true, bool two_drives = false, std::vector<BackEndOf> back_ends = {}) {
+                   double window_s = 10, bool audits = true, bool two_drives = false, std::vector<BackEndOf> back_ends = {},
+                   double drive_s = 0.2) {
     gone = drive_gone, two = two_drives;
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
     parts.window_s = window_s;
@@ -79,7 +81,7 @@ struct Program {
                                        std::make_unique<Sender>(cable.give(), live::Message{}), kRun, std::move(options));
     };
     parts.storage_name = "eyes", parts.storage_root = (folder.at / "storage").string();
-    parts.drive_s = 0.2;
+    parts.drive_s = drive_s;
     parts.kept = kept, parts.lamp = lamp, parts.motors = motors, parts.box = box;
     parts.limits.free_bytes = [this](const std::string& where) -> std::optional<std::uint64_t> {
       const bool rows = two && where.find("/storage") == std::string::npos;
@@ -1904,7 +1906,7 @@ TEST(Storage, a_video_drive_that_fills_leaves_patches_alone) {
 /// The rows' drive is told of whatever becomes of the other one during a session.
 TEST(Storage, a_video_drive_that_is_gone_or_silent_hides_nothing_of_the_measurements) {
   for (const bool silent : {false, true}) {
-    Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true);
+    Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true, {}, 2);
     const auto storage = [&] { return program.state()["storage"]; };
     program.images(3);
     ASSERT_TRUE(program.open("a")["ok"]);
@@ -1926,7 +1928,7 @@ TEST(Storage, a_video_drive_that_is_gone_or_silent_hides_nothing_of_the_measurem
 
 /// And the other way round.
 TEST(Storage, a_measurements_drive_that_stands_still_is_told_of) {
-  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true);
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true, {}, 2);
   const auto storage = [&] { return program.state()["storage"]; };
   program.images(3);
   ASSERT_TRUE(program.open("a")["ok"]);
@@ -1944,7 +1946,7 @@ TEST(Storage, a_measurements_drive_that_stands_still_is_told_of) {
 
 /// `fits` is of both drives; which one is short is said beside it.
 TEST(Storage, a_check_says_which_drive_is_short) {
-  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true);
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true, {}, 2);
   const auto check = [&](double planned) { return program.ask("check", {{"what", "storage"}, {"hours", planned}}); };
   program.images(3);
   ASSERT_TRUE(comes([&] { return check(3)["stage"] == "ready"; }));
@@ -2016,6 +2018,7 @@ TEST(Storage, a_drive_that_stands_still_keeps_no_answer_and_no_sample) {
       ASSERT_TRUE(state["ok"]);
       for (const char* const name : {"free_gb", "hours_left", "video_hours_left", "measurements_hours_left", "waiting_for_nas"}) EXPECT_TRUE(state["storage"][name].is_null()) << name;
       EXPECT_EQ(state["storage"]["kept"].is_null(), state["recording"].is_null()) << "what a session keeps is known without the drive";
+      EXPECT_EQ(says(state, "Rows wait in memory"), !state["recording"].is_null()) << state["warnings"];
       program.images(1);
     }
     // A limit to end a test that has gone wrong, and no claim about speed: one that waited would never have come here.

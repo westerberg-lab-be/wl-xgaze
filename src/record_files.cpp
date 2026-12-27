@@ -386,7 +386,6 @@ void Video::run() noexcept {
         dropped_freed_.fetch_add(1, std::memory_order_relaxed);
       }
       freed_.store(place + 1, std::memory_order_release);
-      ++steps_;
       continue;
     }
     if (last) break;
@@ -590,7 +589,6 @@ void Video::let_go(std::int64_t before) noexcept {
 void Video::keep_the_end(std::int64_t from) noexcept {
   let_go(from);
   for (File& file : files_) {
-    ++steps_;
     if (!file.for_now && file.described) continue;
     if (file.for_now && file.first_at < from) cut_front(file, from);  // if it cannot be, the whole file is kept
     file.for_now = false;
@@ -619,7 +617,6 @@ void Video::cut_front(File& file, std::int64_t from) noexcept {
   kept.images = 0, kept.crc = {};
   int error = out ? 0 : errno;
   for (std::uint64_t n = 0; n < file.images && error == 0; ++n) {
-    ++steps_;
     in.read(reinterpret_cast<char*>(record.data()), static_cast<std::streamsize>(record.size()));
     const auto header = in ? unpack_image_header(record) : std::nullopt;
     if (!header) {

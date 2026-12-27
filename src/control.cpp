@@ -652,6 +652,7 @@ struct Control::Work {
     const StorageWatch::Seen seen = drive->seen();
     const auto silent = [this](double quiet_s) { return quiet_s > parts.drive_s; };
     const auto not_answered = [](const std::string& which, double quiet_s) { return which + " has not answered for " + short_(std::floor(quiet_s)) + " s"; };
+    constexpr const char* kRowsWait = ". Rows wait in memory, for less than a minute; then THEY ARE LOST";
     if (silent(seen.quiet_s)) out.trouble.push_back(not_answered("the drive that video goes to", seen.quiet_s));
     else if (seen.looked && !seen.free_bytes) out.trouble.push_back("the folder that video goes to is not there");
     else out.waiting = seen.waiting;
@@ -662,8 +663,10 @@ struct Control::Work {
       const bool one = out.space->needs.one_drive;
       out.rows = rows.there && !silent(rows.quiet_s) && !(one && silent(seen.quiet_s));
       // One drive that stands still is told of once.
-      if (silent(rows.quiet_s) && !(one && silent(seen.quiet_s))) {
-        out.trouble.push_back(not_answered(one ? "the drive that measurements go to" : "the measurements' drive", rows.quiet_s) + ". Rows wait in memory, for less than a minute; then THEY ARE LOST");
+      if (one && silent(seen.quiet_s)) {
+        out.trouble.back() += kRowsWait;
+      } else if (silent(rows.quiet_s)) {
+        out.trouble.push_back(not_answered(one ? "the drive that measurements go to" : "the measurements' drive", rows.quiet_s) + kRowsWait);
       } else if (!rows.there) {
         out.trouble.push_back("the session's folder is not there: ROWS ARE LOST");
       }
