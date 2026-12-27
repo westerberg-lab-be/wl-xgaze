@@ -131,6 +131,12 @@ class LimitSheet(BoxSheet):
     def diode(self, a: str, k: str) -> str:
         return self.ti(BAT54, {"1": a, "2": None, "3": k}, "BAT54LT1G", maker="onsemi")
 
+    def says(self, bad_when_high: str, line: str) -> None:
+        """An answer to the main board on which low wins and means "no": 1.8 k up, a transistor down, 1 k to the plug. Any two of the four lines joined then both read "no"."""
+        self.r("1.8k", "+3V3", f"{line}_X")
+        self.nmos(bad_when_high, f"{line}_X", "GND")
+        self.r("1k", f"{line}_X", line)
+
     def plug(self, ref: str, value: str, nets: tuple[str | None, ...]) -> str:
         """JST XH, as on the main board."""
         n = len(nets)

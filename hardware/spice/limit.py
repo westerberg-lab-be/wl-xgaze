@@ -152,10 +152,10 @@ def nn(net: str) -> str:
 
 
 MODELS = """
-.model pmeg d(is=5e-6 n=1.05 rs=30m cjo=300p)
-.model bat54 d(is=2e-7 n=1.05 rs=1 cjo=10p)
+.model pmeg d(is=5e-6 n=1.05 rs=30m cjo=300p eg=0.69 xti=2)
+.model bat54 d(is=2e-7 n=1.05 rs=1 cjo=10p eg=0.69 xti=2)
 .model bc817 npn(is=3e-14 bf=350 cjc=6p cje=40p tf=0.6n rb=20 rc=0.3 re=0.15 vaf=80)
-.model odio d(is=1e-14 n=0.2 rs=1)
+.model odio d(is=1e-14 n=0.2 rs=1 eg=0.1 xti=0)
 * a square law, a resistance, three capacitances and the body diode; type 1 or -1
 .subckt fet d g s vto=1 kp=60 rd=7m rs=7m cgs=600p cgd=80p cds=60p type=1
 Rd d di {rd}
@@ -250,9 +250,9 @@ def part_lines(ref: str, p: Part, seal: Seal, tol: Tol, led_hot: bool, extra: di
     if p.sym == "D_Zener":  # 0.7 V forward; a soft knee, as low-voltage ones have: 1 mA some 0.5 V under the nominal figure
         volts = {"MMSZ5231BT1G": 5.1, "MMSZ5242BT1G": 12.0}[p.mpn]
         return f"B{x} {n['1']} {n['2']} I = 1m*exp(min((v({n['1']})-v({n['2']})-{volts - 0.5})/0.16,5))-1e-9*exp(min((v({n['2']})-v({n['1']}))/0.04,18))\n"
-    if p.sym == "MCR08B":  # fires at 0.7 V on its gate, holds until its current falls under 3 mA
+    if p.sym == "MCR08B":  # fires at 0.7 V on its gate and only by it, some 30 us late (its sheet: 1.25), holds until its current falls under 3 mA
         return (f"R{x}g {n['3']} {x}_g 20\nD{x}g {x}_g {n['1']} odio\nV{x} {n['2']} {x}_a 0\n"
-                f"B{x}s 0 {x}_s I = 1m*({_step(n['3'], '0.7', 60)}+0.5*(1+tanh((i(V{x})-3m)/0.5m))-2*v({x}_s))\nC{x}s {x}_s 0 1n\nR{x}s {x}_s 0 1e9\n"
+                f"B{x}s 0 {x}_s I = 1m*({_step(n['3'], '0.7', 60)}+0.5*(1+tanh((i(V{x})-3m)/0.5m))*tanh(5*{_pos(f'v({x}_s)-0.02', 1e-3)})-2*v({x}_s))\nC{x}s {x}_s 0 100n\nR{x}s {x}_s 0 1e9\n"
                 f"B{x} {x}_a {n['1']} I = 0.5*(1+tanh(20*(v({x}_s)-0.3)))*{_pos(f"v({x}_a)-v({n['1']})-0.9", 1e-2)}/0.4\n")
     if p.sym == "INA299":
         limiter = "LED_S" in p.pins.values()
@@ -374,6 +374,8 @@ class Around:
     cin: float = 100e-6  # the driver's input
     grounded: bool = False  # the driver joins LED minus to 0 V by itself
     volts: float = 15.0
+    cut: str = "0"  # 1 while the main board's switch lets nothing through at all
+    fuse: tuple[float, float] = (9.7, 25.0)  # Ohm cold, with the main board's 8.2 in front; 1/s of heating at 1 A: 25 is the sheet's typical curve, 8 its longest time
     sag: str = "0"  # V added to `volts` over time, on both contacts
     box_limit: float = 1.21
     box_latch: float = 0.151
@@ -403,14 +405,15 @@ def deck(parts: dict[str, Part], around: Around, seal: Seal, stop: float, tol: T
     text += f"""Vlatch latch_u 0 PWL(0 0 2m {a.volts})
 Vsag sag 0 {a.sag}
 Blatch latch_s 0 V = max(v(latch_u)+v(sag),0)
-* the main board's self-resetting fuse in J1-3: 1.5 Ohm cold; 2 A opens it in about 10 ms, and its own heat then keeps it open
+* the main board's self-resetting fuse in J1-3, Bourns MF-NSMF012: 1.35 to 8.5 Ohm cold and 8.2 in front of it; typically 45 ms at 1 A and 10 ms at 2 A, at most 200 ms at 1 A; its own heat keeps it open
 Vfuse latch_s fuse_a 0
-Bfuse fuse_a latch_m I = (v(fuse_a)-v(latch_m))/(1.5+300*0.5*(1+tanh(10*(v(fuse_h)-1))))
-Bfuseh 0 fuse_h I = 1u*(27/1.5*i(Vfuse)*(v(fuse_a)-v(latch_m))-5*v(fuse_h))
+Bfuse fuse_a latch_m I = (v(fuse_a)-v(latch_m))/({a.fuse[0]}+300*0.5*(1+tanh(10*(v(fuse_h)-1))))
+Bfuseh 0 fuse_h I = 1u*({a.fuse[1]}/{a.fuse[0]}*i(Vfuse)*(v(fuse_a)-v(latch_m))-5*v(fuse_h))
 Cfuseh fuse_h 0 1u
 Rfuseh fuse_h 0 1e9
 {lead('l1', 'latch_m', 'e15v_latch')}{lead('l2', 'j1_m', 'e15v_sw')}{lead('l3', 'drv_15v', 'drv_in')}{lead('l4', 'led_drv', 'drv_out')}{lead('l5', 'led_a', 'far_a')}Vj1 j1_on 0 {a.j1}
-Bj1 0 j1_m I = v(j1_on)*(1-{_step('j1_lat', '0.5', 20)})*{_low(f'({a.volts}+v(sag)-v(j1_m))/0.2', str(a.box_limit), 0.03)}
+Vcut j1_cut 0 {a.cut}
+Bj1 0 j1_m I = (1-v(j1_cut))*v(j1_on)*(1-{_step('j1_lat', '0.5', 20)})*{_low(f'({a.volts}+v(sag)-v(j1_m))/0.2', str(a.box_limit), 0.03)}
 Rj1 j1_m 0 4.7k
 Cj1 j1_m 0 100n
 Bj1w j1_busy 0 V = {_step('j1_on', '0.5', 20)}*(1-(1-{_step('j1_lat', '0.5', 20)})*0.5*(1+tanh(40*(v(j1_m)-{a.volts}-v(sag)+0.22*{a.box_limit}))))

@@ -25,7 +25,6 @@ Its inputs bear only -0.3 V: a Schottky at the plug, 10 Ohm, and a second one at
 from __future__ import annotations
 
 from box_lib import SOT23
-from box_power import header
 from limit_lib import INA299, INA301, OPA192, R2512, TLV9062, LimitSheet
 
 TITLE = "lamp"
@@ -37,7 +36,8 @@ def build(s: LimitSheet) -> None:
     s.note("WELFARE ITEM 2: THE LAMP'S CURRENT. Driver's plus, damper, transistor on the case's wall, limiter's 0.075 Ohm, measurement's 0.075 Ohm, LED's plus.")
     s.plug("J3", "DRIVER: 15 V", ("DRV_15V", "DRV_15V", None, None, "GND", "GND"))
     s.plug("J4", "DRIVER: LED", ("LED_DRV", "LED_DRV", "LED_DRV", None, "LED_K", "LED_K", "LED_K"))
-    header(s, 3, "LAMP'S PAIR", {"1": "LED_A", "2": "LED_K", "3": "CHASSIS"})
+    s.bought("Connector_Generic", "Conn_01x03", "LAMP'S PAIR", {"1": "LED_A", "2": "LED_K", "3": "CHASSIS"}, "Connector_Phoenix_MSTB:PhoenixContact_MSTBA_2,5_3-G-5,08_1x03_P5.08mm_Horizontal",
+             "J", "1757255", "Phoenix Contact", ref="J5")
     s.esd("LED_A", "LED_K", "CHASSIS")
     s.part("Mechanical", "MountingHole_Pad", "CASE STUD", {"1": "CHASSIS"}, "MountingHole:MountingHole_3.2mm_M3_Pad_Via", "H")  # else the cable's shield would end at nothing
     s.schottky("GND", "LED_A")  # a short in the LED's lead, let go, swings LED_A under 0 V; one chip here bears no more than -0.3 V
@@ -97,8 +97,8 @@ def build(s: LimitSheet) -> None:
         s.diode("GND", pin)
     s.r01("26.1k", "OVER_SET", "GND")
     s.chosen("R_OVER", "OVER_SET", "GND", "chosen at sealing, 105 % of the limit; empty it warns from 1.39 A on")
-    s.r("2.2k", "+3V3", "OVER_N")
-    s.r("100", "OVER_N", "LED_LIMIT_OVER_N")
+    s.r("1.8k", "+3V3", "OVER_N")
+    s.r("1k", "OVER_N", "LED_LIMIT_OVER_N")
     s.newline()
     s.note("TEST POINTS, and the two holes for the bridge of the sealing's step B: a wire there takes the limiter out. Never with an animal in the booth.")
     for net in ("REF25", "VOFS", "THR", "I_LIM", "I_MON", "EA_OUT", "GATE", "LED_S", "LED_M", "LED_A", "LED_K"):

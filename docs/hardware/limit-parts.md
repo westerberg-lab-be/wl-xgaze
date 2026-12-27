@@ -31,6 +31,7 @@ Before an order all of them are read again. COMPUTED, SIMULATED and ESTIMATE as 
 | **AO3400A** ([sheet](https://www.aosmd.com/pdfs/datasheet/AO3400A.pdf)), seven; **AO3401A** ([sheet](https://www.aosmd.com/pdfs/datasheet/AO3401A.pdf)), three | Small switches; two AO3401A in a row in the driver's 15 V, one for the LED's latch, one for the heat latch | ±12 V at the gate, so the gates get half of the 15 V | AO3401A 438,600 |
 | **onsemi BAT54LT1G** ([sheet](https://www.onsemi.com/pdf/datasheet/bat54lt1-d.pdf)), four | Empty the two delay capacitors; keep the INA301's two inputs above −0.3 V | 30 V | not read |
 | **Nexperia PMEG6030EP**, four | Ahead of the regulators and of the driver's 15 V; at the LED's plug and the driver's: a shorted cable can't pull a chip under 0 V, nor empty the driver through two small transistors | 60 V, 3 A | as in the box's list |
+| **Vishay CRCW25121R00FKEGHP** (number UNVERIFIED) | 1 Ω before that thyristor: it empties 5 µF through it, once | pulse-proof | not read |
 | **Littelfuse MCR08BT1G** ([sheet](https://www.farnell.com/datasheets/2240158.pdf), rev. 7, p. 1 and 2) | A rail that runs away (a broken divider, a shorted regulator) fires it: it shorts this board's own supply, and all goes dark | 200 V, 0.8 A, 8 A for half a cycle; gate 0.2 mA and 0.8 V at most; holds down to 5 mA at most | not read |
 | **onsemi MMSZ5242BT1G** (12 V) and **MMSZ5231BT1G** (5.1 V) ([sheet](https://www.onsemi.com/pdf/datasheet/mmsz5221bt1-d.pdf)) | Watch the 10.5 V and the 3.3 V for that thyristor | 11.4 to 12.6 V and 4.85 to 5.36 V, both at 20 mA | not read |
 | **TI TMP302CDRLR** ([SBOS488E](https://www.ti.com/lit/ds/symlink/tmp302.pdf)) | Heat switch beside the transistor's lead, 90 °C, + 5 and + 10 by two resistors | 1.4 to 3.6 V, open output | 3,994; $0.49 |
@@ -45,11 +46,11 @@ Before an order all of them are read again. COMPUTED, SIMULATED and ESTIMATE as 
 
 | Plug | Part | Contacts | Why this one |
 |---|---|---|---|
-| J1 to the main board, power | JST B4B-XH-A | 4 | the same header as its other end |
-| J2 to the main board, signals | JST B10B-XH-A | 10 | the same header as its other end |
+| J1 to the main board, power | Molex 43045-0412 (plug 43025-0400) | 2 × 2 | the same header as its other end |
+| J2 to the main board, signals | JST B12B-XH-A (plug XHP-12) | 12 | the same header as its other end |
 | J3 driver's 15 V | JST B6B-XH-A | 6, two empty | no other XH plug in the box has 6 |
 | J4 driver's LED outputs | JST B7B-XH-A | 7, one empty | no other has 7; three contacts each for 1.3 A |
-| J5 (J101 in the drawing) LED | Phoenix 1803280 | 3 | the main board's own part for the lamp's pair |
+| J5, the LED's pair | Phoenix 1757255 (plug 1757022; both numbers UNVERIFIED) | 3 | the main board's own part for the lamp's pair |
 
 A cable in the wrong plug does not fit, and a test counts the contacts.
 

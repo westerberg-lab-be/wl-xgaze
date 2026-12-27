@@ -15,13 +15,16 @@ from limit_lib import MCR08B, R2512, REF3425T, TMP302, LimitSheet
 
 TITLE = "guard"
 FILE = "guard.kicad_sch"
+# contact for contact as on the main board. The two 15 V stand across the corner from each other; between lines that differ stands 0 V, and the last four only answer
+POWER = ("E15V_SW", "GND", "GND", "E15V_LATCH")
+SIGNALS = ("LED_LIMIT_CLEAR", "GND", "LED_LIMIT_FULL", "GND", "I_LED", "GND", "LED_LIMIT_THR", "GND", "LED_LIMIT_OVER_N", "LED_LIMIT_HOLD_N", "LED_OK", "LED_LIMIT_HOT_N")
 
 
 def build(s: LimitSheet) -> None:
     s.note("WELFARE ITEM 2: THE PLUGS TO THE MAIN BOARD. Pin for pin its plugs LIMIT: POWER and LIMIT: SIGNALS (hardware/gen/box_lamps.py); a test compares both drawings.")
-    s.plug("J1", "LIMIT: POWER", ("E15V_SW", "GND", "E15V_LATCH", "GND"))
-    s.plug("J2", "LIMIT: SIGNALS", ("I_LED", "LED_LIMIT_THR", "LED_LIMIT_HOLD_N", "LED_LIMIT_HOT_N", "LED_LIMIT_OVER_N", "LED_LIMIT_FULL", "LED_LIMIT_CLEAR", "LED_OK",
-                                    "GND", "GND"))
+    s.bought("Connector_Generic", "Conn_01x04", "LIMIT: POWER", {str(i + 1): n for i, n in enumerate(POWER)}, "Connector_Molex:Molex_Micro-Fit_3.0_43045-0412_2x02_P3.00mm_Vertical", "J",
+             "43045-0412", "Molex", ref="J1")
+    s.plug("J2", "LIMIT: SIGNALS", SIGNALS)
     for net in ("E15V_LATCH", "GND"):
         s.flag(net)
     s.newline()
@@ -33,7 +36,8 @@ def build(s: LimitSheet) -> None:
     s.regulator("E15V_IN", "+3V3", "17.8k", "V33")
     # A broken divider or a shorted transistor in a regulator would lift its rail to the whole 15 V and spoil the limiter's own chips, whose limits are 13.2 and 4 to 6 V.
     # Then the thyristor shorts this board's supply: every latch loses its power, so dark; the main board's self-resetting fuse opens; dark until J1-3 has been off.
-    s.bought("Device", "R", "2.2", {"1": "E15V_IN", "2": "CROW"}, R2512, "R", "CRCW25122R20FKEGHP", "Vishay Dale", note="pulse-proof")
+    # 1 Ohm, no more: the main board's 8.2 and its fuse let 0.8 to 1.3 A through, and the 3.3 V must sink under its watch's 2.93 V at once, not only when the fuse opens.
+    s.bought("Device", "R", "1", {"1": "E15V_IN", "2": "CROW"}, R2512, "R", "CRCW25121R00FKEGHP", "Vishay Dale", note="pulse-proof")
     s.ti(MCR08B, {"2": "CROW", "3": "CROW_G", "1": "GND"}, "MCR08BT1G", maker="Littelfuse Inc.")
     s.zener("CROW_G", "+10V5", "12V", "MMSZ5242BT1G")
     s.zener("CROW_G", "+3V3", "5.1V", "MMSZ5231BT1G")
@@ -60,10 +64,11 @@ def build(s: LimitSheet) -> None:
     s.c("100n", "CLEAR_IN", "GND")
     s.nmos("ON", "CLEAR_IN", "GND")
     s.gate("74LVC1G17", {"1": None, "2": "CLEAR_IN", "3": "GND", "4": "CLEAR", "5": "+3V3"}, "SN74LVC1G17DBVR")
-    s.ti(LVC1G74, {"1": "CLEAR", "2": "+3V3", "7": "+3V3", "6": "COOL_N", "4": "GND", "5": "HOT_OK", "3": None, "8": "+3V3"}, "SN74LVC1G74DCUR")
+    s.ti(LVC1G74, {"1": "CLEAR", "2": "+3V3", "7": "+3V3", "6": "COOL_N", "4": "GND", "5": "HOT_OK", "3": "HOT", "8": "+3V3"}, "SN74LVC1G74DCUR")
     s.c("100n", "+3V3", "GND")
     s.r("10k", "HOT_OK", "GND")
-    s.r("1k", "HOT_OK", "LED_LIMIT_HOT_N")
+    s.says("HOT", "LED_LIMIT_HOT_N")
+    s.r("100k", "HOT", "GND")
     # Ahead of both transistors a Schottky: a short in the cable to the main board would else empty the driver's own capacitors through them, some 40 A (SIMULATED; they
     # bear 27). It costs the driver 0.3 to 0.5 V of its 15. The other one keeps the driver's lead from swinging far under 0 V when a transistor opens.
     s.schottky("E15V_SW", "E15V_FWD")

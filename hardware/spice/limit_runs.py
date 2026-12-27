@@ -4,6 +4,7 @@
     python3 hardware/spice/limit_runs.py hold      # the limit held: levels, temperatures, driver's coil, damper, transistor
     python3 hardware/spice/limit_runs.py cases     # start, steps, plug, wrong LED, heat, self-test, the box's switch
     python3 hardware/spice/limit_runs.py window    # what passes the check of the LED; the proof resistor
+    python3 hardware/spice/limit_runs.py rails     # a regulator fails while the lamp is lit: the light until the thyristor has it dark
     python3 hardware/spice/limit_runs.py surge     # the LED's largest current for microseconds, the simulator's step halved until it no longer matters
     python3 hardware/spice/limit_runs.py pins      # highest and lowest voltage at every chip's pin when a lead is shorted and let go
     python3 hardware/spice/limit_runs.py faults F  # every single fault of every part, one by one; adds to F (json lines) and goes on where it stopped
@@ -155,6 +156,7 @@ PINS = {
     "TPS7A4901": {"8": (-0.3, 36), "5": (-0.3, 36), "1": (-0.3, 33), "2": (-0.3, 2)},
     "TLV1704": {p: (-0.5, "vcc+0.5") for p in ("4", "5", "6", "7", "8", "9", "10", "11")} | {"3": (-0.3, 40)},
     "TLV1702": {p: (-0.5, "vcc+0.5") for p in ("2", "3", "5", "6")} | {"8": (-0.3, 40)},
+    "MCR08B": {"3": (-5, 0.35)},  # not its limit: half of what fires it at 25 C, so that it does not fire by itself when hot
     "TLV9062": {"3": (-0.5, "vcc+0.5"), "5": (-0.5, "vcc+0.5"), "8": (-0.3, 6)},
     "TMP302": {"5": (-0.3, 4), "3": (-0.5, 4)},
     "SN74LVC2G17": {"1": (-0.5, 6.5), "3": (-0.5, 6.5), "5": (-0.5, 6.5)},
@@ -169,7 +171,16 @@ def _short(node: str, to: str = "0", ohm: str = "20m") -> str:
     return f"Vpin pin_on 0 PWL(0 0 0.4 0 0.4000001 1 0.45 1 0.4500001 0)\nSpin {node} {to} pin_on 0 pins\n.model pins sw(vt=0.5 vh=0.1 ron={ohm} roff=1e8)\n"
 
 
+CUT = "PWL(0 0 0.4 0 0.4000005 1 0.401 1 0.4010005 0 0.45 0 0.4500001 1 0.451 1 0.4510005 0)"  # nothing for 1 ms, at the short and at its end
+
+
 def pin_cases() -> dict[str, Around]:
+    """Each short twice: the main board's switch goes on feeding its limit, and it lets go entirely for a millisecond."""
+    fed = _pin_cases()
+    return fed | {f"{k}, the switch off for 1 ms": replace(a, cut=CUT) for k, a in fed.items() if "shorted" in k}
+
+
+def _pin_cases() -> dict[str, Around]:
     # the main board's own capacitor stands at its end of each lead, and its switch may let 100 A through for a microsecond (10 uF behind the short's lead)
     full = Around(cable=3e-6, box_limit=1.39)
     return {
@@ -212,6 +223,34 @@ def surge(parts: dict) -> list[dict]:
     return every(go, jobs)
 
 
+def _close(a: str, b: str, name: str) -> str:
+    """A switch that joins two nodes at 0.5 s."""
+    return f"S{name} {a} {b} rk 0 gone\n"
+
+
+RAIL_FAULTS = {"10.5 V: divider's lower resistor shorted": _close("v10_fb", "0", "rf"), "10.5 V: regulator's transistor shorted": _close("e15v_in", "p10v5", "rf"),
+               "3.3 V: divider's lower resistor shorted": _close("v33_fb", "0", "rf"), "3.3 V: regulator's transistor shorted": _close("e15v_in", "p3v3", "rf")}
+
+
+def rails(parts: dict) -> list[dict]:
+    """A regulator fails at 0.5 s while the lamp stands at 65 W/m2: the light afterwards, the thyristor's and the fuse's current. With "limiter lost" the transistor's gate goes to the 15 V as well:
+    what a spoiled chip could do at worst."""
+    jobs = [(n, x, volts, fuse, lost) for n, x in RAIL_FAULTS.items() for volts, fuse, lost in ((15.0, (9.55, 8.0), False), (15.0, (16.7, 8.0), False), (24.0, (9.55, 8.0), False), (15.0, (16.7, 8.0), True))]
+
+    def go(job: tuple) -> dict:
+        name, lines, volts, fuse, lost = job
+        bench = "Vrk rk 0 PWL(0 0 0.5 0 0.500001 1)\n.model gone sw(vt=0.5 vh=0.1 ron=0.3 roff=1e9)\n" + lines + (_close("e15v_fwd", "gate", "lost") if lost else "")
+        w = run(deck(parts, Around(volts=volts, fuse=fuse, bench=bench), Seal(), 1.0), *USUAL, "i(Vfuse)", "i(Vscr1)", timeout=40)
+        late = [(t, v) for t, v in zip(w["t"], w[LIGHT]) if t >= 0.5]
+        lit = [t for t, v in late if v > DARK]
+        fired = [(b - a, v) for a, b, v in zip(w["t"], w["t"][1:], w["i(Vscr1)"])]
+        return {"case": name, "volts": volts, "fuse": fuse[0], "lost": lost, "dark_after_ms": round(1e3 * (max(lit, default=0.5) - 0.5), 2), "peak_A": round(max(v for _, v in late), 3),
+                "dose_J_m2": round(sum((b[0] - a[0]) * (a[1] + b[1]) / 2 for a, b in zip(late, late[1:]) if b[0] < 0.75) * LIGHT_PER_AMP, 3), "end_W_m2": round(mean(w, LIGHT, 0.95, 1.0) * LIGHT_PER_AMP, 3),
+                "fuse_A": round(max(w["i(Vfuse)"]), 2), "scr_A": round(max(w["i(Vscr1)"]), 2), "scr_I2t": round(sum(dt * v * v for dt, v in fired), 4),
+                "rail10": round(max(w["v(p10v5)"]), 2), "rail33": round(max(w["v(p3v3)"]), 2)}
+    return every(go, jobs)
+
+
 NEAR = 5.0  # mm of track between clamp and capacitor, and again between capacitor and pin: the layout's longest
 
 
@@ -220,6 +259,7 @@ def pins(parts: dict, near: float = NEAR) -> list[dict]:
     parts, tracks = laid(parts, near)
     watch = {(r, p): lim.nn(d.pins[p]) for r, d in parts.items() for p in PINS.get(d.sym, {}) if p in d.pins}
     fets = [r for r, d in parts.items() if d.mpn in FETS]
+    watch |= {("SCR1", "3"): "crow_g"}
     nets = sorted({n for n in watch.values() if n != "0"} | {lim.nn(n) for r in fets for n in parts[r].pins.values()} - {"0"} | {lim.nn(d.pins[VCC[d.sym]]) for r, d in parts.items() if d.sym in VCC})
     tight = {n for (r, p), n in watch.items() if isinstance(PINS[parts[r].sym][p][1], (int, float)) and PINS[parts[r].sym][p][1] <= 7}
     worst: dict = {}
@@ -417,6 +457,9 @@ def main(argv: list[str]) -> int:
     elif what == "pins":
         for r in pins(parts):
             print(r)
+    elif what == "rails":
+        for r in rails(parts):
+            print(r, flush=True)
     elif what == "surge":
         for r in surge(parts):
             print(r, flush=True)

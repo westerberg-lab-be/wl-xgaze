@@ -65,8 +65,8 @@ def build(s: LimitSheet) -> None:
     s.r("348k", "V_HOLD_TOP", "GND")  # 97 % of the 10.5 V: while it does not hold, the amplifier stands at its rail
     s.ti(TLV1702, {"3": "J1_SEEN", "2": "V_ON", "1": "ON_RAW", "5": "EA_OUT", "6": "V_HOLD_TOP", "7": "HOLD_N", "8": "+10V5", "4": "GND"}, "TLV1702AIDGKR")
     s.c("100n", "+10V5", "GND")
-    s.r("2.2k", "+3V3", "HOLD_N")
-    s.r("100", "HOLD_N", "LED_LIMIT_HOLD_N")
+    s.r("1.8k", "+3V3", "HOLD_N")
+    s.r("1k", "HOLD_N", "LED_LIMIT_HOLD_N")
     s.r("10k", "+3V3", "ON_RAW")
     s.diode("ON_RAW", "ON_CAP")
     s.r("270k", "ON_CAP", "ON_RAW")
@@ -84,7 +84,7 @@ def build(s: LimitSheet) -> None:
     s.c("100n", "+3V3", "GND")
     s.r("10k", "LED_GOOD", "GND")
     s.r("100k", "TESTING", "GND")  # neither gate floats if the 3.3 V alone is missing
-    s.r("1k", "LED_GOOD", "LED_OK")
+    s.says("TESTING", "LED_OK")
     s.high_side("E15V_COOL", "DRV_15V", "LED_GOOD", "QGOOD")
     s.newline()
     for net in ("HALF", "V_LOW", "V_HIGH", "WINDOW", "PLUGGED", "ON", "ASK", "LED_GOOD", "DRV_15V"):
