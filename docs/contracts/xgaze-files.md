@@ -31,7 +31,9 @@ programs write today, and nothing that is still to come. Each step of the plan w
 - a recording whose `live.json` has another `format` than `xgaze-files` or another `version` than 2; and, for what it holds, each other JSON file whose keys are listed here
   and whose `format` is not the one given for it, or whose `version` is not 2. They all have one version, and go up together;
 - a session whose folder is not named `xgaze`, or whose `DONE` does not have `system` `xgaze`;
-- the piece of a recording in which a row's `time_of` is above 2, names an eye whose `came` is 0, or is 0 though an image came ([whose time a row carries](#whose-time-a-row-carries)).
+- the piece of a recording in which a row's `time_of` is above 2, names an eye whose `came` is 0, or is 0 though an image came; or, where the row shows whose image arrived first, names the other eye ([whose time a row carries](#whose-time-a-row-carries));
+- the piece in which bit 0 or 1 of an eye's `found_flags` is on beside a P1 (`found_p1_x` a number), or where its `came` is 0;
+- a recording whose `live.json` has no `pulse_from`, or another value than `"camera"` and `"box"`, null too: nobody can say then what its `pulse` and `in_doubt` mean.
 
 **What a program that writes, copies or removes must refuse is more.** One that meets such a file in a version it does not know, or one that is damaged or could not be read, stops
 before it changes anything, and says why. Nothing is lost while a session waits. So:
@@ -132,13 +134,16 @@ finder said of the image itself, so an image that was found too late for its sam
 
 | Bit | P1 is not given for this image, because |
 |---|---|
-| 0 (value 1) | Two or more spots could each be it, and nothing told which. Also where there are more such spots than the finder looks at. No guess is made between them |
+| 0 (value 1) | Two or more spots could each be it, and nothing told which. Also where there are more such spots than the finder looks at. The finder then takes neither |
 | 1 (value 2) | A spot that would be it, by the P4 it has, is less than half as bright as P1 was when it was last believed |
 
 - Where either bit is on, `found_p1_*` and `found_p4_*` are NaN, there is no fine and no coarse number, sent or refused, and the judged marks are 2, or 1 in a blink. Both can be on.
 - **Both off does not say that P1 was there.** A P1 that is hidden, or whose spot has not P1's shape or width, sets neither: mark 2 says that it was lost.
 - 0 where `came` is 0 or nobody looked (judged mark 5). Bits 2 to 7 are 0 today; pass over one that you do not know.
-- **What no bit tells:** P1 is hidden and another spot stands alone in its place. The finder then takes that one, and it can be good and wrong (XY-123).
+- **What no bit tells: a wrong spot can be taken for P1, with both bits off and good marks.** Two cases are known, both in simulated eyes:
+  - P1 is hidden and another spot stands alone in its place (XY-123).
+  - **Both spots are in view, but so near each other that one spoils the other's fit** (XY-122): two alike 0.21 to 0.29 mm apart, the wrong one seen alone first, P4 in view. Fine was then good and 1.5 to 2 degrees off in 43 of 3600 runs.
+    From 0.3 to 1.0 mm no such value was seen in our tests.
 
 **A lid at rest over part of the pupil** is no blink while P1 and P4 are clearly seen under it: fine is 0 (good) and coarse is
 4 (pupil lost), though `found_*` still has the pupil as far as it was traced. When both are 1, the lid was moving down, or
@@ -462,11 +467,13 @@ each other, so it stays right whatever is found out later. (Ours, 2026-12-23, an
 
 | The row | `time_of` | `mid_ns` | `mid_pc_ns` | `lab_ns` |
 |---|---|---|---|---|
-| A sample (`sent` not 0) with the exposure's middle: `sample_flags` bit 2 off | the eye whose camera's clock gave that middle with the smaller error. It is the one eye whose clock gave any, where only one did, though both images came. Left where the errors are equal | that middle, on the rig's clock | the same middle, on this PC's | the same middle, on the lab's |
+| A sample (`sent` not 0) with the exposure's middle: `sample_flags` bit 2 off | of the eyes whose image had reached the pairing when the sample was sent, the one whose camera's clock gave that middle with the smaller error. Where only one of those clocks gave any, it is that eye, though both images had come. Left where the errors are equal | that middle, on the rig's clock | the same middle, on this PC's | the same middle, on the lab's |
 | A sample with an arrival: bit 2 on | of the eyes whose measurement is in the sample (live mark neither 5 nor 7), the one whose image arrived first; left where both arrived at the same ns. **An image that was measured too late for the sample does not count, though it may have arrived before the other** | that arrival, on the rig's clock | 0, or a middle that may be **the other eye's** (below) | that arrival |
 | No sample (`sent` 0), and an image came | the eye whose image arrived first (`arrived_ns`); left where both arrived at the same ns | 0 | 0 | that arrival |
 | No image came | 0 | 0 | 0 | 0 |
 
+- **The surer camera's image can reach the pairing only after the sample has left.** The time is then the other eye's, and `time_of` rightly names that one. The late image's `came` is 1 all the same, since the row is written later: **live mark 7 can
+  stand beside `came` 1.** So neither the marks nor `came` say which eye should have been named with bit 2 off.
 - **`time_of` can change from row to row.** Where one eye's image did not come, the time is the other's, and so it is where one camera's clock became the surer.
 - **`mid_pc_ns` beside bit 2.** While the rig's clock is not known yet, or in a session without a rig, the sample carries an arrival though this PC knows the exposure's middle. `mid_pc_ns` has that middle,
   chosen by the first line of the table, and `time_of` speaks of the arrival. The row does not say whose the middle is. Where both cameras' clocks gave one, the two lay within the sum of their errors and
