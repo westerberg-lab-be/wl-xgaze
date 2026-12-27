@@ -148,7 +148,7 @@ struct Control::Work {
       const Places& places = open ? recording->places : owed->places;
       const bool full = open ? std::string_view(recording->video()) == "full" : owed->keep == Keep::full;
       all["session"] = {{"folder", places.session}, {"under", places.storage_path}, {"session", places.session_id}, {"animal", places.animal},
-                        {"viewing", places.viewing}, {"video", full ? "full" : "condensed"}};
+                        {"viewing", places.viewing}, {"video", full ? "full" : "condensed"}, {"recorded", open}};
     } else {
       all["session"] = nullptr;
     }
@@ -251,6 +251,15 @@ struct Control::Work {
   /// Why what waits for a session's end waits, while the session is owed.
   std::string not_recorded_yet() const {
     return "session " + owed->places.session_id + " is open, not recorded since the restart: close it first";
+  }
+  /// `state`'s `open`: the session that keeps another from being opened, so also one whose files are still being closed, and one that is
+  /// not recorded since a restart. Null: none.
+  Json open_now() const {
+    if (!recording && !owed) return nullptr;
+    const Places& places = recording ? recording->places : owed->places;
+    return {{"session", places.session_id.empty() ? Json(nullptr) : Json(places.session_id)},
+            {"animal", places.animal.empty() ? Json(nullptr) : Json(places.animal)},
+            {"recorded", recording.has_value()}};
   }
   /// The session of before is being recorded again.
   void went_on() {
@@ -1008,6 +1017,8 @@ struct Control::Work {
     const Json* const video = asked.maybe("video");
     const Keep keep = video ? kept(*video) : Keep::condensed;  // real sessions record condensed video (PI, 2026-12-13)
     asked.nothing_else();
+    // The open one is not dropped for another. Its own `open` is taken: it is recorded again from here on.
+    if (owed && owed->places.session_id != places.session_id) throw AnotherIsOpen(not_recorded_yet(), owed->places.session_id);
     const fs::path folder(places.session);
     if (!folder.is_absolute()) throw No("folder is the session's xgaze folder, from the disk's root on");
     if (folder.filename() != kSessionFolder) throw No("folder is the session's own folder, so it ends in /" + std::string(kSessionFolder));
@@ -1030,10 +1041,16 @@ struct Control::Work {
     const Json* const over = asked.maybe("over");
     if (over && !over->is_boolean()) throw No("over is not true or false");
     const bool session_over = over && over->get<bool>();
+    const Json* const session = asked.maybe("session");
+    const std::string named = session ? Asked::text(*session, "session", 64) : "";  // empty: whichever is open
     asked.nothing_else();
+    if (recording || owed) {
+      const std::string& is = recording ? recording->places.session_id : owed->places.session_id;
+      if (session && named != is) throw not_the_open_one(is, named);
+    }
     if (!recording && owed) {  // not recorded since the restart, and now it need not be
       // No recording takes wl-xcon's word now: the session's folder does, where the copy tool looks for it too.
-      const Unsaid end{owed->places.session, "xgaze-track, the session not recorded since a restart"};
+      const Unsaid end{owed->places.session_id, owed->places.session, "xgaze-track, the session not recorded since a restart"};
       if (const std::string why = session_over ? write_session_over(end.folder, who, end.by) : ""; !why.empty()) {
         refused = end;
         throw No("wl-xcon's word that the session is over could not be written, and the session is still open: " + why +
@@ -1044,9 +1061,9 @@ struct Control::Work {
       closed_with(session_over);
       return {{"recording", nullptr}, {"until", nullptr}};
     }
-    // Closed, and its end asked for and not written. **Never said of a session that is open**: that one is closed above or below. The second half
+    // Closed, and its end asked for and not written. **Never said of a session that is open**: that one is closed above or below. The last part
     // of this condition is a guard that no test holds: `open` forgets the refusal, so nothing open is found here with `unsaid` set.
-    if (unsaid && (!recording || recording->stage != Recording::Stage::open)) {
+    if (unsaid && (!session || named == unsaid->session) && (!recording || recording->stage != Recording::Stage::open)) {
       if (session_over) say_over(who);
       return {{"recording", nullptr}, {"until", nullptr}};
     }
@@ -1057,7 +1074,7 @@ struct Control::Work {
     // wl-xcon's word that nothing more of this session will be recorded: what the copy tool waits for before it writes DONE. If the
     // recorder has no room for it, the session's folder takes it.
     if (session_over && !recording->recorder->event({.event = "session_over", .who = who})) {
-      unsaid = Unsaid{recording->places.session, "xgaze-track, its recorder had no room for it"};
+      unsaid = Unsaid{recording->places.session_id, recording->places.session, "xgaze-track, its recorder had no room for it"};
       say_over(who);
     }
     return {{"recording", recording->places.number}, {"until", until}};
@@ -1453,6 +1470,7 @@ struct Control::Work {
       out["recording"] = nullptr;
       if (owed) warnings.push_back("session " + owed->places.session_id + " IS NOT RECORDED since the restart: " + owed->why + ". It is tried again");
     }
+    out["open"] = open_now();
     if (trouble_kept) warnings.push_back("what a restart goes on with could not be kept: too long");
     out["last_recording"] = last;
     const Storage there = storage();
@@ -1480,6 +1498,8 @@ struct Control::Work {
       Json more = (this->*found->second)(values);
       out["ok"] = true;
       out.update(more);
+    } catch (const AnotherIsOpen& no) {
+      out["why"] = no.what(), out["open"] = no.open.empty() ? Json(nullptr) : Json(no.open);
     } catch (const No& no) {
       out["why"] = no.what();
     } catch (const RecordError& e) {
@@ -1548,7 +1568,7 @@ struct Control::Work {
   Json before;                  // what the one before kept
   std::optional<Owed> owed;     // the session that was open, until it is recorded again
   struct Unsaid {
-    std::string folder, by;  // of the session, and who writes there that it is over
+    std::string session, folder, by;  // its name and its folder, and who writes there that it is over
   };
   std::optional<Unsaid> refused;  // the session is open since a restart, and its end could not be written
   std::optional<Unsaid> unsaid;   // it is closed, and its end was asked for and is not written: until it is, or the next `open`

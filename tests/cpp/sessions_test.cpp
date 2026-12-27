@@ -341,6 +341,57 @@ void nothing_more(const Json& answer) {
   EXPECT_TRUE(answer["recording"].is_null() && answer["until"].is_null()) << answer;
 }
 
+/// `state`'s `open`.
+Json open_now(const std::string& name, bool recorded) { return {{"session", name}, {"animal", "simulated"}, {"recorded", recorded}}; }
+/// Refused because a session is open: its name has a key of its own beside the words.
+void open_already(const Json& answer, const std::string& why, const std::string& name) {
+  EXPECT_EQ(answer, (Json{{"v", 1}, {"id", 1}, {"ok", false}, {"why", why}, {"open", name}}));
+}
+void none_open(const Json& answer) { EXPECT_EQ(answer, (Json{{"v", 1}, {"id", 1}, {"ok", false}, {"why", "no session is open"}})); }
+
+/// `open` is there as long as another session cannot be opened, so also while the files of the last one are being closed.
+TEST(Sessions, state_names_the_open_one_until_the_next_can_be_opened) {
+  Program program;
+  program.images(3);
+  ASSERT_TRUE(program.state().contains("open"));
+  EXPECT_TRUE(program.state()["open"].is_null());
+  ASSERT_TRUE(program.open("a")["ok"]);
+  EXPECT_EQ(program.state()["open"], open_now("a", true));
+  program.images(3);
+  program.stalled = true;
+  ASSERT_TRUE(program.ask("close", {{"who", "a tester"}, {"session", "a"}})["ok"]);
+  EXPECT_TRUE(program.state()["recording"]["closing"]);
+  EXPECT_EQ(program.state()["open"], open_now("a", true));
+  EXPECT_EQ(program.open("b")["why"], "the session before is still being closed");
+  EXPECT_EQ(program.ask("close", {{"who", "a tester"}, {"session", "a"}})["why"], "the session is being closed already");
+  open_already(program.ask("close", {{"who", "a tester"}, {"session", "b"}, {"over", true}}), "session \"a\" is open, not \"b\": nothing was closed", "a");
+  files_closed(program);
+  EXPECT_TRUE(program.state()["open"].is_null());
+  none_open(program.ask("close", {{"who", "a tester"}, {"session", "a"}}));
+  EXPECT_TRUE(program.open("b")["ok"]);
+}
+
+/// `close` with another session's name closes nothing and writes nothing, with `over` or without.
+TEST(Sessions, close_with_another_name_does_nothing) {
+  Program program;
+  program.images(3);
+  ASSERT_TRUE(program.open("a")["ok"]);
+  program.images(3);
+  EXPECT_EQ(program.ask("close", {{"who", "a tester"}, {"session", 7}})["why"], "session is not text");
+  EXPECT_EQ(program.ask("close", {{"who", "a tester"}, {"session", ""}})["why"], "session is empty");
+  for (const bool over : {false, true}) {
+    open_already(program.ask("close", {{"who", "a tester"}, {"session", "b"}, {"over", over}}), "session \"a\" is open, not \"b\": nothing was closed", "a");
+  }
+  EXPECT_FALSE(program.state()["recording"]["closing"]);
+  EXPECT_FALSE(fs::exists(program.places("a").session + "/session_over.json"));
+  program.images(3);
+  const Json last = program.close({{"session", "a"}, {"over", true}});
+  EXPECT_EQ(last["rows"], 6) << "it went on";
+  const std::vector<std::string> names = program.named("a");
+  EXPECT_EQ(std::count(names.begin(), names.end(), "closed_by"), 1);
+  EXPECT_EQ(std::count(names.begin(), names.end(), "session_over"), 1);
+}
+
 /// **Wherever `close` with `over` is refused, `close` without it works.** Here the refusal has closed the session: nothing more is done, while its
 /// files are being closed and after. The next session is closed as ever.
 TEST_P(EndRefused, with_a_recording_the_plain_close_works) {
@@ -392,7 +443,11 @@ struct Left {
     fs::create_directories(over.parent_path());
     spoil(over, how);
   }
-  Json close() { return program->ask("close", {{"who", "a tester"}}); }
+  Json close(Json more = Json::object()) {
+    Json values{{"who", "a tester"}};
+    values.update(more);
+    return program->ask("close", values);
+  }
   Json close_over() { return program->ask("close", {{"who", "a tester"}, {"over", true}}); }
 };
 
@@ -465,23 +520,55 @@ TEST_P(EndRefused, the_next_session_knows_nothing_of_a_refusal_after_a_restart) 
   EXPECT_FALSE(fs::exists(left.over));
 }
 
-/// The next session is opened while the refused one is still open, before any plain `close` of it.
-TEST_P(EndRefused, a_session_opened_before_the_plain_close_ends_only_itself) {
+/// Another session is asked for while the refused one is still open, before any `close` of it that worked: refused, and the refused one keeps its end.
+TEST_P(EndRefused, no_other_session_is_opened_before_the_refused_one_is_closed) {
   Left left(GetParam());
   EXPECT_FALSE(left.close_over()["ok"]);
   Program& program = *left.program;
   program.gone = false;
-  ASSERT_TRUE(comes([&] { return program.open("b")["ok"].get<bool>(); }));
-  program.images(3);
-  EXPECT_TRUE(left.close()["until"].is_number());
-  program.images(1);
-  ASSERT_TRUE(comes([&] {
-    program.control->serve(1ms);
-    return program.state()["recording"].is_null();
-  }));
+  open_already(program.open("b"), "session a is open, not recorded since the restart: close it first", "a");
+  EXPECT_EQ(program.state()["open"], open_now("a", false));
   fs::remove(left.over);
-  EXPECT_EQ(left.close_over()["why"], "no session is open");
-  EXPECT_FALSE(fs::exists(left.over)) << "the word would be on a session that nobody asked about";
+  nothing_more(left.close_over());
+  EXPECT_EQ(Json::parse(text(left.over))["event"], "session_over");
+  EXPECT_TRUE(comes([&] { return program.open("b")["ok"].get<bool>(); }));
+}
+
+/// What is answered after a refusal holds for the session that was refused. Another name finds none open, and nothing is written for it.
+TEST_P(EndRefused, after_a_refusal_another_name_finds_no_session_open) {
+  const auto holds_for_a_only = [](Program& program, const fs::path& over) {
+    EXPECT_TRUE(program.state()["open"].is_null());
+    const std::string was = GetParam() == std::string("unreadable") ? "" : text(over);
+    for (const bool last : {false, true}) none_open(program.ask("close", {{"who", "a tester"}, {"session", "b"}, {"over", last}}));
+    if (!was.empty()) {
+      EXPECT_EQ(text(over), was);
+    }
+    nothing_more(program.ask("close", {{"who", "a tester"}, {"session", "a"}}));
+    fs::remove(over);
+    none_open(program.ask("close", {{"who", "a tester"}, {"session", "b"}, {"over", true}}));
+    EXPECT_FALSE(fs::exists(over)) << "the word of another session";
+    nothing_more(program.ask("close", {{"who", "a tester"}, {"session", "a"}, {"over", true}}));
+    EXPECT_EQ(Json::parse(text(over))["event"], "session_over");
+    none_open(program.ask("close", {{"who", "a tester"}, {"session", "a"}, {"over", true}}));
+  };
+  {
+    SCOPED_TRACE("with a recording");
+    Program program;
+    EXPECT_FALSE(refused(program, GetParam())["ok"]);
+    EXPECT_EQ(program.state()["open"], open_now("a", true)) << "its files are being closed";
+    open_already(program.ask("close", {{"who", "a tester"}, {"session", "b"}}), "session \"a\" is open, not \"b\": nothing was closed", "a");
+    nothing_more(program.ask("close", {{"who", "a tester"}, {"session", "a"}}));
+    files_closed(program);
+    holds_for_a_only(program, program.places("a").session + "/session_over.json");
+  }
+  {
+    SCOPED_TRACE("not recorded since a restart");
+    Left left(GetParam());
+    EXPECT_FALSE(left.close({{"session", "a"}, {"over", true}})["ok"]);
+    EXPECT_EQ(left.program->state()["open"], open_now("a", false)) << "still open";
+    nothing_more(left.close({{"session", "a"}}));
+    holds_for_a_only(*left.program, left.over);
+  }
 }
 
 /// The file is put right before any plain `close`: `over` again writes the word and closes the session, and nothing is left to say.
@@ -501,8 +588,67 @@ TEST_P(EndRefused, the_next_restart_forgets_it_and_the_session_is_still_open) {
   EXPECT_FALSE(left.close_over()["ok"]);
   left.kept.starting({2, "it was killed", "", 1});
   left.program.emplace(&left.kept, nullptr, nullptr, nullptr, true);
-  nothing_more(left.close());
+  EXPECT_EQ(left.program->state()["open"], open_now("a", false)) << "after two restarts";
+  nothing_more(left.close({{"session", "a"}}));
+  EXPECT_TRUE(left.program->state()["open"].is_null());
   EXPECT_EQ(left.close_over()["why"], "no session is open");
+}
+
+/// The open session is not recorded since a restart: it is still open, so no other is opened over it, and only its own name closes it.
+TEST(Restarted, a_session_not_recorded_again_is_open_and_no_other_is_opened_over_it) {
+  Left left("version");
+  Program& program = *left.program;
+  const std::string was = text(left.over);
+  const auto still_open = [&] {
+    EXPECT_EQ(program.state()["open"], open_now("a", false));
+    EXPECT_TRUE(program.state()["recording"].is_null());
+    EXPECT_EQ(Json::parse(*left.kept.text())["session"]["session"], "a") << "for the next restart";
+    EXPECT_EQ(text(left.over), was);
+  };
+  still_open();
+  for (const bool gone : {true, false}) {
+    program.gone = gone;
+    open_already(program.open("b"), "session a is open, not recorded since the restart: close it first", "a");
+    EXPECT_FALSE(fs::exists(program.places("b").session)) << "nothing is left behind";
+    still_open();
+  }
+  program.gone = true;
+  for (const bool over : {false, true}) {
+    open_already(left.close({{"session", "b"}, {"over", over}}), "session \"a\" is open, not \"b\": nothing was closed", "a");
+    still_open();
+  }
+  nothing_more(left.close({{"session", "a"}}));
+  EXPECT_TRUE(program.state()["open"].is_null());
+  none_open(left.close({{"session", "a"}}));
+  program.gone = false;
+  EXPECT_TRUE(comes([&] { return program.open("b")["ok"].get<bool>(); }));
+  EXPECT_EQ(program.state()["open"], open_now("b", true));
+}
+
+/// `open` of the session that is open and not recorded: it is recorded again from there, in a recording of its own, as a person's `open` and not
+/// as the restart's.
+TEST(Restarted, the_same_session_can_be_opened_while_it_is_not_recorded) {
+  Kept kept = Kept::made();
+  {
+    Program before(&kept);
+    before.images(3);
+    ASSERT_TRUE(before.open("a")["ok"]);
+    before.images(3);
+  }
+  kept.starting({1, "it was killed", "", 1});
+  Program program(&kept, nullptr, nullptr, nullptr, true);
+  program.images(3);
+  program.gone = false;
+  Json answer;
+  ASSERT_TRUE(comes([&] { return (answer = program.open("a"))["ok"].get<bool>(); })) << answer;
+  EXPECT_TRUE(answer["recording"].is_number() && answer["from"].is_number()) << answer;
+  EXPECT_EQ(program.state()["open"], open_now("a", true));
+  EXPECT_FALSE(program.state()["recording"].is_null());
+  program.images(3);
+  EXPECT_TRUE(program.close({{"session", "a"}})["whole"]);
+  const std::vector<std::string> names = program.named("a");
+  EXPECT_EQ(std::count(names.begin(), names.end(), "opened_by"), 1);
+  EXPECT_EQ(std::count(names.begin(), names.end(), "restarted"), 0);
 }
 
 TEST(Restarted, a_close_that_nobody_refused_is_answered_once) {
