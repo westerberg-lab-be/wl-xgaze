@@ -1,0 +1,123 @@
+"""The eye box's 24 V input in ngspice: what reaches the board at every voltage a lab supply can give, either way round, and
+what a failed brick lets through.
+
+The values that decide (dividers, current limit, start capacitor, output capacitor) come from KiCad's netlist of the drawing, so a
+changed resistor changes the simulation.
+
+**What the models are.** TI gives the TPS2663's model out only on request (its forum, read 2026-12-27), so the chip here is a behavioral
+one of our own, from its data sheet's figures (TI SLVSE94G, pp. 7 to 9): both comparators with their least, typical and greatest
+thresholds, 31 mOhm, the current limit, the ramp and the longest delay before it opens. The outer transistor is a one-way path of 15 mOhm, as the chip drives it.
+The surge clamp is Vishay's SMCJ28CA from two points of its sheet. So a result here is SIMULATED with typical shapes and worst thresholds;
+heat, the chip's own faults and the clamp's temperature are not in it. The bench has the last word (Task 29).
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Corner:
+    """The chip's thresholds in volts at its pins: on, off again, too high, back; and the delay before it opens."""
+
+    on: float
+    off: float
+    high: float
+    back: float
+    delay: float = 14e-6
+
+
+LOW = Corner(1.176, 1.09, 1.176, 1.09)
+TYPICAL = Corner(1.2, 1.122, 1.2, 1.122, 11e-6)
+HIGH = Corner(1.224, 1.15, 1.224, 1.15)
+CORNERS = {"low": LOW, "typical": TYPICAL, "high": HIGH}
+
+
+@dataclass(frozen=True)
+class Values:
+    """Read from the netlist: resistors in ohms, capacitors in farads."""
+
+    uvlo: tuple[float, float]
+    ovp: tuple[float, float]
+    ilim: float
+    dvdt: float
+    cout: float
+
+
+def bench(v: Values, c: Corner, source: str, step: float, stop: float, load: float = 9.2) -> str:
+    """The netlist. `source` is the supply's PWL text; `load` in ohms, 9.2 being 62 W at 24 V."""
+    limit = 2 * 18e3 / v.ilim  # A: 18 / kOhm, and twice that for up to 31 ms, which is the worse case here
+    rate = 1 / (20.8e3 * v.dvdt)  # V a second for each volt in: t = 20.8e3 x V x C
+    return f"""* eye box, 24 V input, behavioral
+Vs src 0 PWL({source})
+Rs src raw 50m
+Vr raw_ret 0 0
+Rfuse raw f 20m
+* the clamp, both ways: 31.1 V and up, 45.4 V at 33 A
+Dt1 f m1 tvs
+Dt2 raw_ret m1 tvs
+Rt m1 0 1e9
+.model tvs d(is=1e-14 n=1 bv=31.1 ibv=1m rs=0.35)
+Lc1 f sysr 5u
+Rc1 sysr sys 5.5m
+Lc2 raw_ret ret 5u
+Rc2 ret 0 5.5m
+Klc Lc1 Lc2 0.89
+Rl1 f sys 50k
+Cin sys cin 0.5u
+Rcin cin 0 20m
+* dividers
+Ru1 sys uv {v.uvlo[0]}
+Ru2 uv 0 {v.uvlo[1]}
+Ro1 sys ov {v.ovp[0]}
+Ro2 ov 0 {v.ovp[1]}
+* comparators with their two thresholds: 1 = in range
+Vp vdd 0 1
+Suv vdd uvok uv 0 cu
+Ruv uvok 0 1k
+.model cu sw(vt={(c.on + c.off) / 2} vh={(c.on - c.off) / 2} ron=1 roff=1e9)
+Sov vdd ovbad ov 0 co
+Rov ovbad 0 1k
+.model co sw(vt={(c.high + c.back) / 2} vh={(c.high - c.back) / 2} ron=1 roff=1e9)
+Ben en0 0 V = 0.5*(1+tanh(40*(V(uvok)-0.5))) * 0.5*(1-tanh(40*(V(ovbad)-0.5)))
+* the delay before it opens: a ramp that reaches 1 after `delay`
+Bdl 0 dl I = {1e-9 / c.delay}*tanh(10*(1.5*(1-V(en0)) - V(dl)))
+Cdl dl 0 1n
+Rdl dl 0 1e9
+.ic v(dl)=1.5 v(ramp)=0 v(out)=0 v(src)=0
+Ben1 en 0 V = 0.5*(1+tanh(40*(1-V(dl))))
+* the ramp of the output: up to the supply while on, emptied while off
+Brm 0 ramp I = V(en)*1n*{24 * rate}*tanh(5*(V(fet)-V(ramp))) - (1-V(en))*1u*V(ramp)
+Crm ramp 0 1n
+Rrm ramp 0 1e12
+* outer transistor, with its gate driven while the supply is above the output: a near-ideal one-way path
+Dq sys fet q
+.model q d(is=1e-9 n=0.3 rs=15m)
+Rfet fet 0 1meg
+Cfet fet 0 1n
+Bx x 0 V = (0.5*(V(fet)+V(ramp)) - 0.5*sqrt((V(fet)-V(ramp))^2 + 1e-4) - V(out))/0.031
+Bfet fet out I = V(en)*{limit}*tanh(0.5*(V(x) + sqrt(V(x)^2 + 1e-4))/{limit})
+Cout out co {v.cout}
+Resr co 0 40m
+Bload out 0 I = V(out)/10k + 0.5*(1+tanh(4*(V(out)-18)))*V(out)/{load}
+.options reltol=1e-3 abstol=1e-9 method=gear
+.tran {step} {stop} 0 {step * 4}
+.end
+"""
+
+
+def run(text: str, *signals: str) -> list[list[float]]:
+    """ngspice in batch mode: a row a time step, time first."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cir, out = Path(tmp) / "b.cir", Path(tmp) / "o.txt"
+        body = text.replace(".end\n", f".control\nset wr_singlescale\nset filetype=ascii\nrun\nwrdata {out} "
+                            + " ".join(signals) + "\nquit\n.endc\n.end\n")
+        cir.write_text(body)
+        done = subprocess.run(["ngspice", "-b", str(cir)], capture_output=True, text=True, timeout=300)
+        if not out.exists() or re.search(r"Timestep too small|aborted", done.stdout + done.stderr):
+            raise RuntimeError((done.stdout + done.stderr)[-2000:])
+        return [[float(x) for x in line.split()] for line in out.read_text().splitlines() if line.strip()]

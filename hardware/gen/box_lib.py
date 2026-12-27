@@ -1,0 +1,256 @@
+"""What the eye box's sheets share: this repository's own symbols and footprints (library `wl-xgaze`), the part
+number of every resistor, capacitor and coil, and `BoxSheet`, which places a part and names the net on each pin.
+
+The copied `hub_common.Sheet` does the drawing. This file adds what differs here and changes no copy.
+
+**Ceramic capacitors across 24 V** (the lab's rule of 2026-12-27): one that cracks can become a soft short, which
+blows no fuse and heats strongly. So on every net of `V24` a ceramic is a type with soft ends, `c24()`; `c()` refuses
+those nets, and tests/test_box_schematic.py holds the drawing to it. Before the electronic fuse two stand in series,
+and across a camera's output there is none.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import hub_common
+import hub_lib
+from hub_lib import BI, IN, NC, OC, OUT, PAS, PI, PO, Part, _n
+
+LIB = "wl-xgaze"
+LIBDIR = Path(__file__).resolve().parent.parent / "lib"
+
+#: Every net that can carry the 24 V supply. The eight camera outputs are added below.
+V24 = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM", "24V_B5", "24V_B15", "24V_MID"}
+CAMERAS = range(1, 9)
+V24 |= {f"CAM{i}_24V" for i in CAMERAS}
+
+R0603 = "Resistor_SMD:R_0603_1608Metric"
+R0402 = "Resistor_SMD:R_0402_1005Metric"
+R2010 = "Resistor_SMD:R_2010_5025Metric"
+C0402 = "Capacitor_SMD:C_0402_1005Metric"
+C0603 = "Capacitor_SMD:C_0603_1608Metric"
+C0805 = "Capacitor_SMD:C_0805_2012Metric"
+C1206 = "Capacitor_SMD:C_1206_3216Metric"
+C1210 = "Capacitor_SMD:C_1210_3225Metric"
+SOT23 = "Package_TO_SOT_SMD:SOT-23"
+SOT235 = "Package_TO_SOT_SMD:SOT-23-5"
+SOT236 = "Package_TO_SOT_SMD:SOT-23-6"
+
+# --- The library's symbols. Each pin table is the maker's, read 2026-12-27; docs/hardware/parts.md has the links.
+TPS1H200A = Part(
+    "TPS1H200A-Q1", "U", "Package_SO:HVSSOP-8-1EP_3x3mm_P0.65mm_EP1.57x1.89mm_ThermalVias",
+    "High-side switch, 4-40 V, 200 mOhm, adjustable current limit, fault flag, HVSSOP-8", "TI SLVSEE0E p.3",
+    left=(_n("8", "VS", PI), _n("1", "IN", IN), _n("2", "DIAG_EN", IN), _n("5", "DELAY", PAS), _n("4", "CL", PAS)),
+    right=(_n("7", "OUT", PO), _n("3", "FAULT", OC), _n("6", "GND", PI), _n("9", "PAD", PAS)))
+LMR36015S = Part(
+    "LMR36015SFB", "U", "Package_DFN_QFN:Texas_RNX0012C_VQFN-14-11-1EP_2x3mm_P0.5mm_EP0.25x1.825mm",
+    "Buck converter, 4.2-60 V in, 1.5 A, 1 MHz, fixed frequency at every load, spread spectrum", "TI SNVSBV9 p.4",
+    left=(_n("2", "VIN", PI), _n("10", "VIN", PAS), _n("9", "EN", IN), _n("5", "VCC", PO), _n("6", "AGND", PI),
+          _n("1", "PGND", PI), _n("11", "PGND", PAS)),
+    right=(_n("12", "SW", PO), _n("3", "NC", PAS), _n("4", "BOOT", PAS), _n("7", "FB", IN), _n("8", "PG", OC)))
+TLV803E = Part("TLV803E", "U", SOT23, "Supply supervisor, open drain, active low, 200 ms, SOT-23, pin 1 = GND",
+               "TI SBVS157 p.4, DBZ", left=(_n("3", "VDD", PI), _n("1", "GND", PI)), right=(_n("2", "RESET", OC),))
+TLV803E_R = Part("TLV803E_R", "U", SOT23, "Supply supervisor, open drain, active low, 200 ms, SOT-23, pin 1 = RESET",
+                 "TI SBVS157 p.4, DBZ, pinout R", left=(_n("3", "VDD", PI), _n("2", "GND", PI)),
+                 right=(_n("1", "RESET", OC),))
+ISO7720DW = Part(
+    "ISO7720DW", "U", "Package_SO:SOIC-16W_7.5x10.3mm_P1.27mm",
+    "Two-channel digital isolator, both forward, high without input supply, wide SOIC-16", "TI SLLSEP3G p.6",
+    left=(_n("3", "VCC1", PI), _n("4", "INA", IN), _n("5", "INB", IN), _n("1", "GND1", PI), _n("7", "GND1", PAS),
+          _n("2", "NC", NC), _n("6", "NC", NC), _n("8", "NC", NC)),
+    right=(_n("14", "VCC2", PI), _n("13", "OUTA", OUT), _n("12", "OUTB", OUT), _n("16", "GND2", PI),
+           _n("9", "GND2", PAS), _n("10", "NC", NC), _n("11", "NC", NC), _n("15", "NC", NC)))
+WE_PPTI = Part("760390014", "T", "wl-xgaze:T_Wuerth_WE-PPTI_1006", "Push-pull transformer, 1:1.3, 2500 V AC test, 475 uH",
+               "Wuerth 760390014 rev. 009.002",
+               left=(_n("1", "N1", PAS), _n("2", "N1N2", PAS), _n("3", "N2", PAS)),
+               right=(_n("6", "N3", PAS), _n("5", "N3N4", PAS), _n("4", "N4", PAS)))
+WE_SL5 = Part("744273501", "L", "Inductor_SMD:L_CommonModeChoke_Wuerth_WE-SL5-HC",
+              "Common-mode choke, 5 A, 80 V, 500 Ohm at 100 MHz; windings 1-4 and 2-3", "Wuerth 744273501 rev. 005.000",
+              left=(_n("1", "W1", PAS), _n("2", "W2", PAS)), right=(_n("4", "W1", PAS), _n("3", "W2", PAS)))
+M12L = Part("859-LP5-103R004", "J", "", "M12 power socket for the panel, 5 contacts, L-coded, male, 63 V, 16 A",
+            "NorComp 859-LP5-103R001 drawing rev. 8",
+            left=(_n("1", "PLUS", PAS), _n("4", "PLUS", PAS), _n("2", "MINUS", PAS), _n("3", "MINUS", PAS)),
+            right=(_n("5", "FE", PAS), _n("SH", "SHELL", PAS)))
+M8 = Part("M8AS-06PFFR-SF8001", "J", "wl-xgaze:M8AS-06PFFR-SF8001",
+          "M8 socket, 6 contacts, A-coded, female, 30 V, 1.5 A, board and panel, shell on its two tabs",
+          "Amphenol LTW M8AS-XXPFFR-SF8001 rev. D",
+          left=tuple(_n(str(i), str(i), PAS) for i in range(1, 7)), right=(_n("SH", "SHELL", PAS),))
+HD26 = Part("181-026-213R561", "J", "Connector_Dsub:DSUB-26-HD_Socket_Horizontal_P2.29x2.54mm_EdgePinOffset8.35mm_Housed_MountingHolesOffset10.89mm",
+            "D-sub socket, 26 contacts in three rows, female, right angle, 3 A, 250 V", "NorComp 181-YYY-213RYY1 rev. 18",
+            left=tuple(_n(str(i), str(i), PAS) for i in range(1, 14)), right=(*(_n(str(i), str(i), PAS) for i in range(14, 27)), _n("SH", "SHELL", PAS)))
+SWITCH = Part("S6A_HAND_SWITCH", "SW", "", "Hand switch on the case, two poles, off in the middle or at one side",
+              "NOT FINAL: docs/hardware/parts.md", left=(_n("1", "A_IN", PAS), _n("3", "B_IN", PAS)),
+              right=(_n("2", "A_ON", PAS), _n("4", "B_ON", PAS)))
+def _dual(name: str, text: str, source: str) -> Part:
+    # KiCad draws these as three units; one drawing with all six pins keeps a package and its supply together
+    return Part(name, "U", SOT236, text, source, left=(_n("1", "1A", IN), _n("3", "2A", IN), _n("2", "GND", PI)),
+                right=(_n("6", "1Y", OUT), _n("4", "2Y", OUT), _n("5", "VCC", PI)))
+
+
+LVC2G17 = _dual("SN74LVC2G17", "Two buffers with Schmitt inputs, SOT-23-6", "TI SCES381 p.3")
+LVC2G14 = _dual("SN74LVC2G14", "Two inverters with Schmitt inputs, SOT-23-6", "TI SCES200 p.3")
+PARTS = (LVC2G17, LVC2G14, hub_lib.HFBR_1414TZ, hub_lib.HFBR_2412TZ, hub_lib.ESD2CAN24, TPS1H200A, LMR36015S, TLV803E, TLV803E_R, ISO7720DW,
+         WE_PPTI, WE_SL5, M12L, M8, HD26, SWITCH)
+
+
+def library_text() -> str:
+    body = "\n".join(hub_lib.symbol_text(p) for p in PARTS).replace("wl-xmultitap:", f"{LIB}:")
+    return f'(kicad_symbol_lib\n\t(version 20251024)\n\t(generator "wl-xgaze-gen")\n\t(generator_version "10.0")\n{body}\n)\n'
+
+
+def _footprint(name: str, descr: str, attr: str, body: tuple[float, float, float, float], pads: list[str]) -> str:
+    x0, y0, x1, y1 = body
+    f = hub_lib._fmt
+
+    def text(kind: str, value: str, y: float, layer: str) -> str:
+        return (f'\t(property "{kind}" "{value}"\n\t\t(at {f((x0 + x1) / 2)} {f(y)} 0)\n\t\t(layer "{layer}")\n'
+                "\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1 1)\n\t\t\t\t(thickness 0.15)\n\t\t\t)\n\t\t)\n\t)")
+
+    def rect(grow: float, layer: str, width: float) -> str:
+        return (f"\t(fp_rect\n\t\t(start {f(x0 - grow)} {f(y0 - grow)})\n\t\t(end {f(x1 + grow)} {f(y1 + grow)})\n"
+                f'\t\t(stroke\n\t\t\t(width {width})\n\t\t\t(type solid)\n\t\t)\n\t\t(fill no)\n\t\t(layer "{layer}")\n\t)')
+    return "\n".join([f'(footprint "{name}"', "\t(version 20241229)", '\t(generator "wl-xgaze-gen")', '\t(layer "F.Cu")',
+                      f'\t(descr "{descr}")', text("Reference", "REF**", y0 - 1.5, "F.SilkS"),
+                      text("Value", name, y1 + 1.5, "F.Fab"), f"\t(attr {attr})", rect(0, "F.Fab", 0.1),
+                      rect(0.5, "F.CrtYd", 0.05), *pads, "\t(embedded_fonts no)", ")", ""])
+
+
+def _hole(num: str, x: float, y: float, drill: float, pad: float) -> str:
+    f = hub_lib._fmt
+    return (f'\t(pad "{num}" thru_hole {"rect" if num == "1" else "circle"}\n\t\t(at {f(x)} {f(y)})\n\t\t(size {f(pad)} {f(pad)})\n'
+            f'\t\t(drill {f(drill)})\n\t\t(layers "*.Cu" "*.Mask")\n\t)')
+
+
+# Amphenol LTW's "PCB Layout", 6P (sheet 2): six holes of 1.0 mm, two of 3.0 mm for the shell's tabs. **The drawing does not
+# number the holes.** The numbers here follow from its front view and the pins' right angle (the higher a contact, the farther
+# its hole from the panel), so they are DERIVED: the first socket is rung out before it is soldered (parts.md).
+# Origin between the tabs; the panel is toward +Y.
+M8_HOLES = {"1": (-1.56, -0.9), "5": (1.56, -0.9), "6": (0.0, 0.0), "2": (-1.56, 0.9), "4": (1.56, 0.9), "3": (0.0, 1.8)}
+
+
+def m8_footprint_text() -> str:
+    pads = [_hole(n, x, y, 1.0, 1.4) for n, (x, y) in sorted(M8_HOLES.items())]
+    pads += [_hole("SH", x, 0.0, 3.0, 4.0) for x in (-6.25, 6.25)]
+    return _footprint("M8AS-06PFFR-SF8001", "Amphenol LTW M8 socket, 6 contacts, right angle, sheet 2; hole numbers derived",
+                      "through_hole", (-6.4, -3.0, 6.4, 9.0), pads)
+
+
+def ppti_footprint_text() -> str:
+    """Wuerth's recommended land pattern: six pads of 1.12 x 0.96 mm, the columns 9.14 mm apart, 2.54 mm pitch."""
+    f = hub_lib._fmt
+    at = {"1": (-4.57, -2.54), "2": (-4.57, 0.0), "3": (-4.57, 2.54), "4": (4.57, 2.54), "5": (4.57, 0.0), "6": (4.57, -2.54)}
+    pads = [f'\t(pad "{n}" smd rect\n\t\t(at {f(x)} {f(y)})\n\t\t(size 1.12 0.96)\n\t\t(layers "F.Cu" "F.Mask" "F.Paste")\n\t)'
+            for n, (x, y) in at.items()]
+    return _footprint("T_Wuerth_WE-PPTI_1006", "Wuerth WE-PPTI size 1006, recommended land pattern", "smd",
+                      (-5.1, -3.37, 5.1, 3.37), pads)
+
+
+def footprints() -> dict[str, str]:
+    copied = {"HFBR_ST": hub_lib.hfbr_footprint_text(), "C_0402_1005Metric_RPiWide": hub_lib.rpi_cap_footprint_text(),
+              "L_Abracon_AOTA-B201610": hub_lib.rpi_inductor_footprint_text()}
+    out = {f"{k}.kicad_mod": v.replace("wl-xmultitap-gen", "wl-xgaze-gen") for k, v in copied.items()}
+    out["M8AS-06PFFR-SF8001.kicad_mod"] = m8_footprint_text()
+    out["T_Wuerth_WE-PPTI_1006.kicad_mod"] = ppti_footprint_text()
+    return out
+
+
+def library() -> dict[Path, str]:
+    out = {LIBDIR / f"{LIB}.kicad_sym": library_text()}
+    out.update({LIBDIR / f"{LIB}.pretty" / k: v for k, v in footprints().items()})
+    return out
+
+
+# --- Part numbers. Resistors: Yageo RC, 1 %; where a sheet asks 0.1 %, Yageo RT. Capacitors: Murata and TDK, X7R or C0G.
+_CAPS = {
+    ("100n", C0402): ("GRM155R71C104KA88D", "Murata Electronics"), ("100n", C0603): ("GCM188R71H104KA57D", "Murata Electronics"),
+    ("47n", C0603): ("GCM188R71H473KA55D", "Murata Electronics"), ("470n", C0603): ("GCM188R71E474KA64D", "Murata Electronics"),
+    ("1u", C0603): ("GCM188R71E105KA64D", "Murata Electronics"), ("10u", C0805): ("GRM21BZ71C106KE15L", "Murata Electronics"),
+    ("4.7u", C0402): ("ZRB15XR61A475ME01D", "Murata Electronics"),
+    ("4.7u", f"{LIB}:C_0402_1005Metric_RPiWide"): ("ZRB15XR61A475ME01D", "Murata Electronics"),
+    ("22u 10V", C1210): ("GCM32ER71A226KE12L", "Murata Electronics"), ("22u 25V", C1210): ("GRM32ER71E226KE15L", "Murata Electronics"),
+    ("15p", C0402): ("GRM1555C1H150JA01D", "Murata Electronics"), ("22p", C0603): ("GCM1885C1H220JA16D", "Murata Electronics"),
+}
+#: Soft ends (TDK's "soft termination"), 50 V, X7R: the only ceramics that may stand across 24 V.
+SOFT = {("4.7u 50V soft", C1206): ("CGA5L3X7R1H475K160AE", "TDK Corporation"),
+        ("1u 50V soft", C0805): ("CGA4J3X7R1H105K125AE", "TDK Corporation"),
+        ("100n 50V soft", C0603): ("CGA3E2X7R1H104K080AE", "TDK Corporation")}
+BULK = ("470u 50V", "Capacitor_THT:CP_Radial_D12.5mm_P5.00mm", "EEU-FR1H471", "Panasonic Electronic Components")
+_COILS = {("10u", "Inductor_SMD:L_Bourns_SRP5030T"): ("SRP5030T-100M", "Bourns Inc."),
+          ("2.2u", "Inductor_SMD:L_Bourns_SRP5030T"): ("SRP5030T-2R2M", "Bourns Inc."),
+          ("22u", "Inductor_SMD:L_Bourns_SRP6060FA"): ("SRP6060FA-220M", "Bourns Inc.")}
+
+
+def resistor_mpn(value: str, footprint: str, tolerance: str = "1%") -> str:
+    code = hub_common._r_code(value)
+    if tolerance == "0.1%":
+        return {R0603: "RT0603BRD07{}L"}[footprint].format(code)
+    return {R0603: "RC0603FR-07{}L", R0402: "RC0402FR-07{}L", R2010: "RC2010FK-07{}L"}[footprint].format(code)
+
+
+class BoxSheet(hub_common.Sheet):
+    def __init__(self, project: str, index: int, instance_path_prefix: str | None = None) -> None:
+        super().__init__(project, index, instance_path_prefix)
+        self.sch.ref_counters.update({p: 100 * index for p in ("F", "T", "JP", "K")})  # else two sheets would each have an F1
+
+    def bought(self, lib: str, sym: str, value: str, nets: dict, footprint: str, prefix: str, mpn: str, maker: str,
+               **more) -> str:
+        """A part with its number and maker, as PCBWay's turnkey order needs it."""
+        note = more.pop("note", None)
+        props = {"MPN": mpn, "Manufacturer": maker, **({"Note": note} if note else {})}
+        return self.part(lib, sym, value, nets, footprint, prefix, props, **more)
+
+    def own(self, part: Part, nets: dict, mpn: str, maker: str, value: str | None = None, **more) -> str:
+        fp = part.footprint.replace("wl-xmultitap:", f"{LIB}:")
+        # without a footprint: on the case, joined by wires. KiCad would drop it from the netlist if it were marked "not on the board"
+        return self.bought(LIB, part.name, value or mpn, nets, fp, part.ref, mpn, maker, **more)
+
+    def r(self, value, a, b, footprint=R0603, props=None, dnp=False):
+        tol = (props or {}).get("Tolerance", "1%")
+        p = {"MPN": resistor_mpn(value, footprint, tol), "Manufacturer": "YAGEO", "Tolerance": tol, **(props or {})}
+        return super().r(value, a, b, footprint, p, dnp)
+
+    def r01(self, value, a, b):
+        return self.r(value, a, b, props={"Tolerance": "0.1%"})
+
+    def c(self, value, a, b, footprint=C0603, props=None):
+        assert not {a, b} & V24, f"{value} on {a}/{b}: a ceramic across 24 V has soft ends, c24()"
+        mpn, maker = _CAPS[(value, footprint)]
+        return super().c(value, a, b, footprint, {"MPN": mpn, "Manufacturer": maker})
+
+    def c24(self, value, a, b, footprint):
+        assert {a, b} & V24
+        mpn, maker = SOFT[(value, footprint)]
+        return super().c(value, a, b, footprint, {"MPN": mpn, "Manufacturer": maker})
+
+    def l(self, value, a, b, footprint, props=None):
+        mpn, maker = _COILS[(value, footprint)]
+        return super().l(value, a, b, footprint, {"MPN": mpn, "Manufacturer": maker})
+
+    def tp(self, net: str) -> str:
+        return self.part("Connector", "TestPoint", net, {"1": net}, "TestPoint:TestPoint_Pad_D1.5mm", "TP")
+
+    def tvs(self, sym: str, a: str, b: str, mpn: str) -> str:
+        fp = "Diode_SMD:D_SMC" if mpn.startswith("SMCJ") else "Diode_SMD:D_SMA"
+        # one-way types are drawn as a Zener diode: pin 1 the cathode, at the line `a`
+        return self.bought("Device", sym, mpn, {"1": a, "2": b}, fp, "D", mpn, "Vishay General Semiconductor")
+
+    def esd(self, a: str, b: str, to: str) -> str:
+        """TI's two 24 V static clamps in one SOT-23, right at a connector: 3 pF, so no edge notices them."""
+        return self.own(hub_lib.ESD2CAN24, {"1": a, "2": b, "3": to}, "ESD2CAN24DBZRQ1", "Texas Instruments")
+
+    def gate(self, sym: str, nets: dict, mpn: str, rail: str = "+3V3", maker: str = "Texas Instruments", fp: str = SOT235,
+             lib: str = "74xGxx") -> str:
+        ref = self.bought(lib, sym, mpn, nets, fp, "U", mpn, maker)
+        self.c("100n", rail, "GND")
+        return ref
+
+    def dual(self, part: Part, nets: dict, mpn: str) -> str:
+        ref = self.own(part, nets, mpn, "Texas Instruments")
+        self.c("100n", "+3V3", "GND")
+        return ref
+
+    def fuse(self, a: str, b: str) -> str:
+        """The resettable fuse in every line that leaves for a camera (Bourns, 60 V, holds 50 mA, 2.8 to 20 Ohm)."""
+        return self.bought("Device", "Polyfuse", "50mA 60V", {"1": a, "2": b}, "Fuse:Fuse_1206_3216Metric", "F",
+                           "MF-NSMF005/60X-2", "Bourns Inc.")

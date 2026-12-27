@@ -1,0 +1,78 @@
+(footprint "T_Wuerth_WE-PPTI_1006"
+	(version 20241229)
+	(generator "wl-xgaze-gen")
+	(layer "F.Cu")
+	(descr "Wuerth WE-PPTI size 1006, recommended land pattern")
+	(property "Reference" "REF**"
+		(at 0 -4.87 0)
+		(layer "F.SilkS")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "T_Wuerth_WE-PPTI_1006"
+		(at 0 4.87 0)
+		(layer "F.Fab")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr smd)
+	(fp_rect
+		(start -5.1 -3.37)
+		(end 5.1 3.37)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+	)
+	(fp_rect
+		(start -5.6 -3.87)
+		(end 5.6 3.87)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+	)
+	(pad "1" smd rect
+		(at -4.57 -2.54)
+		(size 1.12 0.96)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+	)
+	(pad "2" smd rect
+		(at -4.57 0)
+		(size 1.12 0.96)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+	)
+	(pad "3" smd rect
+		(at -4.57 2.54)
+		(size 1.12 0.96)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+	)
+	(pad "4" smd rect
+		(at 4.57 2.54)
+		(size 1.12 0.96)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+	)
+	(pad "5" smd rect
+		(at 4.57 0)
+		(size 1.12 0.96)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+	)
+	(pad "6" smd rect
+		(at 4.57 -2.54)
+		(size 1.12 0.96)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+	)
+	(embedded_fonts no)
+)

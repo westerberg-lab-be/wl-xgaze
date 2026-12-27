@@ -1,0 +1,109 @@
+# The eye box's pins: signal = GPIO number of the RP2354B (U301). The firmware reads this file (firmware/box/build.rs, Task 25) and
+# tests/test_box_schematic.py holds it to KiCad's netlist of the drawing. What each net does: hardware/gen/box_mcu.py.
+
+[mcu]
+ref = "U301"
+part = "RP2354B"
+
+[gpio]
+# The ten triggers, side by side: one PIO word starts all of them
+TRIG_B1 = 0
+TRIG_B2 = 1
+TRIG_B3 = 2
+TRIG_B4 = 3
+TRIG_B5 = 4
+TRIG_B6 = 5
+TRIG_B7 = 6
+TRIG_B8 = 7
+TRIG_EL = 8
+TRIG_ER = 9
+# The eye cameras' exposures, the light to wl-sync, the barcode
+EXP_L = 10
+EXP_R = 11
+EXP_TX_PIO = 12
+BARCODE = 13
+# WELFARE item 2: the behavior lamps' trigger, through the one-shot (Task 23)
+LAMP_B1_TRIG = 14
+LAMP_B2_TRIG = 15
+# The control pair, UART0
+CTRL_TX = 16
+CTRL_RX = 17
+# WELFARE item 2: the eye lamp's level (PWM) and its driver's supply
+LAMP_E_LEVEL = 18
+LAMP_E_SUPPLY = 19
+# WELFARE items 2 and 4: the guards' edges, from the main loop only: eye lamp, behavior lamps, motors
+ALIVE_E = 20
+ALIVE_B = 21
+ALIVE_M = 22
+# WELFARE item 4: the motors' relay
+MOTOR_RELAY = 23
+# WELFARE item 2: 'held on' allowed, and the lamps' supplies
+LAMP_B1_STEADY = 24
+LAMP_B2_STEADY = 25
+LAMP_B1_SUPPLY = 26
+LAMP_B2_SUPPLY = 27
+# WELFARE item 2: the behavior lamps' trigger as it stands at the plug; the edges for 'held on' alone; the second limit's test
+LAMP_B1_TRIG_RB = 28
+LAMP_B2_TRIG_RB = 29
+ALIVE_S = 30
+LED_LIMIT_TEST = 31
+# An eye's isolated supply is lost; the slow flags' shift registers
+ISO_L_LOST = 32
+ISO_R_LOST = 33
+FLAGS_LOAD_N = 34
+FLAGS_CLK = 35
+# The motors' controllers, UART1
+MOTOR_TX = 36
+MOTOR_RX = 37
+# Flags' data; WELFARE item 2: clears the second limit
+FLAGS_DATA = 38
+LED_LIMIT_CLEAR = 39
+# Analog (GPIO40 to 47 are the ADC's): the level read back, both behavior lamps' currents, the 24 V current, the lamps' and motors' 24 V, the eye lamp's current
+LEVEL_RB = 40
+I_LAMP_B1 = 41
+I_LAMP_B2 = 42
+IMON24 = 43
+V24_LM_SENSE = 44
+I_LED = 45
+
+[spare]
+gpio = [46, 47]
+
+# The slow flags: three 74HC165 in a chain, read on FLAGS_DATA; bit 0 comes out first.
+[flags]
+MOTOR_POWER_ON = 2
+LED_LIMIT_HOLD_N = 3
+LAMP_B2_FLT_N = 4
+LAMP_B1_FLT_N = 5
+LOOP_MOTOR_OK = 6
+LOOP_SIG_OK = 7
+SETUP3 = 8
+SETUP2 = 9
+SETUP1 = 10
+SETUP0 = 11
+HANDSW_ON_N = 12
+PG15_N = 13
+PG5_N = 14
+IN24_FLT_N = 15
+CAM8_FLT_N = 16
+CAM7_FLT_N = 17
+CAM6_FLT_N = 18
+CAM5_FLT_N = 19
+CAM4_FLT_N = 20
+CAM3_FLT_N = 21
+CAM2_FLT_N = 22
+CAM1_FLT_N = 23
+
+# Pins of the package that are no GPIO
+[fixed]
+"+3V3" = [5, 15, 24, 29, 41, 50, 59, 60, 64, 68, 69, 76]
+"+1V1" = [10, 32, 51, 65]
+"GND" = [62, 81]
+"MCU_XIN" = [30]
+"MCU_XOUT" = [31]
+"SWCLK" = [33]
+"SWDIO" = [34]
+"RUN" = [35]
+"MCU_VREG_AVDD" = [61]
+"MCU_VREG_LX" = [63]
+"MCU_QSPI_SS" = [75]

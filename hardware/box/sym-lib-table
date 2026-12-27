@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "wl-xgaze") (type "KiCad") (uri "${KIPRJMOD}/../lib/wl-xgaze.kicad_sym") (options "") (descr "this repository's own, hardware/gen/box_lib.py"))
+)
