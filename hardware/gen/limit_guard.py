@@ -1,0 +1,58 @@
+"""Sheet "guard": WELFARE ITEM 2. The two plugs to the main board, the board's own supplies, and the heat latch.
+
+**Supplies:** 10.5 V and 3.3 V from J1's third contact, which stays on while the lamp is dark, and 2.5 V for every threshold from the 10.5 V. Nothing comes from the main board's 5 or 3.3 V, so
+none of its faults moves the limit. The 5 V of the first sums are gone: the limiter's amplifier and the reference take 10.5 V, so the limiter can't lose the one and keep the other.
+
+**Heat:** a switch chip beside the transistor's middle lead, set to 90 C by two resistors. The lead is some kelvin cooler than the tab (ESTIMATE; the bench sets it). Too hot, or the 3.3 V
+missing for a moment: the latch opens the driver's 15 V and stays so. It also starts so after every loss of power. CLEAR sets it back, by its rising edge, only while J1-1 is off
+and the chip is cool again. The transistor in the 15 V is another one than the LED check's.
+"""
+
+from __future__ import annotations
+
+from box_lib import LVC1G74, TLV803E_R
+from limit_lib import REF3425T, TMP302, LimitSheet
+
+TITLE = "guard"
+FILE = "guard.kicad_sch"
+
+
+def build(s: LimitSheet) -> None:
+    s.note("WELFARE ITEM 2: THE PLUGS TO THE MAIN BOARD. Pin for pin its plugs LIMIT: POWER and LIMIT: SIGNALS (hardware/gen/box_lamps.py); a test compares both drawings.")
+    s.plug("J1", "LIMIT: POWER", ("E15V_SW", "GND", "E15V_LATCH", "GND"))
+    s.plug("J2", "LIMIT: SIGNALS", ("I_LED", "LED_LIMIT_THR", "LED_LIMIT_HOLD_N", "LED_LIMIT_HOT_N", "LED_LIMIT_OVER_N", "LED_LIMIT_FULL", "LED_LIMIT_CLEAR", "LED_OK",
+                                    "GND", "GND"))
+    for net in ("E15V_LATCH", "GND"):
+        s.flag(net)
+    s.newline()
+
+    s.note("THE BOARD'S OWN SUPPLIES. Across the 15 V every ceramic is two in series.")
+    s.regulator("E15V_LATCH", "+10V5", "78.7k", "V10")
+    s.regulator("E15V_LATCH", "+3V3", "17.8k", "V33")
+    s.ti(REF3425T, {"4": "+10V5", "1": None, "3": None, "5": None, "6": "REF25", "2": "GND"}, "REF3425TIDBVR")
+    s.c("100n", "+10V5", "GND")
+    s.c("1u", "REF25", "GND")
+    s.newline()
+
+    s.note("THE HEAT LATCH, and the first transistor in the driver's 15 V.")
+    s.ti(TMP302, {"5": "+3V3", "1": "TRIP0", "6": "TRIP1", "4": "GND", "3": "COOL_N", "2": "GND"}, "TMP302CDRLR")
+    s.c("100n", "+3V3", "GND")
+    s.r("10k", "TRIP0", "GND")  # both low: 90 C. Joined to 3.3 V by the empty places: + 5 and + 10
+    s.r("10k", "TRIP1", "GND")
+    s.r("0", "+3V3", "TRIP0", dnp=True)
+    s.r("0", "+3V3", "TRIP1", dnp=True)
+    s.ti(TLV803E_R, {"1": "COOL_N", "2": "GND", "3": "+3V3"}, "TLV803EA29RDBZR")
+    s.c("100n", "+3V3", "GND")
+    s.r("10k", "+3V3", "COOL_N")
+    s.r("10k", "LED_LIMIT_CLEAR", "CLEAR_IN")
+    s.c("100n", "CLEAR_IN", "GND")
+    s.nmos("ON", "CLEAR_IN", "GND")
+    s.gate("74LVC1G17", {"1": None, "2": "CLEAR_IN", "3": "GND", "4": "CLEAR", "5": "+3V3"}, "SN74LVC1G17DBVR")
+    s.ti(LVC1G74, {"1": "CLEAR", "2": "+3V3", "7": "+3V3", "6": "COOL_N", "4": "GND", "5": "HOT_OK", "3": None, "8": "+3V3"}, "SN74LVC1G74DCUR")
+    s.c("100n", "+3V3", "GND")
+    s.r("10k", "HOT_OK", "GND")
+    s.r("1k", "HOT_OK", "LED_LIMIT_HOT_N")
+    s.high_side("E15V_SW", "E15V_COOL", "HOT_OK", "QCOOL")
+    s.newline()
+    for net in ("E15V_SW", "E15V_LATCH", "+10V5", "+3V3", "COOL_N", "HOT_OK", "GND", "GND"):
+        s.tp(net)

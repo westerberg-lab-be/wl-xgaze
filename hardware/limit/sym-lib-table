@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "wl-limit") (type "KiCad") (uri "${KIPRJMOD}/lib/wl-limit.kicad_sym") (options "") (descr "this board's own, hardware/gen/limit_lib.py"))
+)
