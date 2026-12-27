@@ -25,10 +25,12 @@ class Incomplete {
     line_.before.reset();
     line_.last = last_.value_or(0);
   }
-  /// A whole one came, of that count of pulses. The line that it ends, if it ends one: that second is over, or the count is another.
+  /// A whole one came, of that count of pulses. The line that it ends, if it ends one: that second is over, or the count is another. Where the
+  /// pulses went on under another number, this eye was numbered wrongly before: then nobody can say of which count the line is.
   std::optional<Line> whole(std::uint64_t pulse, std::uint32_t start, std::int64_t now) noexcept {
     std::optional<Line> ended;
     if (start_ && *start_ != start) ended = over();
+    if (ended && pulse > *last_) ended->start.reset();
     start_ = start, last_ = pulse;
     if (line_.count > 0) {
       line_.start = start;

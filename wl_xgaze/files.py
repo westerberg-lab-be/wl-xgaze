@@ -501,17 +501,24 @@ class Session:
                 or closed and (not self.events or self.events[-1]["event"] != "closed")):
             out[~came] = 3  # a line that is not there, or does not say of which count it is, may be about any of them
         elif not closed:
-            owed = max(0, len(out) - math.ceil(OWED_S * self.about["rate_hz"]))
+            # By the rows, and by when the images came: an image put too far on makes rows of pulses that never were.
+            arrived = np.maximum(self.rows["left_arrived_ns"], self.rows["right_arrived_ns"])
+            late = np.flatnonzero(arrived > arrived.max(initial=0) - OWED_S * 1e9)
+            owed = min(max(0, len(out) - math.ceil(OWED_S * self.about["rate_hz"])), late[0] if len(late) else len(out))
             out[owed:][~came[owed:]] = 3
-        for count in sorted({e["restarts"] for e in lines if e["restarts"] is not None}):
+        for count in np.unique(restarts):
             first, end = np.searchsorted(restarts, count), np.searchsorted(restarts, count, side="right")
             its, whole = pulses[first:end], pulses[first:end][came[first:end]]
+            # Up to this eye's first whole image here, its camera need not have seen yet that the count started over: a line that tells of
+            # these may name an earlier count.
+            here, gone = out[first:end], ~came[first:end]
+            here[its < (whole[0] if len(whole) else math.inf)] = 3
 
             def before(line: dict, whole=whole) -> float:
                 if line["before"] is not None:
                     return line["before"]
-                after = -1 if line["after"] is None else max(line["after"], line["pulse"])
-                at = np.searchsorted(whole, after, side="right")  # the line was written before the next whole image came, if one did
+                # The line was written before the next whole image came, if one did; `pulse` is the last whole one's before that, or 0.
+                at = np.searchsorted(whole, line["pulse"], side="right")
                 return int(whole[at]) if at < len(whole) else math.inf
 
             # Between which two whole images, neither of them in it, and how many; those that share a gap are one.
@@ -522,16 +529,14 @@ class Session:
                 else:
                     stretches.append([low, high, many])
             for low, high, many in stretches:
-                here = np.zeros(len(out), bool)
-                here[first:end] = (its > low) & (its < high)
-                if high < math.inf:
-                    places = high - low - 1 - np.count_nonzero((whole > low) & (whole < high))
-                    out[here & ~came] = 2 if many == places else 3
+                places = high - low - 1 - np.count_nonzero((whole > low) & (whole < high))
+                # More than there are places, or no row where it ends: that whole image was of a later count, which this eye had not seen begin.
+                if high in whole and many <= places:
+                    # Where it begins there is a row, or the recording began within it; else it may be of another count too.
+                    here[gone & (its > low) & (its < high)] = 2 if many == places and (low in whole or first == 0) else 3
                     continue
-                # No whole one came after them in this count: they may have been the next count's, up to its first.
-                after = np.flatnonzero(came[end:] | (restarts[end:] != count + 1))
-                here[end:end + (after[0] if len(after) else len(out) - end)] = True
-                out[here & ~came] = 3
+                # Nobody knows how many places there are. They may have been the next count's too: up to its first whole one, which is said above.
+                here[gone & (its > low)] = 3
         return out
 
     def video_files(self, eye: Eye, every: bool = False) -> list[VideoFile]:

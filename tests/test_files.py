@@ -494,7 +494,9 @@ def line(**more) -> dict:
     ([line(eye="right", count=2, after=9, before=12)], {}),  # the other eye's
     ([line(count=2, after=9, before=12)], {10: "incomplete", 11: "incomplete"}),
     ([line(count=1, after=9, before=12)], {10: "one of them", 11: "one of them"}),
-    ([line(count=3, after=9, before=12)], {10: "one of them", 11: "one of them"}),  # more than there are places: something is not as it seems
+    # More than there are places, or no whole image where it ends: that one was of a later count, which the eye's camera had not seen begin.
+    ([line(count=3, after=9, before=12)], dict.fromkeys((10, 11, 20, 38, 39, 40), "one of them")),
+    ([line(count=1, after=9, before=11)], dict.fromkeys((10, 11, 20, 38, 39, 40), "one of them")),
     ([line(count=3, after=9, before=21)], {10: "incomplete", 11: "incomplete", 20: "incomplete"}),  # several gaps, and each image accounted for
     ([line(count=2, after=9, before=21)], {10: "one of them", 11: "one of them", 20: "one of them"}),
     # A second was over before the next whole image came: `pulse` says where to look for it.
@@ -506,9 +508,21 @@ def line(**more) -> dict:
     # None whole before them; the count of these rows begins at 0.
     ([line(count=2, before=2)], {0: "incomplete", 1: "incomplete"}),
     ([line(count=1, before=2)], {0: "one of them", 1: "one of them"}),
+    # Written before that eye had any whole image: `pulse` is 0, and what came broken since is up to the next whole one after it.
+    ([line(count=2)], {0: "incomplete", 1: "incomplete"}),
+    ([line(count=3, pulse=9)], {0: "one of them", 1: "one of them", 10: "one of them", 11: "one of them"}),
+    ([line(count=4, pulse=9)], {0: "incomplete", 1: "incomplete", 10: "incomplete", 11: "incomplete"}),
+    # Two that only touch, at the whole image 12, are two; and the larger `before` holds where one lies in the other.
+    ([line(count=2, after=9, before=12), line(count=1, after=12, before=21)], {10: "incomplete", 11: "incomplete", 20: "incomplete"}),
+    ([line(count=1, after=9, before=12), line(count=1, after=12, before=21)], {10: "one of them", 11: "one of them", 20: "incomplete"}),
+    ([line(count=2, after=9, before=21), line(count=1, after=9, before=12)], {10: "incomplete", 11: "incomplete", 20: "incomplete"}),
+    ([line(count=1, after=9, before=21), line(count=1, after=10, before=12)], {10: "one of them", 11: "one of them", 20: "one of them"}),
+    # Nor any where it begins, in a later count than the recording's first.
+    ([line(count=1, after=0, before=4, restarts=1)], {43: "one of them"}),
     # The last of a count: they may be of the next count too, until its first whole image.
     ([line(count=2, after=37, pulse=37)], {38: "one of them", 39: "one of them", 40: "one of them"}),
     ([line(count=1, after=2, before=4, restarts=1, pulse=2)], {43: "incomplete"}),
+    ([line(count=1, after=3, before=5, restarts=1, pulse=3)], {}),
     # A line that does not know its count, one that was lost, and one that cannot be read, may be about any gap.
     ([line(count=2, after=9, before=12), line(count=1, after=2, restarts=None)], "one of them"),
     ([{"lab_ns": 0, "run": 1, "pulse": 0, "event": "notes_lost", "count": 1}], "one of them"),
@@ -530,7 +544,8 @@ def test_why_an_eye_has_no_whole_image_is_never_more_than_the_files_know(tmp_pat
         assert got.keys() == without and all(why == ("incomplete" if row in (10, 11) and lines[0] == line(count=2, after=9, before=12) else said)
                                              for row, why in got.items())
     else:
-        assert why_not(left, "left") == {row: "never came" for row in without} | said
+        # Before the eye's first whole image of a count nothing accounts for a pulse without one, but a line of exactly those.
+        assert why_not(left, "left") == {row: "never came" for row in without} | dict.fromkeys((0, 1, 40), "one of them") | said
 
 
 def test_what_a_killed_recording_had_not_written_yet_is_not_said_to_have_never_come(tmp_path):
@@ -545,6 +560,37 @@ def test_what_a_killed_recording_had_not_written_yet_is_not_said_to_have_never_c
     about = json.loads((folder / "live.json").read_text(encoding="utf-8"))
     (folder / "live.json").write_text(json.dumps(about | {"closed": None}), encoding="utf-8")
     assert why_not(opened(tmp_path), "left") == {100: "never came", 5900: "one of them"}
+
+
+def test_what_the_last_line_of_a_count_leaves_open_ends_with_the_very_next_count(tmp_path):
+    """The left's last image of the first count came incomplete, or that and more of the second; never one of the third, where 5 did not come."""
+    fed = Fed(tmp_path).pulses(range(40), lambda p: "d g" if p == 39 else "g g")
+    for run in (2, 3):
+        fed.say(f"run {run}").pulses(range(20), lambda p: "d g" if p == 5 else "g g")
+    fed.end()
+    path = tmp_path / "one" / "xgaze" / "1" / "events.jsonl"
+    there = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join([*there[:-1], json.dumps(line(count=1, after=38, pulse=38)), there[-1]]) + "\n", encoding="utf-8")
+    assert why_not(opened(tmp_path), "left") == {39: "one of them", 45: "never came", 65: "never came"}
+
+
+def test_of_the_last_seconds_of_a_killed_recording_exactly_what_may_be_owed_is_open(tmp_path):
+    """A line comes up to a second after its first image, and waits up to 2 s for the rows to come to its count: 3 s."""
+    Fed(tmp_path).pulses(range(6000), lambda p: "d g" if p in (2999, 3000) else "g g").end()
+    folder = tmp_path / "one" / "xgaze" / "1"
+    about = json.loads((folder / "live.json").read_text(encoding="utf-8"))
+    (folder / "live.json").write_text(json.dumps(about | {"closed": None}), encoding="utf-8")
+    assert why_not(opened(tmp_path), "left") == {2999: "never came", 3000: "one of them"}
+
+
+def test_what_may_be_owed_goes_by_when_the_images_came_too(tmp_path):
+    """An image put 200 pulses too far on makes rows of pulses that never were: of what came in the last 3 s there are then more rows than 3 s have."""
+    Fed(tmp_path).pulses([*range(3000), *range(3200, 5900)], lambda p: "d g" if p in (2800, 2950) else "g g").end()
+    folder = tmp_path / "one" / "xgaze" / "1"
+    about = json.loads((folder / "live.json").read_text(encoding="utf-8"))
+    (folder / "live.json").write_text(json.dumps(about | {"closed": None}), encoding="utf-8")
+    said = why_not(opened(tmp_path), "left")
+    assert said[2950] == "one of them" and said[2800] == "one of them" and len(opened(tmp_path).rows) == 5900
 
 
 def test_images_that_came_incomplete_leave_whole_files(tmp_path):

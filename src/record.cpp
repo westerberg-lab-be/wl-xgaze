@@ -12,6 +12,7 @@
 #include <mutex>
 #include <random>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1068,7 +1069,10 @@ struct Recorder::Work final : RowsTell {
       if (const std::int64_t its = clock.now(); its - box_said_ns >= kTellNs) mind_the_box();
       if (const std::int64_t its = clock.now(); its - black_asked_ns >= kTellNs) mind_the_black_level();
       if (last && !busy) break;
-      if (!busy) std::this_thread::sleep_for(kNap);
+      if (!busy) {  // every image there is has been looked at
+        for (const Eye eye : {Eye::left, Eye::right}) tell_made_by(eye, clock.now());
+        std::this_thread::sleep_for(kNap);
+      }
     }
     finish();
     drives.stop();  // here, so that whoever owns the recorder never waits for a drive
@@ -1120,15 +1124,38 @@ struct Recorder::Work final : RowsTell {
     std::optional<double> black_level{};
     bool operator==(const Made&) const = default;
   };
+  /// What was said of it. A camera that changes at every image gets a line a second, or it would fill the file and crowd out what else is said.
+  struct MadeSaid {
+    bool first = false;         ///< the line at the eye's first image
+    std::uint64_t changes = 0;  ///< since the last line
+    std::uint64_t pulse = 0;    ///< of the newest of them,
+    std::int64_t at_ns = 0;     ///< and when that was
+    std::int64_t told_ns = 0;   ///< when the last line was told
+  };
   /// A line at an eye's first image, and at each that was made otherwise than the one before.
   void mind_how_it_was_made(Eye eye, const ImageHeader& header) {
     Made& was = made[index(eye)];
     Made is = was;
     if (header.exposure_ns != 0) is.exposure_ns = header.exposure_ns;
     if (header.gain_mdb != kGainUnknown) is.gain_mdb = header.gain_mdb;
-    if (made_said[index(eye)] && is == was) return;
-    was = is, made_said[index(eye)] = true;
-    tell_made(eye, header.pulse, header.arrived_ns != 0 ? header.arrived_ns : clock.now());
+    MadeSaid& said = made_said[index(eye)];
+    const std::int64_t at_ns = header.arrived_ns != 0 ? header.arrived_ns : clock.now();
+    tell_made_by(eye, at_ns);
+    if (said.first && is == was) return;
+    was = is;
+    remade(eye, header.pulse, at_ns);
+  }
+  /// It changed. The first line and a change with none in the second before it are told at once; what else changes in that second waits for its end.
+  void remade(Eye eye, std::uint64_t pulse, std::int64_t at_ns) {
+    MadeSaid& said = made_said[index(eye)];
+    if (said.first) ++said.changes;
+    said.pulse = pulse, said.at_ns = at_ns;
+    if (!said.first) tell_made(eye, at_ns);
+    else tell_made_by(eye, at_ns);
+  }
+  /// What waits, if its second is over by then.
+  void tell_made_by(Eye eye, std::int64_t now) {
+    if (made_said[index(eye)].changes > 0 && now - made_said[index(eye)].told_ns >= kTellNs) tell_made(eye, now);
   }
   /// The one thing no image says: asked once a second.
   void mind_the_black_level() {
@@ -1138,14 +1165,16 @@ struct Recorder::Work final : RowsTell {
       Made& was = made[index(eye)];
       if (!is || !std::isfinite(*is) || is == was.black_level) continue;
       was.black_level = is;
-      if (made_said[index(eye)]) tell_made(eye, rows.newest(), black_asked_ns);
+      if (made_said[index(eye)].first) remade(eye, rows.newest(), black_asked_ns);
     }
   }
-  void tell_made(Eye eye, std::uint64_t pulse, std::int64_t at_ns) {
+  void tell_made(Eye eye, std::int64_t now) {
     const Made& is = made[index(eye)];
-    tell_event({{"event", "camera_set"}, {"eye", name_of(eye)}, {"pulse", pulse},
+    MadeSaid& said = made_said[index(eye)];
+    tell_event({{"event", "camera_set"}, {"eye", name_of(eye)}, {"pulse", said.pulse}, {"changes", said.changes},
                 {"exposure_us", is.exposure_ns != 0 ? Json(is.exposure_ns / 1000.0) : Json(nullptr)},
-                {"gain_db", is.gain_mdb != kGainUnknown ? Json(is.gain_mdb / 1000.0) : Json(nullptr)}, {"black_level", or_null(is.black_level)}}, at_ns);
+                {"gain_db", is.gain_mdb != kGainUnknown ? Json(is.gain_mdb / 1000.0) : Json(nullptr)}, {"black_level", or_null(is.black_level)}}, said.at_ns);
+    said.first = true, said.changes = 0, said.told_ns = now;
   }
 
   /// What the room that is left calls for, one step after the other, though they come due together.
@@ -1329,9 +1358,12 @@ struct Recorder::Work final : RowsTell {
     }
     Json line = stamp(note.at_ns, note.pulse);
     if (note.start) line["run"] = rows.run_of(*note.start).value_or(rows.run());
-    if (note.kind == NoteWord::Kind::incomplete) {  // before any whole image there is no count but the rows'
+    if (note.kind == NoteWord::Kind::incomplete) {
+      // Before this eye's first whole image there is no count but the rows', and once they have started over nobody knows how many it had.
+      const bool nobody_knows = note.after ? !note.start : rows.restarts() > 0;
+      const std::optional<std::uint32_t> restarts = nobody_knows ? std::nullopt : note.start ? rows.restarts_of(*note.start) : rows.restarts();
       line.update({{"event", "image_incomplete"}, {"eye", name_of(note.eye)}, {"count", *note.count},
-                   {"restarts", or_null(note.start ? rows.restarts_of(*note.start) : rows.restarts())},
+                   {"restarts", or_null(restarts)},
                    {"after", or_null(note.after)}, {"before", or_null(note.before)}, {"why", note.why.text()}});
       put(events, line);
       return;
@@ -1394,7 +1426,7 @@ struct Recorder::Work final : RowsTell {
     if (hardware.box) {
       const BoxPulse box = hardware.box->at(row.pulse);
       row.box_pulse = box.pulse, row.box_apart_100ns = box.apart_100ns;
-      if (const std::pair is{box.boot, box.run}; box.pulse != kBoxPulseUnknown && is != box_run) {
+      if (const std::tuple is{box.boot, box.run, row.restarts}; box.pulse != kBoxPulseUnknown && is != box_run) {
         box_run = is;
         tell_event({{"event", "box_run"}, {"run", row.run}, {"restarts", row.restarts}, {"pulse", row.pulse}, {"box_boot", box.boot},
                     {"box_run", box.run}, {"box_pulse", box.pulse}});
@@ -1481,6 +1513,9 @@ struct Recorder::Work final : RowsTell {
     let_in();
     let_notes_go(true);
     rows.finish();
+    for (const Eye eye : {Eye::left, Eye::right}) {
+      if (made_said[index(eye)].changes > 0) tell_made(eye, clock.now());
+    }
     keeper.end(rows.end());
     storage_files->finish();
     left.join();
@@ -1544,8 +1579,8 @@ struct Recorder::Work final : RowsTell {
   const std::int64_t temperature_every_ns;
   std::int64_t heat_said_ns = 0, box_said_ns = 0, black_asked_ns = 0;
   std::array<Made, 2> made{};
-  std::array<bool, 2> made_said{};
-  std::optional<std::pair<std::uint32_t, std::uint32_t>> box_run;  // the box's boot and run, as last written
+  std::array<MadeSaid, 2> made_said{};
+  std::optional<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> box_run;  // the box's boot and run and the rows' restarts, as last written
   std::optional<std::int64_t> lab_most_ns;
   std::int64_t lab_clock_looked_ns = 0;
   std::optional<std::int64_t> lab_clock_said_ns;

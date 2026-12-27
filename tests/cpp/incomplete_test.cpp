@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "feed.hpp"
 #include "folder.hpp"
 #include "hand_rig.hpp"
 #include "plain_eye.hpp"
@@ -113,6 +114,19 @@ TEST(Incomplete, before_the_first_whole_image_there_is_no_pulse_after_which_they
   EXPECT_FALSE(gathers.over());
 }
 
+/// This eye had not seen a count start over, and is put right: its pulses go on, under another number.
+TEST(Incomplete, a_line_from_before_a_count_was_numbered_anew_does_not_say_which_it_is) {
+  Incomplete gathers;
+  gathers.whole(70, 4, 0);
+  gathers.broken(kTorn, 1 * kMs);
+  const auto line = gathers.whole(72, 5, 2 * kMs);
+  ASSERT_TRUE(line);
+  EXPECT_EQ(std::tuple(line->after, line->before, line->start), std::tuple(Pulse(70), Pulse(), std::optional<std::uint32_t>()));
+  gathers.broken(kTorn, 3 * kMs);
+  gathers.whole(74, 5, 4 * kMs);
+  EXPECT_EQ(gathers.over()->start, 5U) << "and from there on it does";
+}
+
 std::vector<Json> lines_of(const Folder& folder, int recording = 1) {
   std::vector<Json> out;
   std::istringstream lines(text(folder.at / "session/xgaze" / std::to_string(recording) / "events.jsonl"));
@@ -190,15 +204,15 @@ TEST(IncompleteInTheFiles, counts_add_up_to_images_incomplete) {
   EXPECT_EQ(of_count, (std::vector<Json>{0, 0, 1}));
 }
 
-/// A camera that gives nothing else for 2.5 s: a line a second, as it goes on.
+/// A camera that gives nothing else for 1.3 s: a line a second, as it goes on.
 TEST(IncompleteInTheFiles, nothing_but_incomplete_images_has_a_line_a_second) {
   const Folder folder;
   SteppedClock clock;
   Recorder recorder(folder.places(), two_eyes(), Keep::full, roomy(), clock);
   Played played(&recorder);
   played.whole(1);
-  for (std::uint64_t pulse = 2; pulse <= 2501; ++pulse) played.left_broken(pulse);
-  played.whole(2502);
+  for (std::uint64_t pulse = 2; pulse <= 1301; ++pulse) played.left_broken(pulse);
+  played.whole(1302);
   played.rig.end();
   recorder.close();
   ASSERT_TRUE(recorder.wait(30s));
@@ -208,8 +222,8 @@ TEST(IncompleteInTheFiles, nothing_but_incomplete_images_has_a_line_a_second) {
     EXPECT_EQ(line["after"], 1);
     EXPECT_EQ(line["pulse"], 1);
   }
-  EXPECT_EQ(counts, (std::vector<Json>{1000, 1000, 500}));
-  EXPECT_EQ(before, (std::vector<Json>{nullptr, nullptr, 2502}));
+  EXPECT_EQ(counts, (std::vector<Json>{1000, 300}));
+  EXPECT_EQ(before, (std::vector<Json>{nullptr, 1302}));
 }
 
 /// And one alone, with nothing at all after it, has its line while the recording goes on.
@@ -286,6 +300,101 @@ TEST(IncompleteInTheFiles, a_count_that_the_rows_never_had_is_null) {
   ASSERT_TRUE(recorder.wait(30s));
   ASSERT_EQ(lines_of(folder).size(), 1U);
   EXPECT_TRUE(lines_of(folder)[0]["restarts"].is_null());
+}
+
+/// The left has no whole image at all while the right's count starts over: of how many counts its images were, nobody knows. While there was but
+/// one, it is that one.
+TEST(IncompleteInTheFiles, without_a_whole_image_before_a_count_starts_over_the_count_is_null) {
+  const Folder folder;
+  SteppedClock clock;
+  Recorder recorder(folder.places(), two_eyes(), Keep::full, roomy(), clock);
+  Played played(&recorder);
+  for (std::uint64_t pulse = 1; pulse <= 1500; ++pulse) played.left_broken(pulse);
+  for (std::uint64_t pulse = 1; pulse <= 5; ++pulse) played.left_broken(pulse);
+  played.whole(6), played.whole(7);
+  played.rig.end();
+  recorder.close();
+  ASSERT_TRUE(recorder.wait(30s));
+  const std::vector<Json> lines = lines_of(folder);
+  ASSERT_EQ(lines.size(), 2U);
+  EXPECT_EQ(lines[0]["restarts"], 0);
+  EXPECT_TRUE(lines[0]["after"].is_null());
+  EXPECT_EQ(lines[1]["count"], 505);
+  EXPECT_TRUE(lines[1]["restarts"].is_null());
+  EXPECT_TRUE(lines[1]["after"].is_null());
+}
+
+/// The left has no whole image of the first count, so it does not see that one start over, until after 64 images its count is believed again. A
+/// line of what came broken since is after an image that was numbered before that: its count is the second, and may not be said to be the first.
+TEST(IncompleteInTheFiles, a_line_after_an_image_that_was_numbered_wrongly_does_not_say_its_count) {
+  const Folder folder;
+  SteppedClock clock;
+  Recorder recorder(folder.places(), two_eyes(), Keep::full, roomy(), clock);
+  Played played(&recorder);
+  for (std::uint64_t pulse = 1; pulse <= 3; ++pulse) played.left_broken(pulse);
+  played.left_broken(1);
+  ASSERT_TRUE(comes([&] { return played.rig.tracker->counts().new_runs == 1; }));
+  for (std::uint64_t pulse = 2; pulse <= 66; ++pulse) played.whole(pulse);
+  for (std::uint64_t pulse = 67; pulse <= 1500; ++pulse) played.left_broken(pulse);
+  played.rig.end();
+  recorder.close();
+  ASSERT_TRUE(recorder.wait(30s));
+  const std::vector<Json> lines = lines_of(folder);
+  ASSERT_EQ(lines.size(), 2U);
+  EXPECT_TRUE(lines[0]["after"].is_null());
+  EXPECT_EQ(lines[1]["after"], 66);
+  EXPECT_TRUE(lines[1]["restarts"].is_null()) << lines[1];
+}
+
+/// A camera's thread tells of a count before the rows have come to it: the line waits, and has that count's `restarts`.
+TEST(IncompleteInTheFiles, a_line_of_a_count_ahead_of_the_rows_waits_for_them) {
+  const Folder folder;
+  SteppedClock clock(2'000'000'000);
+  Recorder recorder(folder.places(), two_eyes(), Keep::full, roomy(), clock);
+  Feed feed(recorder, clock, 1000, kWide, kHigh);
+  for (std::uint64_t pulse = 0; pulse < 10; ++pulse) feed.pulse(pulse, 'g', 'g');
+  EXPECT_TRUE(recorder.incomplete(Eye::left, {.count = 1, .after = 2, .before = 4, .last = 2, .start = 1, .why = "a test", .at_ns = clock.now()}));
+  feed.settled(folder.session());
+  EXPECT_TRUE(lines_of(folder).empty());
+  feed.start_over(2);
+  for (std::uint64_t pulse = 0; pulse < 10; ++pulse) feed.pulse(pulse, 'g', 'g');
+  recorder.close();
+  ASSERT_TRUE(recorder.wait(30s));
+  ASSERT_EQ(lines_of(folder).size(), 1U);
+  EXPECT_EQ(lines_of(folder)[0]["restarts"], 1);
+}
+
+/// The left gives nothing but incomplete images as one recording ends and the next begins: it goes over without a whole one, and what it had until
+/// then is the first one's.
+TEST(IncompleteInTheFiles, an_eye_that_goes_over_without_a_whole_image_tells_the_recording_it_leaves) {
+  const Folder folder;
+  Recorder first(folder.places(), two_eyes(), Keep::full, roomy()), second(folder.places(), two_eyes(), Keep::full, roomy());
+  ASSERT_EQ(second.number(), 2);
+  Rig rig({.recorder = &first});
+  const std::int64_t began = real_clock().now();
+  const auto now = [&] { return static_cast<std::uint64_t>((real_clock().now() - began) / kMs) + 1; };
+  const Picture picture = eye();
+  rig.both(now(), real_clock().now(), picture);
+  ASSERT_TRUE(comes([&] { return rig.images(Eye::left) == 1 && rig.images(Eye::right) == 1; }));
+  rig.left->only_broken(true);
+  ASSERT_TRUE(comes([&] { return rig.tracker->counts().eyes[0].incomplete > 5; }));
+  ASSERT_TRUE(rig.tracker->record(&second));
+  ASSERT_TRUE(comes([&] {
+    rig.right->give(now(), real_clock().now(), picture);
+    std::this_thread::sleep_for(5ms);
+    return rig.tracker->settled();
+  }));
+  first.close();
+  ASSERT_TRUE(first.wait(30s));
+  rig.left->only_broken(false);
+  rig.end();
+  second.close();
+  ASSERT_TRUE(second.wait(30s));
+  std::uint64_t all = 0;
+  for (const Json& line : lines_of(folder, 1)) all += line["count"].get<std::uint64_t>();
+  EXPECT_GT(all, 5U) << "those before it went over";
+  for (const Json& line : lines_of(folder, 2)) all += line["count"].get<std::uint64_t>();
+  EXPECT_EQ(all, rig.tracker->counts().eyes[0].incomplete) << "and each image is in one of the two";
 }
 
 }  // namespace

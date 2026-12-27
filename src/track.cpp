@@ -338,9 +338,14 @@ void Tracker::Path::receive(Side& side) noexcept {
   const auto tell_incomplete = [&](const std::optional<Incomplete::Line>& line, Recorder* to) {
     if (line && to) to->incomplete(side.eye, *line);
   };
+  // A line with no whole image just now. Has this eye's count been numbered anew since its last one, nobody can say of which count the line is.
+  const auto tell_unfinished = [&](std::optional<Incomplete::Line> line, Recorder* to) {
+    if (line && line->start != starts + side.ahead.load(std::memory_order_relaxed)) line->start.reset();
+    tell_incomplete(line, to);
+  };
   // With no recording, no line is due: those since the last whole image may yet belong to the next one.
   const auto incomplete_by = [&](std::int64_t now) {
-    if (Recorder* const to = recorder(in_now())) tell_incomplete(incomplete.tick(now), to);
+    if (Recorder* const to = recorder(in_now())) tell_unfinished(incomplete.tick(now), to);
   };
   std::uint16_t in_recording = 0;   // the recording this eye's last image was for
   std::uint64_t recorded_from = 0;   // and the pulse of its first image for it in this count
@@ -349,7 +354,7 @@ void Tracker::Path::receive(Side& side) noexcept {
   std::int64_t broken_at = 0;                   // in step: when the last answer came, if that was one
   const auto without_a_whole_one = [&] {
     const std::uint16_t recording = recording_change.without_images();
-    if (Recorder* const to = recorder(in_now()); to && recording != in_now()) tell_incomplete(incomplete.over(), to);
+    if (Recorder* const to = recorder(in_now()); to && recording != in_now()) tell_unfinished(incomplete.over(), to);
     without_images(side, recording);
     // A run of notes goes to its own recording, while that one's recorder is still there to take it.
     if (notes.count > 0 && notes.recording != static_cast<std::uint16_t>(side.receiver_at.recording.load(std::memory_order_relaxed)))
@@ -512,7 +517,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     side.for_finder.call();
   }
   notes.tell(recorder(notes.recording), side.eye);
-  tell_incomplete(incomplete.over(), recorder(in_now()));
+  tell_unfinished(incomplete.over(), recorder(in_now()));
   if (side.why.empty()) side.why = "stopped";
   side.camera->stop();
   side.receiver_at.end();
