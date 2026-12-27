@@ -48,8 +48,16 @@ TABLE = """({kind}_lib_table
 
 def project() -> dict[str, str]:
     """The files beside the schematic. The board's rules join them with its layout (Task 26)."""
-    pro = {"meta": {"filename": "box.kicad_pro", "version": 3}, "schematic": {}}
-    return {"box.kicad_pro": json.dumps(pro, indent=2, sort_keys=True) + "\n",
+    # the fabricator's least, with room: 0.10 mm track and space, 0.15 mm drill, 0.15 mm ring (PCBWay's capabilities page, as wl-xmultitap read it on 2026-12-20)
+    rules = {"min_clearance": 0.15, "min_track_width": 0.15, "min_copper_edge_clearance": 0.5, "min_via_diameter": 0.45, "min_through_hole_diameter": 0.2,
+             "min_via_annular_width": 0.15, "min_hole_clearance": 0.25, "min_hole_to_hole": 0.25, "min_silk_clearance": 0.0, "min_text_height": 0.8,
+             "min_text_thickness": 0.08}
+    default = {"name": "Default", "clearance": 0.15, "track_width": 0.2, "via_diameter": 0.6, "via_drill": 0.3}
+    pro = {"meta": {"filename": "box.kicad_pro", "version": 3}, "schematic": {}, "board": {"design_settings": {"rules": rules}},
+           "net_settings": {"classes": [default], "meta": {"version": 4}}}
+    dru = ("(version 1)\n# The input's outer transistor: the maker's own land leaves 0.14 mm between its gate and its source.\n"
+           "(rule \"Q101 itself\"\n  (condition \"A.Reference == 'Q101' && B.Reference == 'Q101'\")\n  (constraint clearance (min 0.13mm)))\n")
+    return {"box.kicad_dru": dru, "box.kicad_pro": json.dumps(pro, indent=2, sort_keys=True) + "\n",
             "sym-lib-table": TABLE.format(kind="sym", ext="kicad_sym"), "fp-lib-table": TABLE.format(kind="fp", ext="pretty")}
 
 

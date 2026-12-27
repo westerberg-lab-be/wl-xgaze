@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import box_models
 import hub_common
 import hub_lib
 from hub_lib import BI, IN, NC, OC, OUT, PAS, PI, PO, Part, _n
@@ -21,7 +22,7 @@ LIB = "wl-xgaze"
 LIBDIR = Path(__file__).resolve().parent.parent / "lib"
 
 #: Every net that can carry the 24 V supply. The eight camera outputs are added below.
-V24 = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM", "24V_S5", "24V_S15", "24V_B5", "24V_B15"}
+V24 = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM", "24V_S5", "24V_S15", "24V_B5", "24V_B15", "24V_DAMP", "24V_LM_DAMP"}
 CAMERAS = range(1, 9)
 V24 |= {f"CAM{i}_24V" for i in CAMERAS}
 LAMPS = ("B1", "B2")
@@ -116,7 +117,7 @@ def library_text() -> str:
     return f'(kicad_symbol_lib\n\t(version 20251024)\n\t(generator "wl-xgaze-gen")\n\t(generator_version "10.0")\n{body}\n)\n'
 
 
-def _footprint(name: str, descr: str, attr: str, body: tuple[float, float, float, float], pads: list[str]) -> str:
+def _footprint(name: str, descr: str, attr: str, body: tuple[float, float, float, float], pads: list[str], ears: float = 0) -> str:
     x0, y0, x1, y1 = body
     f = hub_lib._fmt
 
@@ -124,13 +125,13 @@ def _footprint(name: str, descr: str, attr: str, body: tuple[float, float, float
         return (f'\t(property "{kind}" "{value}"\n\t\t(at {f((x0 + x1) / 2)} {f(y)} 0)\n\t\t(layer "{layer}")\n'
                 "\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1 1)\n\t\t\t\t(thickness 0.15)\n\t\t\t)\n\t\t)\n\t)")
 
-    def rect(grow: float, layer: str, width: float) -> str:
-        return (f"\t(fp_rect\n\t\t(start {f(x0 - grow)} {f(y0 - grow)})\n\t\t(end {f(x1 + grow)} {f(y1 + grow)})\n"
+    def rect(grow: float, layer: str, width: float, wide: float = 0) -> str:
+        return (f"\t(fp_rect\n\t\t(start {f(x0 - grow - wide)} {f(y0 - grow)})\n\t\t(end {f(x1 + grow + wide)} {f(y1 + grow)})\n"
                 f'\t\t(stroke\n\t\t\t(width {width})\n\t\t\t(type solid)\n\t\t)\n\t\t(fill no)\n\t\t(layer "{layer}")\n\t)')
     return "\n".join([f'(footprint "{name}"', "\t(version 20241229)", '\t(generator "wl-xgaze-gen")', '\t(layer "F.Cu")',
                       f'\t(descr "{descr}")', text("Reference", "REF**", y0 - 1.5, "F.SilkS"),
                       text("Value", name, y1 + 1.5, "F.Fab"), f"\t(attr {attr})", rect(0, "F.Fab", 0.1),
-                      rect(0.5, "F.CrtYd", 0.05), *pads, "\t(embedded_fonts no)", ")", ""])
+                      rect(0.5, "F.CrtYd", 0.05, ears), *pads, "\t(embedded_fonts no)", ")", ""])
 
 
 def _hole(num: str, x: float, y: float, drill: float, pad: float) -> str:
@@ -150,7 +151,7 @@ def m8_footprint_text() -> str:
     pads = [_hole(n, x, y, 1.0, 1.4) for n, (x, y) in sorted(M8_HOLES.items())]
     pads += [_hole("SH", x, 0.0, 3.0, 4.0) for x in (-6.25, 6.25)]
     return _footprint("M8AS-06PFFR-SF8001", "Amphenol LTW M8 socket, 6 contacts, right angle, sheet 2; hole numbers derived",
-                      "through_hole", (-6.4, -3.0, 6.4, 9.0), pads)
+                      "through_hole", (-6.4, -3.0, 6.4, 9.0), pads, ears=1.6)  # the tabs' pads reach past the body
 
 
 def ppti_footprint_text() -> str:
@@ -199,6 +200,7 @@ def footprints() -> dict[str, str]:
 def library() -> dict[Path, str]:
     out = {LIBDIR / f"{LIB}.kicad_sym": library_text()}
     out.update({LIBDIR / f"{LIB}.pretty" / k: v for k, v in footprints().items()})
+    out.update({LIBDIR / f"{LIB}.3dshapes" / f"{k}.step": v for k, v in box_models.bodies().items()})
     return out
 
 
@@ -219,6 +221,7 @@ SOFT = {("4.7u 50V soft", C1206): ("CGA5L3X7R1H475K160AE", "TDK Corporation"),
         ("1u 50V soft", C0805): ("CGA4J3X7R1H105K125AE", "TDK Corporation"),
         ("100n 50V soft", C0603): ("CGA3E2X7R1H104K080AE", "TDK Corporation")}
 BULK = ("1000u 35V", "Capacitor_THT:CP_Radial_D12.5mm_P5.00mm", "EKYA350ELL102MK20S", "Chemi-Con")
+FILM = ("4.7u 63V film", "Capacitor_THT:C_Rect_L7.2mm_W11.0mm_P5.00mm_FKS2_FKP2_MKS2_MKP2", "MKS2C044701O00KSSD", "WIMA")
 _COILS = {("10u", "Inductor_SMD:L_Bourns_SRP5030T"): ("SRP5030T-100M", "Bourns Inc."),
           ("2.2u", "Inductor_SMD:L_Bourns_SRP5030T"): ("SRP5030T-2R2M", "Bourns Inc."),
           ("22u", "Inductor_SMD:L_Bourns_SRP6060FA"): ("SRP6060FA-220M", "Bourns Inc.")}
@@ -339,6 +342,14 @@ class BoxSheet(hub_common.Sheet):
         self.r(limit, cl, "GND")
         self.r("10k", "+3V3", flag_n)
         return ref
+
+    def damper(self, net: str, name: str, ohms: str) -> None:
+        """What keeps a lead's swing down: 4.7 uF of film, two strands of two in series, behind a resistor."""
+        self.r(ohms, net, name, R2010)
+        for _ in range(2):
+            mid = self.middle(name)
+            for a, b in ((name, mid), (mid, "GND")):
+                self.bought("Device", "C", FILM[0], {"1": a, "2": b}, FILM[1], "C", FILM[2], FILM[3])
 
     def xh(self, value: str, nets: tuple[str | None, ...]) -> str:
         n = len(nets)

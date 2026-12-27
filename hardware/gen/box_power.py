@@ -76,6 +76,8 @@ def build(s: BoxSheet) -> None:
     s.tvs("D_TVS", "24V_IN", mid, "5.0SMDJ24CA")  # each stands 24 V alone, so one may fail; together they begin at 53.4 V, and the chip stands 67
     s.tvs("D_TVS", mid, "GND", "5.0SMDJ24CA")
     s.c24("1u 50V soft", "24V_IN", "GND", C0805)
+    # Since the clamps begin late, this keeps the lead's swing off the chip when it opens on a dead short. Film, since a plug may be reversed.
+    s.damper("24V_IN", "24V_DAMP", "1.5")
     s.bought("Transistor_FET", "Q_NMOS_SSSGD_AvalancheRated", "CSD19537Q3",
              {"1": "24V_IN", "2": "24V_IN", "3": "24V_IN", "4": "IN_BGATE", "5": "24V_FET"},
              "Package_SON:VSON-8_3.3x3.3mm_P0.65mm_NexFET", "Q", "CSD19537Q3", "Texas Instruments")
@@ -120,6 +122,9 @@ def build(s: BoxSheet) -> None:
     s.r("10k", "V24_LM_SENSE", "GND")
     s.c("100n", "V24_LM_SENSE", "GND")
     s.r("10k", "+24V_LM", "GND")  # empties the branch once the switch is off
+    # The wires to the hand switch and back: closing it, or a short that a chip ends, would swing the branch over the 42 V its chips stand.
+    s.c24("4.7u 50V soft", "+24V_LM", "GND", C1206)
+    s.damper("+24V_LM", "24V_LM_DAMP", "1")
     s.flag("+24V_LM")
     s.newline()
 

@@ -17,7 +17,8 @@ maker's page. Stock is DigiKey's on 2026-12-27; "not read" means that the figure
 | **TDK ACM12V-701-2PL-TL00** ([sheet of 2023-09-07](https://datasheet.sic-components.com/cmf_automotive_power_acm12v_en.pdf), a dealer's copy; TDK's own site refused us) | Common-mode choke against what the brick's cable brings | 8 A, 80 V, 700 Ω at 100 MHz, 6 mΩ | 13,157 | |
 | **TI TPS26631RGER** ([SLVSE94G](https://www.ti.com/lit/ds/symlink/tps2663.pdf)) | Electronic fuse: on between two voltages, current limit, tries again by itself | 4.5 to 60 V; thresholds 1.176 to 1.224 V; limit 18/R(kΩ) A, ±7 %; opens 8.5 to 14 µs after a high voltage | 1,258 | M: TI gives its model on request only ([its forum](https://e2e.ti.com/)) |
 | **TI CSD19537Q3** ([sheet](https://www.ti.com/lit/ds/symlink/csd19537q3.pdf)) and **onsemi BSS138** ([sheet](https://www.onsemi.com/pdf/datasheet/bss138-d.pdf)) | Outer transistor and its driver: block a reversed supply | 100 V, 12 mΩ | not read | |
-| **Chemi-Con EKYA350ELL102MK20S**, 1000 µF, 35 V, two in series with 22 kΩ across each | Hold the 24 V, take the energy of a switched load: 500 µF together | either stands 24 V alone; ripple current, impedance and life UNVERIFIED | 260 | M |
+| **Chemi-Con EKYA350ELL102MK20S**, 1000 µF, 35 V, two in series with 22 kΩ across each | Hold the 24 V, take the energy of a switched load: 500 µF together | either stands 24 V alone; 35 mΩ, 1.9 A of ripple, 0.01 CV of leakage ([its series' sheet](https://www.chemi-con.co.jp/products/relatedfiles/capacitor/catalog/KYALL-e.PDF), read 2026-12-27) | 260 | M |
+| **WIMA MKS2C044701O00KSSD**, 4.7 µF, 63 V, polyester film, 10 %, eight ([WIMA's table](https://www.wima.de/wp-content/uploads/media/e_WIMA_MKS_2.pdf), read 2026-12-27) | Two dampers, each two strands of two in series behind 1.5 Ω (input) or 1 Ω (behind the hand switch): keep the leads' swing off the chips. Film, since a plug may be reversed | 11 × 18 × 7.2 mm, legs 5 mm; 5 V/µs allowed, 3.8 at most (SIMULATED); that a dealer sells this very ending is UNVERIFIED | not read | |
 | **TI TPS1H200AQDGNRQ1**, two more | A limit of its own ahead of each converter: 0.61 A for 5 V, 1.33 A for 15 V | section 5 | 42,867 | |
 
 **What it does.** COMPUTED from the dividers (0.1 % resistors, Yageo RT) and the chip's limits over temperature: on at 21.2 to 22.0 V, off again at 19.6 to 20.7 V; off above 26.3 to 27.4 V, back at 24.4 to 25.7 V. SIMULATED (`hardware/spice/box_input.py`, our own model of the chip):
@@ -29,8 +30,8 @@ maker's page. Stock is DigiKey's on 2026-12-27; "not read" means that the figure
 | slowly up to 30 V | 27.2 V at most, then off |
 | 0 to −24 V, plug reversed | nothing; 0.24 mA flow through the dividers |
 | **a failed brick:** 24 V jumps to 45 V, in 10 µs to 100 ms | **27.2 V at most; above 25 V for 12 ms at most if it jumps within 10 ms, 49 ms if it creeps up in 100**, then off. The 45 V stand at the chip, which bears 60 for good and 67 at the very most |
-| 24 V plugged in live, leads of 1 to 6 µH, either way round | the chip sees 50 V at most, for microseconds |
-| the chip opens on a dead short | 61 V at the chip, for microseconds |
+| 24 V plugged in live, leads of 1 to 6 µH, either way round | the chip sees 33 V at most, for microseconds (50 without the damper) |
+| the chip opens on a dead short | 56.4 V at the chip, for microseconds, every tolerance at its worst (65.8 without the damper) |
 
 ### A camera never gets 30 V
 
@@ -72,7 +73,7 @@ Most heat in one part, COMPUTED for a brick at 24.7 V and every limit at its hig
 | (c) 5 V and 3.3 V | 0.70 A of 24 V | 17 W | converter, MCU |
 
 - (a) can't come down on this board, only with a limit in the brick or a smaller brick: 125 W gives about 129.
-- **The price of two clamps in series:** they begin at 53 V instead of 31, so the chip sees more in the two last rows above, still under its 67 V.
+- **The price of two clamps in series:** they begin at 53 to 59 V instead of 31. So a damper of film stands beside them (section 14).
 - **The first failure of a pair goes unnoticed.** Nothing measures the point between the two.
 - **Placement:** the two ceramics of a pair at right angles to each other, so that one bend is unlikely to crack both (advice of Samsung's engineers in an article at Arrow, "MLCC failsafe strategy", **read only through a search summary**), out of the board's corners, 10 mm from screws, edges and sockets where there is room, never under 5.
 - That the closed metal case would hold a flame inside is UNVERIFIED.
@@ -214,7 +215,7 @@ UNVERIFIED for both leads (the maker's site did not answer): wiring one to one, 
 
 ## 8. Behavior lamps: the plug
 
-**Tensility 54-00354**, M12, 5 contacts, B-coded, female ([drawing](https://tensility.s3.us-west-2.amazonaws.com/uploads/pdffiles/54-00354.pdf)), 975 in stock. 1 = 24 V, 2 = trigger, 3 = 0 V, 4 = empty, 5 = joined to 0 V in the box and open in the lead. That no other lab lead fits it is tried by hand on the first parts.
+**Tensility 54-00354**, M12, 5 contacts, B-coded, female ([drawing](https://tensility.s3.us-west-2.amazonaws.com/uploads/pdffiles/54-00354.pdf)), 975 in stock. 1 = 24 V, 2 = trigger, 3 = 0 V, 4 = **empty for good** (on a bare Thorlabs unit the matching pin is the LED's minus: a wire there could light a loose LED pushed onto this 24 V lead), 5 = joined to 0 V in the box and open in the lead. That no other lab lead fits it is tried by hand on the first parts.
 
 > **Only the lab's own lamps here.** A Basler light plugged in instead has no second current limit, and then the PI's release of these lamps no longer holds.
 
@@ -311,6 +312,8 @@ Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; powe
 | Current | 0.92 A, **a placeholder in one resistor**; ±5 % at 1 A by the sheet, and the resistor's 1 %: 0.87 to 0.98 |
 | Start into 1,000 µF | 0.19 s at 0.13 A, whatever the limit is |
 
+**Does the lamp really light?** Its current is read without a filter (GPIO41 and 42), 1.8 V per ampere, about 9 % off from 0.1 A on, and under about 50 mA it reads only its own offset (TI's equations 6 and 7). By wl-xspectator's provisional simulation one row of LEDs draws about 0.30 A at a flash's end, two 0.61, at rest about 10 mA: enough to tell a working lamp from a dark one just after each flash. How fast the reading settles is UNVERIFIED.
+
 **If "held on" fails on:** that lamp stays at its steady level, held by two current limits, until way B or the hand switch takes its 24 V. The program sees it: the line is read back.
 
 **Two limits in a row, once the driver has failed and passes its 15 V straight on:** the lamp's own holds at 1.305 A at most, the box's switch at 1.03 to 1.39. SIMULATED with models of our own (`hardware/spice/two_limits.py`; the driver's coil and capacitor are unknown and swept): the current is held steadily by the lower one, and if that is the box's, it ends after 0.15 s for good. For this the switch **latches off** instead of trying again, which would have made the lamp blink 40 ms in each second. It lights again only after the program has taken its input low, which a person's confirmation comes before.
@@ -381,6 +384,25 @@ Ceramics lose capacitance under voltage. TDK's curves for the parts on 24 V: [4.
 
 TPS1H200A names none. The other small chips name "0.1 µF" as the part to fit, not as what must be left; each has its own.
 **Distance from screws and edges:** Vishay's rule of thumb is 5 mm, Murata's 10. Task 26 takes 10 where there is room, and never under 5 for those on 24 V.
+
+### What each pair does besides feeding its chip
+
+Two in series have half the capacitance. So each pair was gone through once more for surges and spikes (27 December), with what is left at 12 V a part, −10 % and warm, and the input at 27.4 V, the highest that stays on. SIMULATED with ngspice (`hardware/spice/pairs.py`, `box_input.py`), our own models with typical shapes. **Not stated by TI, so taken: a TPS1H200A lets up to 50 A through for 1 µs before it opens on a dead short.** It stands 42 V.
+
+| Pair | Left, together | Also holds | Before | Now |
+|---|---|---|---|---|
+| Input, 2 × 1 µF | 0.33 µF; 0.2 taken at 60 V | the lead's swing: plugged in live, and the chip opening on a dead short | 65.8 V against 67 with every tolerance at its worst | **damper added: 56.4 V**; plugged in live 32.6 V |
+| Bulk, 2 × 1000 µF | 400 to 600 µF | every branch's load dropping off, the converters' ripple | enough | the same |
+| Beside it, 2 × 4.7 µF | 1.6 µF | nothing alone; the bulk does | enough | the same |
+| Each camera's switch, 2 × 100 nF | 0.033 µF | the spike when the switch ends a short | **93 V against 42** at 70 nH | **2 × 1 µF: 39.1 V**, if the copper from the bulk is 70 nH or less |
+| Behind the hand switch | there was none | closing the switch; a short at a lamp's, the motors' or the 15 V converter's switch, through 0.2 to 1 µH of wire | nothing held it | **2 × 4.7 µF and a damper: 38.2 V closing, 39.1 V short** |
+| Motors' switch, 2 × 100 nF | 0.033 µF | the relay closing; the switch ending a short | **53 V against 42** | **2 × 4.7 µF: 39.1 V and 38.7 V** |
+| Lamp limiter, before and behind it, 2 × 1 µF each | 0.33 µF | the limiter opening, which its own switch's 0.2 Ω damps; it stands 62 V | enough: not above the 39 V ahead of it | the same |
+| Converters, 3 × (2 × 4.7) and 2 × (2 × 1 µF) each | 5.4 µF | the ripple: about 0.1 V at 1 MHz (COMPUTED); 2.2 µH before them | enough | the same |
+
+- **How the bulk pair shares the voltage** (COMPUTED): one leaks the most its sheet allows, 350 µA, the other nothing, resistors 5 % apart: 18.2 and 9.2 V at 27.4 V. While it charges, 20 % apart: 16.4 V. Each is made for 35 V.
+- **A 48 V brick plugged in live**, at 49.4 V, clamps at their highest and 0.3 to 8 µH: 60.3 V at the chip, which stands 67 (SIMULATED); 62.6 V without the damper. The 63 V film parts share it. It stays outside what the box is made for.
+- The four cases under 42 V have 3 V to spare or less, on a current that is taken and not stated. **To measure on the first board** (Task 29): a dead short at each switch, with a scope at its supply pin.
 
 ## 15. UNVERIFIED, all in one place
 

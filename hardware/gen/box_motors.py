@@ -22,7 +22,7 @@ loop's contact touches 0 V and one switch only. The brakes' contacts are empty u
 
 from __future__ import annotations
 
-from box_lib import C0603, DB25, R0603, SOT23, TIC, BoxSheet
+from box_lib import C1206, DB25, R0603, SOT23, TIC, BoxSheet
 from box_plate import coded_loop
 
 TITLE = "motors"
@@ -60,7 +60,7 @@ def build(s: BoxSheet) -> None:
     s.r("15k", "MOTOR_SENSE", "GND")
     s.gate("74LVC1G17", {"1": None, "2": "MOTOR_SENSE", "3": "GND", "4": "MOTOR_POWER_ON", "5": "+3V3"}, "SN74LVC1G17DBVR")
     s.switch("MOTOR_24V", "MOTOR_ON", "MOTOR_M24V", "MOTOR_FLT_N", "1.43k", latch="100n")
-    s.c24("100n 50V soft", "MOTOR_24V", "GND", C0603)
+    s.c24("4.7u 50V soft", "MOTOR_24V", "GND", C1206)  # 1.6 uF is left: less swings over 42 V when the relay closes, or a short ends
     s.tvs("D_Zener", "MOTOR_M24V", "GND", "SMAJ26A-E3/61")
     s.r("4.7k", "MOTOR_M24V", "GND", "Resistor_SMD:R_1206_3216Metric")  # empties the controllers' capacitors
     s.newline()

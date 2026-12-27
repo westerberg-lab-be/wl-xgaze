@@ -428,7 +428,7 @@ def test_every_capacitor_across_24_v_has_soft_ends(box) -> None:
     for ref, d in box.parts.items():
         if ref.startswith("C") and box.ends(ref) & box_lib.V24:
             seen += 1
-            assert d["mpn"] in soft or d["mpn"] == box_lib.BULK[2], f"{ref} {d['mpn']} on {sorted(box.ends(ref))}"
+            assert d["mpn"] in soft or d["mpn"] in (box_lib.BULK[2], box_lib.FILM[2]), f"{ref} {d['mpn']} on {sorted(box.ends(ref))}"
             assert not box.ends(ref) & {f"CAM{i}_{n}" for i in CAMERAS for n in ("24V", "SW24V")}
             assert not box.ends(ref) & {"GND", "0V_RAW"}, ref  # never one alone
     assert seen >= 16
@@ -619,6 +619,14 @@ def test_led_current_and_the_drivers_15_v_pass_the_second_limits_board(box) -> N
     assert [box.parts[r]["mpn"] for r in box.between("+15V", "E15V_LATCH", "F")] == ["MF-NSMF012-2"]
 
 
+def test_contact_4_of_a_behavior_lamps_plug_stays_empty(box) -> None:
+    """WELFARE item 2: on a bare Thorlabs unit the matching pin is the LED's minus; a wire there could light a loose LED."""
+    for j in box.refs(mpn="54-00354"):
+        assert [box.net[(j, n)] for n in "35"] == ["GND", "GND"] and box.is_nothing(j, "4")
+        plug = next(r for r in box.on(box.net[(j, "1")]) if box.parts[r]["value"].startswith("LAMP "))
+        assert box.is_nothing(plug, "4")
+
+
 def test_the_leds_number_has_a_line_of_its_own_that_stands_the_lamps_voltage(box) -> None:
     """WELFARE item 2: one wire and its 0 V in the signal plug, away from the LED's pair; a strand of the pair on it harms no pin."""
     j = box.refs(mpn="181-026-213R561")[0]
@@ -739,7 +747,7 @@ def test_the_programs_cut_of_the_input_is_not_fitted_and_would_be_on_without_a_p
 
 def test_no_single_part_that_half_shorts_heats_with_the_whole_inputs_power(box) -> None:
     """Across 24 V, up to the branches' own limits, capacitors and clamps are two in series. What is left there: chips, each behind or being a limit."""
-    whole = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM"}
+    whole = {"24V_RAW", "24V_F", "24V_IN", "24V_DAMP", "24V_FET", "+24V", "+24V_LM", "24V_LM_DAMP", "MOTOR_24V"}
     alone = {r for n in whole for r in box.on(n) if not r.startswith("J") and len(box.ends(r)) == 2 and box.ends(r) & {"GND", "0V_RAW"} and r[0] in "CDL"}
     assert alone == set(), alone
     assert {box.parts[r]["mpn"] for n in ("+24V", "+24V_LM") for r in box.on(n) if r.startswith("U")} == {"TPS26631RGER", "TPS1H200AQDGNRQ1"}
@@ -899,14 +907,55 @@ def test_the_inputs_chip_stands_a_plug_pushed_in_live_and_a_short_it_ends(box) -
     """SIMULATED, up to 24 V and 5 %, either way round. The chip stands 67 V and -60 V. The two clamps in series begin late, since each must stand 24 V alone."""
     import box_input as sim
 
+    film = [r for r in in_series(box, "24V_DAMP", "GND", "C") if box.parts[r]["mpn"] == "MKS2C044701O00KSSD"]
+    assert len(film) == 4 and [box.parts[r]["value"] for r in box.between("24V_IN", "24V_DAMP", "R")] == ["1.5"]
     v = input_values(box)
     for volts in (25.2, -25.2):
         for lead in (1e-6, 3e-6, 6e-6):
             rows = sim.run(sim.bench(v, sim.HIGH, f"0 0 1e-5 0 1.01e-5 {volts} 1e-3 {volts}", 2e-8, 2e-4, lead=lead), "v(sys)")
-            assert max(r[1] for r in rows) < 60 and min(r[1] for r in rows) > -57, (volts, lead)
-    for lead in (1e-6, 3e-6, 6e-6):  # it opens at three times its limit and 1 us later
-        rows = sim.run(sim.after_a_short(lead, 19 + 25.2 / lead * 1e-6), "v(sys)")
-        assert 50 < max(r[1] for r in rows) < 65, lead
+            assert max(r[1] for r in rows) < 45 and min(r[1] for r in rows) > -45, (volts, lead)
+    for lead in (0.3e-6, 0.6e-6, 1e-6, 3e-6, 8e-6):
+        assert 35 < max(r[1] for r in sim.run(sim.after_a_short(lead), "v(sys)")) < 60, lead
+    assert max(r[1] for r in sim.run(sim.after_a_short(0.6e-6, damper=1e-12), "v(sys)")) > 63  # what the damper is there for
+
+
+@pytest.mark.ngspice
+def test_no_switch_chip_sees_more_than_it_stands_when_it_ends_a_short_or_a_contact_closes(box) -> None:
+    """SIMULATED with what is left of each pair; TPS1H200A stands 42 V at its supply. Up to 50 A for 1 us, which its sheet doesn't state."""
+    import pairs
+
+    def left(net: str) -> float:
+        return sum(LEFT_12V.get(box.parts[r]["mpn"], 0) for r in in_series(box, net, "GND", "C")) / 4
+
+    fed = {box.net[(r, "8")] for r in box.refs(mpn="TPS1H200AQDGNRQ1")}
+    assert fed == {"+24V", "+24V_LM", "MOTOR_24V", "+15V"}  # a chip on another net needs its own case here
+    assert pairs.after_a_short(70e-9, 10e-6, 50) < 42  # +15V: 66 uF, 10 if 85 % were lost; taken here at 27.4 V, so far too harsh
+    ones = [r for r in in_series(box, "+24V", "GND", "C") if box.parts[r]["sheet"] == "cameras"]
+    assert len(ones) == 16
+    for henry in (20e-9, 70e-9):  # the board's copper from the bulk to a camera's chip; Task 26 holds 70 nH
+        assert all(pairs.after_a_short(henry, LEFT_12V[box.parts[r]["mpn"]] / 2, 50) < 42 for r in ones[:1])
+    assert len({box.parts[r]["mpn"] for r in ones}) == 1
+    film = [r for r in in_series(box, "24V_LM_DAMP", "GND", "C") if box.parts[r]["mpn"] == "MKS2C044701O00KSSD"]
+    ohm, = (ohms(box.parts[r]["value"]) for r in box.between("+24V_LM", "24V_LM_DAMP", "R"))
+    damper = (ohm, len(film) / 4 * 4.7e-6 * 0.9)
+    for henry in (0.2e-6, 0.5e-6, 1e-6):  # the wires to the hand switch and back
+        assert pairs.closing(henry, left("+24V_LM"), damper) < 42 and pairs.after_a_short(henry, left("+24V_LM"), 50, damper) < 42
+    for henry in (50e-9, 100e-9, 200e-9):
+        assert pairs.at_the_motors(henry, left("MOTOR_24V")) < 42 and pairs.at_the_motors(henry, left("MOTOR_24V"), 50) < 42
+    # what was there until 27 December
+    small = 0.1 * LEFT_12V["CGA4J3X7R1H105K125AE"] / 2
+    assert pairs.after_a_short(70e-9, small, 50) > 60 and pairs.at_the_motors(1e-7, small) > 50
+
+
+def test_the_two_bulk_capacitors_share_the_voltage(box) -> None:
+    """COMPUTED: one leaks 0.01 CV, the most its sheet allows, the other nothing; resistors 5 % apart; at the start 20 % apart in capacitance."""
+    mid = next(n for r in box.refs(mpn="EKYA350ELL102MK20S") for n in box.ends(r) if n.startswith("24VM_"))
+    top, bottom = (ohms(box.parts[box.between(n, mid, "R")[0]]["value"]) for n in ("+24V", "GND"))
+    leak, volts = 0.01 * 1000 * 35 * 1e-6, 27.4
+    for a, b in ((top * 1.05, bottom * 0.95), (bottom * 1.05, top * 0.95)):
+        most = (volts / b + leak) / (1 / a + 1 / b)
+        assert most < 0.8 * 35
+    assert volts * 1.2 / 2 < 0.8 * 35
 
 
 @pytest.mark.ngspice

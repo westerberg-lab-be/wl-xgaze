@@ -35,8 +35,8 @@
 		(layer "F.Fab")
 	)
 	(fp_rect
-		(start -6.9 -3.5)
-		(end 6.9 9.5)
+		(start -8.5 -3.5)
+		(end 8.5 9.5)
 		(stroke
 			(width 0.05)
 			(type solid)

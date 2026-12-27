@@ -21,7 +21,7 @@ One SN74LVC8T245 carries four triggers and four barcodes: eight inputs of 15 mA 
 
 from __future__ import annotations
 
-from box_lib import C0603, CAMERAS, M8, BoxSheet
+from box_lib import C0805, CAMERAS, M8, BoxSheet
 
 TITLE = "cameras"
 FILE = "cameras.kicad_sch"
@@ -33,7 +33,7 @@ def supply(s: BoxSheet, i: int) -> None:
     s.switch("+24V", "+5V", f"CAM{i}_SW24V", f"CAM{i}_FLT_N", "4.02k")
     for _ in range(2):
         s.r("24", f"CAM{i}_SW24V", f"CAM{i}_24V", "Resistor_SMD:R_2512_6332Metric")
-    s.c24("100n 50V soft", "+24V", "GND", C0603)
+    s.c24("1u 50V soft", "+24V", "GND", C0805)  # 0.33 uF is left of the pair; it takes the spike when the chip ends a short
     s.tvs("D_Zener", f"CAM{i}_24V", "GND", "SMAJ26A-E3/61")
 
 

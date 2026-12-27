@@ -1,0 +1,5 @@
+(version 1)
+# The input's outer transistor: the maker's own land leaves 0.14 mm between its gate and its source.
+(rule "Q101 itself"
+  (condition "A.Reference == 'Q101' && B.Reference == 'Q101'")
+  (constraint clearance (min 0.13mm)))
