@@ -767,6 +767,36 @@ def test_a_false_p4_after_a_pause_is_forgotten_over_a_gap_that_nobody_called_a_p
     assert joiner.shift == pytest.approx(OFF_BACK)
 
 
+def test_settling_told_before_a_p4_is_proven_only_puts_its_differences_off():
+    """Not in the shift set as settling is told. In the next one, if this P4 stays good for its 50 ms inside settling."""
+    moved = (5.0, 2.0)
+    before = (100, *GOOD), 900, (40, moved, True, False)
+    joiner, came = paused(*before, (60, moved, True, True), (2, moved, True, False), (1, *COARSE))
+    assert came[140:200] == [AT] * 60
+    assert came[-1] == (pytest.approx(5.0), pytest.approx(2.0), "coarse")
+    _, came = paused(*before, (5, moved, True, True), (1, None, True, True), (60, True, None, False), (1, *COARSE))
+    assert came[-1] == AT, "it broke after 45 ms"
+
+
+def test_an_image_lost_whole_drops_what_was_compared_of_an_unproven_p4():
+    before = (100, *GOOD), 900, (40, FALSE, True, False), (1, *NEITHER)
+    _, came = paused(*before, (60, *GOOD), (1, *COARSE))
+    assert came[141][2] == "fine" and came[-1] == AT
+    _, came = paused(*before, (40, FALSE, True, False), (1, *COARSE))
+    assert came[-1] == AT, "and starts the 50 ms again"
+
+
+def test_a_step_without_a_size_teaches_nothing_and_a_size_without_coarse_is_not_used():
+    joiner, was = _with_a_pupil()
+    learned = joiner._learned
+    joiner.step(20.0, (3.0, 2.0), off((3.0, 2.0)))
+    joiner.step(20.005, (3.0, 2.0), None, 9.0)
+    assert joiner._learned == learned and joiner._size == was
+    joiner.step(20.01, None, off((3.0, 2.0)))
+    sizes = [a[3] for a in joiner._apart if not math.isnan(a[3])]
+    assert len(sizes) == len(joiner._apart) - 1 and joiner._size_then == pytest.approx(np.mean(sizes))
+
+
 def test_a_p4_good_for_50_ms_after_a_pause_counts_from_its_first_sample():
     joiner, _ = paused((300, *GOOD), 1000, (51, FALSE, True, False), (30, *COARSE))
     assert joiner.shift[0] == pytest.approx(9.0 - 1.5)

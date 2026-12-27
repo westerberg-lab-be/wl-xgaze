@@ -50,7 +50,8 @@ still version 1). `pupil_mm` is the sample's own. **wl-xcon does not send it yet
 - While fine is in use and both signals are good, least squares of fine − coarse on the pupil's size, for this eye, since the joiner began; a sample at a time
   ([Welford 1962](https://doi.org/10.1080/00401706.1962.10490022), its title checked on 2026-12-23), so in a fixed amount of work.
 - When fine goes, that slope is set, with the mean size over the same 0.5 s as `shift`. Coarse is then moved by the slope for every mm that the pupil
-  has changed since. Both stand still until fine has come back and gone again. A step without a size has the last one's.
+  has changed since. Both stand still until fine has come back and gone again. On coarse, a step without a size has the last one's.
+- **A step with both signals but no size** is in `shift`, but teaches no slope and is not in the mean size. **A size told on a step without coarse is ignored.**
 - **No slope is used** (`slope` is None) before 10 s were learned from, or while the sizes seen spread by less than 0.15 mm (SD), or if it comes out
   steeper than 3° for 1 mm, about twice the worst of ten people.
 - **How the 10 s are counted:** the time from each sample learned from to the next, but at most 50 ms (`back_s`) of it. So every gap, settling's too, adds up
@@ -106,26 +107,32 @@ is still better: `pause` is for a program that cannot do that.
 6. **The fast rules start their counts again**, as after a missing sample.
 7. **Never called, no answer changes.** So it is still version 1.
 
-**What it costs:** as with rule 4, the first 50 ms after a pause can rest on a false P4, for instance under a lid that is just opening. A hold that begins
-with the trial needs samples stepped for 50 ms before it if it must be certain at once.
+**What it costs:** as with rule 4, gaze after a pause can rest on a false P4, for instance under a lid that is just opening, **until fine was good for 50 ms
+without a break**. That is no fixed time: after first steps with neither signal it can last to about 100 ms after the first step, and each image lost whole
+starts the 50 ms again while fine goes on. A hold that begins with the trial and must be certain at once needs samples stepped before it, until fine was
+good for 50 ms without a break.
 
 What follows from these words, and how the reference reads them where they leave something open:
 
 - **How long a pause was is known only at the next step.** So `pause()` itself changes nothing in the joiner but to note that it was called, and 1, 2, 3 and 5
   are done at the next step, if the pause was long. After a short one the waiting differences and the run stand, and so does the last word of `settling`:
-  a short pause while settling, and settling goes on. wl-xcon reads it the same way.
+  a short pause while settling, and settling goes on (agreed with wl-xcon on 2026-12-27).
 - **Called twice before a step, it is called once.** Each pause is judged from the step just before it, so short ones do not add up: a fine just lost
   still waits its 50 ms.
 - **A refused sample is not a step.** The pause goes on, and nothing of the sample is told. **A clock set anew** in a pause forgets everything, the pause too.
-  Before any signal was given a pause changes nothing: rule 4 still holds.
+  Before any signal was given, and with no settling told, a pause changes nothing: rule 4 still holds. If settling was told first, a long pause ends it, and
+  fine is then given at once only if it comes at most 50 ms after the first step.
 - **The first step after a long pause has neither signal:** it ends the pause, and says nothing about P4, as in rule 6. Fine counts as in use, as if last
   given at that step. So it is given at once if its first good sample comes at most 50 ms (`back_s`) after that step; after longer, a blink as the trial
   begins, it waits its 50 ms like any other return. If only coarse comes first, coarse is given and fine waits. If settling is told first, fine waits too.
 - **A long pause that began on coarse:** the shift from before it stays, for it stands still until fine has come back and gone again, as in rule 2. **Fine was
   in use as it began:** `shift` is the mean of what counted by then, as rule 2 has it, and the slope and the mean size are set with it.
-- **A P4 given at once after a pause is not proven until it was good for 50 ms.** If it goes sooner, what was compared of it is dropped as in rule 3. The
-  next shift is then the mean of what is left from before the pause, and if nothing is, `shift` stays. The same if settling is told before then. An image lost whole starts the 50 ms again, though fine goes on.
-  Until it is proven no slope is learned from it.
+- **A P4 given at once after a pause is not proven until it was good for 50 ms without a break.** If it goes sooner, what was compared of it is dropped as in
+  rule 3. The next shift is then the mean of what is left from before the pause, and if nothing is, `shift` stays. Until it is proven no slope is learned from it.
+  - **Settling told before it is proven:** what was compared of it is left out of the shift set at that moment, but it is not dropped, save what still waits for
+    its 20 ms. If this P4 then stays good until its 50 ms are over, inside settling too, those differences count for the next shift. If it breaks sooner,
+    they are dropped.
+  - **An image lost whole before it is proven:** fine goes on, as in rule 6, but the 50 ms start again, and what was compared before that image is dropped.
 - **Toward the 10 s of the slope** a pause counts as any gap does, 50 ms at most. The pupil's last size stands until another is told.
 - **After a long pause with `settling` once told**, true or false, new differences still wait for their 20 ms.
 - **The fast rules do not ask how long the pause was:** pulses were missed, so they start again at once. One that has fired does not fire again because of a
@@ -182,7 +189,8 @@ axis), 37 times at twice that, and about 74,000 times at four times. Coarse's no
 | A time more than 0.5 s before the last | The clock was set anew: start over with this sample, the shift forgotten. So one wild time can stop gaze for 0.5 s at most |
 | Any time that goes forward, however far | Taken |
 
-Two times within 1 ns count as equal where a length of time is judged (20 ms, 50 ms, 0.5 s). **Seconds counted from 1970
+Two times within 1 ns count as equal where a length of time is judged (20 ms, 50 ms, the 0.5 s of `keep_s`). The 0.5 s of a clock set back is compared
+as it is, without that 1 ns. **Seconds counted from 1970
 in floating point cannot tell that:** they lie 0.24 µs apart. So compare whole nanoseconds, or count the seconds from the session's start.
 
 **`refused` is to be shown.** It should be 0.
@@ -197,7 +205,7 @@ after `coarse` (`true`, `false`, or `null` for not told), and `settle_wait_s` in
 setting, 20 ms is only its starting value, and `settling_lost_image_before` has 35 ms. `settling_pupil` has `pupil_mm` between the two
 (`null`: no size). **The traces `pause_*` have all three, `pupil_mm`, `settling` and `pause`:** `true` on a step
 before which `pause()` was called on the joiner and both fast rules, else `null`. The others were told none of these, and have not
-changed by a byte. The swing and the false P4s are made up. `tools/try_joining.py --golden` writes them, `--check` compares.
+changed by a byte. The swing and the false P4s are made up. `tools/try_joining.py --golden` writes them, `--golden --check` compares.
 
 ## Not here
 

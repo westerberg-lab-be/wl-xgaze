@@ -520,6 +520,58 @@ def _pause_fast_rules() -> list[list]:
     return steps
 
 
+MOVED = (5.0, 2.0)  # fine as it reads after a pause, 2° further across
+
+
+def _pause_unproven_settling() -> list[list]:
+    return _paused(
+        (100, True, True, False), 900, (40, MOVED, True, False), (60, MOVED, True, True), (2, MOVED, True, False), (10, None, True, False),  # stays good
+        (60, True, True, False), 900, (40, FALSE_P4, True, False), (5, FALSE_P4, True, True), (10, None, True, True),  # breaks after 45 ms
+        (60, True, True, False), (10, None, True, False))
+
+
+def _pause_unproven_lost_image() -> list[list]:
+    lost = (1, None, False, False)
+    return _paused(
+        (100, True, True, False), 900, (40, FALSE_P4, True, False), lost, (60, True, True, False), (10, None, True, False),
+        (60, True, True, False), 900, (30, FALSE_P4, True, False), lost, (30, FALSE_P4, True, False), (10, None, True, False),  # good for 60 ms, but broken
+        (60, True, True, False), 900, (50, None, False, False), (5, True, True, False), (10, None, True, False))  # fine 50 ms after the first step
+
+
+def _pause_differences_stay() -> list[list]:
+    return _paused(
+        (200, True, True, False), (100, NOT_SEEN, True, False), 100, (60, True, True, False), (10, None, True, False),
+        (60, True, True, False), 100, (20, FALSE_P4, True, False), (10, None, True, False),
+        (60, True, True, False), 30, (1, True, True, False), -60, (60, True, True, False))  # the short pause is over: the gap after it is fine lost
+
+
+def _pause_settling_first() -> list[list]:
+    first = (5, None, False, True), 500
+    return [*_paused(*first, (51, None, False, None), (60, True, True, None), (10, True, True, None)),
+            *_paused(*first, (50, None, False, None), (5, True, True, None))]  # the clock set anew
+
+
+def _pause_pupil_sizes() -> list[list]:
+    """Coarse as in `_pupil_and_settling`. 9 s in steps of 50 ms, a pause that counts as 50 ms, and just enough after it for the 10 s."""
+    def pupil(t: float) -> float:
+        return 3.0 + 0.4 * math.sin(2 * math.pi * t / 3.3)
+
+    given = [(n / 20, True, True, pupil(n / 20), None) for n in range(181)]
+    given += [(19.0 + n / 20, True, True, pupil(19.0 + n / 20), True if n == 0 else None) for n in range(21)] + [(20.025, True, True, pupil(20.025), None)]
+    given += [(20.05 + n / 20, None, True, 3.0 + n / 10, None) for n in range(5)]
+    # Fine is back. Of its last ten steps five have no size, and the pupil is another there.
+    given += [(20.3 + n / 20, True, True, 2.8 + n / 20, None) for n in range(12)]
+    given += [(20.9 + n / 20, True, True, 3.4 + n / 20, None) for n in range(5)] + [(21.15 + n / 20, True, True, 4.4, "no size") for n in range(5)]
+    given += [(21.4, None, True, 3.2, None), (21.45, None, False, 5.0, None), (21.5, None, True, 3.2, "no size"), (21.55, None, True, 3.5, None)]
+    # The same with fine there: a size told without coarse is not used.
+    given += [(21.6 + n / 20, True, True, 3.5, None) for n in range(3)] + [(21.75, True, False, 5.0, None), (21.8, None, True, 3.5, "no size")]
+    steps = []
+    for t, fine, coarse, mm, says in given:
+        at = 3.0 + COARSE_OFF[0] + 0.6 * (mm - 3), 2.0 + COARSE_OFF[1] - 0.2 * (mm - 3)
+        steps.append([t, (3.0, 2.0) if fine else None, at if coarse else None, None if says == "no size" else mm, None, True if says is True else None])
+    return steps
+
+
 TRACES = {
     "p4_lost_and_back": (1000, "P4 goes at 0.6 s, flickers for 20 ms, and is back for good at 0.73 s",
                          lambda: _p4_lost_and_back(1000)),
@@ -560,6 +612,17 @@ TRACES = {
     "pause_pupil": (1000, "the pupil's size told; a pause of 10 s before 10 s were learned from, which counts as 50 ms; a false P4 after it; coarse alone "
                     "after a pause, its first sample without a size. No noise", _pause_pupil),
     "pause_fast_rules": (1000, "both fast rules over short and long pauses: in the middle of their counts, and after they fired. No noise", _pause_fast_rules),
+    "pause_unproven_settling": (1000, "settling told 40 ms after a long pause, with fine 2° further across: it stays good for 50 ms inside "
+                                "settling and is in the next shift; a false P4 that goes after 45 ms is not. No noise", _pause_unproven_settling),
+    "pause_unproven_lost_image": (1000, "after a long pause: an image lost whole after 40 ms of a false P4, and one amid 60 ms of it; fine for the "
+                                  "first time 50 ms after a first step with neither signal. No noise", _pause_unproven_lost_image),
+    "pause_differences_stay": (1000, "pauses of 100 ms: the differences from before them, not all the same, are in the next shift. Then a "
+                               "short pause, and after it a gap that is none. No noise",
+                               _pause_differences_stay),
+    "pause_settling_first": (1000, "settling told before any signal, then a long pause: fine 51 ms after its first step waits, and on a clock set anew fine "
+                             "after 50 ms does not. No noise", _pause_settling_first),
+    "pause_pupil_sizes": (1000, "the pupil's size told; 10 s learned from only if a pause counts as 50 ms; steps without a size while fine is in use; "
+                          "sizes told without coarse. No noise", _pause_pupil_sizes),
 }
 
 
