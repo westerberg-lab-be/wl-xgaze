@@ -59,7 +59,7 @@ def build(s: BoxSheet) -> None:
     s.r("100k", "MOTOR_24V", "MOTOR_SENSE")
     s.r("15k", "MOTOR_SENSE", "GND")
     s.gate("74LVC1G17", {"1": None, "2": "MOTOR_SENSE", "3": "GND", "4": "MOTOR_POWER_ON", "5": "+3V3"}, "SN74LVC1G17DBVR")
-    s.switch("MOTOR_24V", "MOTOR_ON", "MOTOR_M24V", "MOTOR_FLT_N", "1.43k", latch="100n")
+    s.switch("MOTOR_24V", "MOTOR_ON", "MOTOR_M24V", "MOTOR_FLT_N", "1.43k", latch="100n", lifted=True)
     for _ in range(2):
         s.c24("4.7u 50V soft", "MOTOR_24V", "GND", C1206)  # 3.2 uF is left: less swings over 42 V when the relay closes, or a short ends
     s.tvs("D_Zener", "MOTOR_M24V", "GND", "SMAJ26A-E3/61")

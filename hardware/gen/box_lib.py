@@ -22,11 +22,11 @@ LIB = "wl-xgaze"
 LIBDIR = Path(__file__).resolve().parent.parent / "lib"
 
 #: Every net that can carry the 24 V supply. The eight camera outputs are added below.
-V24 = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM", "24V_S5", "24V_S15", "24V_B5", "24V_B15", "24V_DAMP", "24V_LM_DAMP"}
+V24 = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM", "24V_HS", "24V_S5", "24V_S15", "24V_D5", "24V_D15", "24V_B5", "24V_B15", "24V_DAMP", "24V_LM_DAMP"}
 CAMERAS = range(1, 9)
 V24 |= {f"CAM{i}_{n}" for i in CAMERAS for n in ("24V", "F24V")}
 LAMPS = ("B1", "B2")
-V24 |= {f"LAMP_{b}_{n}" for b in LAMPS for n in ("SW24V", "OUT24V", "24V")} | {f"CAM{i}_SW24V" for i in CAMERAS} | {"MOTOR_24V", "MOTOR_M24V", "BRAKE1", "BRAKE2"}
+V24 |= {f"LAMP_{b}_{n}" for b in LAMPS for n in ("SW24V", "OUT24V", "R24V", "24V")} | {f"CAM{i}_SW24V" for i in CAMERAS} | {"MOTOR_24V", "MOTOR_M24V", "BRAKE1", "BRAKE2"}
 
 R0603 = "Resistor_SMD:R_0603_1608Metric"
 R0402 = "Resistor_SMD:R_0402_1005Metric"
@@ -222,7 +222,6 @@ SOFT = {("4.7u 50V soft", C1206): ("CGA5L3X7R1H475K160AE", "TDK Corporation"),
         ("1u 50V soft", C0805): ("CGA4J3X7R1H105K125AE", "TDK Corporation"),
         ("100n 50V soft", C0603): ("CGA3E2X7R1H104K080AE", "TDK Corporation")}
 BULK = ("1000u 35V", "Capacitor_THT:CP_Radial_D12.5mm_P5.00mm", "EKYA350ELL102MK20S", "Chemi-Con")
-FILM = ("4.7u 63V film", "Capacitor_THT:C_Rect_L7.2mm_W11.0mm_P5.00mm_FKS2_FKP2_MKS2_MKP2", "MKS2C044701O00KSSD", "WIMA")
 _COILS = {("10u", "Inductor_SMD:L_Bourns_SRP5030T"): ("SRP5030T-100M", "Bourns Inc."),
           ("2.2u", "Inductor_SMD:L_Bourns_SRP5030T"): ("SRP5030T-2R2M", "Bourns Inc."),
           ("22u", "Inductor_SMD:L_Bourns_SRP6060FA"): ("SRP6060FA-220M", "Bourns Inc.")}
@@ -232,7 +231,7 @@ def resistor_mpn(value: str, footprint: str, tolerance: str = "1%") -> str:
     code = hub_common._r_code(value)
     if tolerance == "0.1%":
         return {R0603: "RT0603BRD07{}L"}[footprint].format(code)
-    return {R0603: "RC0603FR-07{}L", R0402: "RC0402FR-07{}L", "Resistor_SMD:R_1206_3216Metric": "RC1206FR-07{}L", R2010: "RC2010FK-07{}L", R2512: "CRM2512-FX-{}ELF"}[footprint].format(code.ljust(4, "0") if footprint == R2512 else code)  # Bourns writes four signs
+    return {R0603: "RC0603FR-07{}L", R0402: "RC0402FR-07{}L", "Resistor_SMD:R_1206_3216Metric": "RC1206FR-07{}L", R2010: "RC2010FK-07{}L", R2512: "CRM2512-FX-{}ELF"}[footprint].format(code.removeprefix("0").ljust(4, "0") if footprint == R2512 else code)  # Bourns writes four signs: 1R00, R510
 
 
 class BoxSheet(hub_common.Sheet):
@@ -295,6 +294,10 @@ class BoxSheet(hub_common.Sheet):
         """A Schottky that catches a lead's swing under 0 V."""
         return self.bought("Device", "D_Schottky", "PMEG6030EP", {"1": net, "2": "GND"}, "Diode_SMD:D_SOD-128", "D", "PMEG6030EP", "Nexperia USA Inc.")
 
+    def ahead(self, a: str, b: str) -> str:
+        """A Schottky in the way: what stands behind it keeps its charge while a short empties the supply before it."""
+        return self.bought("Device", "D_Schottky", "PMEG6030EP", {"1": b, "2": a}, "Diode_SMD:D_SOD-128", "D", "PMEG6030EP", "Nexperia USA Inc.")
+
     def esd(self, a: str, b: str, to: str) -> str:
         """TI's two 24 V static clamps in one SOT-23, right at a connector: 3 pF, so no edge notices them."""
         return self.own(hub_lib.ESD2CAN24, {"1": a, "2": b, "3": to}, "ESD2CAN24DBZRQ1", "Texas Instruments")
@@ -337,24 +340,32 @@ class BoxSheet(hub_common.Sheet):
         self.c("100n", "+3V3", "GND")
         return ref
 
-    def switch(self, vin: str, on: str, out: str, flag_n: str, limit: str, latch: str = "") -> str:
+    def switch(self, vin: str, on: str, out: str, flag_n: str, limit: str, latch: str = "", lifted: bool = False) -> str:
         """TPS1H200A: high-side switch that limits at 2000 / R amperes (+-15 %) and tries again each second; with
-        `latch`, a capacitor, it holds for 322 ms per uF, then stays off until its input has been low. Its input has a pull-down inside."""
+        `latch`, a capacitor, it holds for 322 ms per uF, then stays off until its input has been low. Its input has a pull-down inside.
+        `lifted`: where a short can pull the supply under 0 V, TI's network in the ground pin, 1 k beside a diode, and 10 k in both inputs; so the chip bears -36 V."""
         cl = f"{out}_CL"
-        ref = self.own(TPS1H200A, {"8": vin, "1": on, "2": "+5V", "5": f"{out}_RETRY", "4": cl, "7": out, "3": flag_n, "6": "GND", "9": "GND"},
+        ground, awake = "GND", "+5V"
+        if lifted:
+            ground, awake = f"{out}_LIFT", f"{out}_AWAKE"
+            self.r("1k", ground, "GND")
+            self.flag(ground)
+            self.bought("Device", "D_Schottky", "PMEG6030EP", {"1": "GND", "2": ground}, "Diode_SMD:D_SOD-128", "D", "PMEG6030EP", "Nexperia USA Inc.")
+            self.r("10k", "+5V", awake)
+            self.r("10k", on, f"{out}_ASK")
+            on = f"{out}_ASK"
+        ref = self.own(TPS1H200A, {"8": vin, "1": on, "2": awake, "5": f"{out}_RETRY", "4": cl, "7": out, "3": flag_n, "6": ground, "9": ground},
                        "TPS1H200AQDGNRQ1", "Texas Instruments")
-        self.c(latch, f"{out}_RETRY", "GND") if latch else self.r("100k", "+5V", f"{out}_RETRY")
-        self.r(limit, cl, "GND")
+        self.c(latch, f"{out}_RETRY", ground) if latch else self.r("100k", "+5V", f"{out}_RETRY")
+        self.r(limit, cl, ground)
         self.r("10k", "+3V3", flag_n)
         return ref
 
-    def damper(self, net: str, name: str, ohms: str, strands: int = 2) -> None:
-        """What keeps a lead's swing down: film behind a resistor, 2.35 uF a strand of two in series."""
+    def damper(self, net: str, name: str, ohms: str, pairs: int) -> None:
+        """What keeps a lead's swing down: pairs of 4.7 uF, 1.6 uF left of each at 24 V, behind one resistor. Ceramic, since a plug may be reversed."""
         self.r(ohms, net, name, R2010)
-        for _ in range(strands):
-            mid = self.middle(name)
-            for a, b in ((name, mid), (mid, "GND")):
-                self.bought("Device", "C", FILM[0], {"1": a, "2": b}, FILM[1], "C", FILM[2], FILM[3])
+        for _ in range(pairs):
+            self.c24("4.7u 50V soft", name, "GND", C1206)
 
     def xh(self, value: str, nets: tuple[str | None, ...]) -> str:
         n = len(nets)

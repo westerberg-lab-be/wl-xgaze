@@ -79,6 +79,7 @@ def eye(s: BoxSheet) -> None:
     s.r("8.2k", "E15V_ON", "GND")
     s.switch("+15V", "E15V_ON", "E15V_SW", "E15_FLT_N", "1.65k", latch="470n")
     s.r("4.7k", "E15V_SW", "GND")
+    s.below("E15V_SW")  # a short in the wire to the limit's board would pull it to -50 V, and a gate in the plate's sheet hangs on it
     divider(s, "E15V_SW", "100k", "22k", "E15V_SEEN")
     s.r01("10k", "+3V3", "DRIVER_TEMP")  # warns before the driver's 40 C; an open lead reads as "cold beyond belief"
     s.c("100n", "DRIVER_TEMP", "GND")
@@ -134,7 +135,7 @@ def behavior(s: BoxSheet, b: str) -> None:
     s.newline()
     s.and2(f"{p}_SUPPLY", "GUARD_BB", f"{p}_SW_ON")
     s.r("8.2k", f"{p}_SW_ON", "GND")
-    s.switch("+24V_LM", f"{p}_SW_ON", f"{p}_SW24V", f"{p}_SW_FLT_N", "1k", latch="100n")  # 2.0 A: above any limit that may be set below
+    s.switch("+24V_LM", f"{p}_SW_ON", f"{p}_SW24V", f"{p}_SW_FLT_N", "1k", latch="100n", lifted=True)  # 2.0 A: above any limit that may be set below
     s.c24("1u 50V soft", f"{p}_SW24V", "GND", C0805)  # the limiter asks for 0.1 uF at each side
     s.bought("Power_Management", "TPS26600RHF", "TPS26600RHF",
              {**{str(n): None for n in (*range(1, 8), 11, 16, 21)}, "8": f"{p}_SW24V", "9": f"{p}_SW24V", "10": "GND", "12": "GND", "13": "GND", "14": None,
@@ -142,10 +143,13 @@ def behavior(s: BoxSheet, b: str) -> None:
              "Package_DFN_QFN:Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm_ThermalVias", "U", "TPS26600RHFR", "Texas Instruments",
              note="MODE at 0 V: holds the limit; UVLO and OVP at 0 V: its own 15 V and 33 V. The 1 uF at dVdT sets the start: X7R, 10 % or better")
     s.c24("1u 50V soft", f"{p}_OUT24V", "GND", C0805)
-    # A short in the lead swings it under 0 V, and the limiter's output bears -0.3 V: a Schottky at the plug, 1 Ohm, and one at the chip.
-    s.r("1", f"{p}_OUT24V", f"{p}_24V", R2512)
-    s.below(f"{p}_OUT24V")
-    s.below(f"{p}_24V")
+    # A short in the lead swings it under 0 V, and the limiter's output bears -0.3 V: two Schottkys at the plug, 1 Ohm, and two at the chip.
+    # Two resistors, so that one can be bridged: 0.4 V more for the lamp (it asks for 21 V), and -0.32 instead of -0.28 V at the chip.
+    s.r("0.51", f"{p}_OUT24V", f"{p}_R24V", R2512)
+    s.r("0.51", f"{p}_R24V", f"{p}_24V", R2512)
+    for net in (f"{p}_OUT24V", f"{p}_24V"):
+        s.below(net)
+        s.below(net)
     s.flag(f"{p}_24V")
     s.r("13k", f"{p}_ILIM", "GND", "Resistor_SMD:R_1206_3216Metric")
     s.c("1u", f"{p}_DVDT", "GND")  # sets the slope of the start: X7R, 10 % or better

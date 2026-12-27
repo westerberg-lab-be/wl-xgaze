@@ -18,7 +18,7 @@ maker's page. Stock is DigiKey's on 2026-12-27; "not read" means that the figure
 | **TI TPS26631RGER** ([SLVSE94G](https://www.ti.com/lit/ds/symlink/tps2663.pdf)) | Electronic fuse: on between two voltages, current limit, tries again by itself | 4.5 to 60 V; thresholds 1.176 to 1.224 V; limit 18/R(kΩ) A, ±7 %; opens 8.5 to 14 µs after a high voltage | 1,258 | M: TI gives its model on request only ([its forum](https://e2e.ti.com/)) |
 | **TI CSD19537Q3** ([sheet](https://www.ti.com/lit/ds/symlink/csd19537q3.pdf)) and **onsemi BSS138** ([sheet](https://www.onsemi.com/pdf/datasheet/bss138-d.pdf)) | Outer transistor and its driver: block a reversed supply | 100 V, 12 mΩ | not read | |
 | **Chemi-Con EKYA350ELL102MK20S**, 1000 µF, 35 V, two in series with 22 kΩ across each | Hold the 24 V, take the energy of a switched load: 500 µF together | either stands 24 V alone; 35 mΩ, 1.9 A of ripple, 0.01 CV of leakage ([its series' sheet](https://www.chemi-con.co.jp/products/relatedfiles/capacitor/catalog/KYALL-e.PDF), read 2026-12-27) | 260 | M |
-| **WIMA MKS2C044701O00KSSD**, 4.7 µF, 63 V, polyester film, 10 %, twelve ([WIMA's table](https://www.wima.de/wp-content/uploads/media/e_WIMA_MKS_2.pdf), read 2026-12-27) | Two dampers of strands of two in series: two behind 1.5 Ω (input), four behind 0.51 Ω (behind the hand switch): keep the leads' swing off the chips. Film, since a plug may be reversed | 11 × 18 × 7.2 mm, legs 5 mm; 5 V/µs allowed, 3.8 at most (SIMULATED); that a dealer sells this very ending is UNVERIFIED | not read | |
+| **Vishay WSL2512R0220FEA** ([sheet](https://www.vishay.com/docs/30100/wsl.pdf), not read) | 22 mΩ between the bulk capacitors and the wires to the hand switch: a pinched wire then can't pull the electronic fuse's output under 0 V (section 14) | 1 W; it takes 0.25 W with everything on. What it bears in a short's 20 µs is UNVERIFIED | not read | |
 | **TI TPS1H200AQDGNRQ1**, two more | A limit of its own ahead of each converter: 0.61 A for 5 V, 1.33 A for 15 V | section 5 | 42,867 | |
 
 **What it does.** COMPUTED from the dividers (0.1 % resistors, Yageo RT) and the chip's limits over temperature: on at 21.2 to 22.0 V, off again at 19.6 to 20.7 V; off above 26.3 to 27.4 V, back at 24.4 to 25.7 V. SIMULATED (`hardware/spice/box_input.py`, our own model of the chip):
@@ -30,8 +30,8 @@ maker's page. Stock is DigiKey's on 2026-12-27; "not read" means that the figure
 | slowly up to 30 V | 27.2 V at most, then off |
 | 0 to −24 V, plug reversed | nothing; 0.24 mA flow through the dividers |
 | **a failed brick:** 24 V jumps to 45 V, in 10 µs to 100 ms | **27.2 V at most; above 25 V for 12 ms at most if it jumps within 10 ms, 49 ms if it creeps up in 100**, then off. The 45 V stand at the chip, which bears 60 for good and 67 at the very most |
-| 24 V plugged in live, leads of 1 to 6 µH, either way round | the chip sees 33 V at most, for microseconds (50 without the damper) |
-| the chip opens on a dead short | 56.4 V at the chip, for microseconds, every tolerance at its worst (65.8 without the damper) |
+| 24 V plugged in live, leads of 1 to 6 µH, either way round | the chip sees 36 V at most, for microseconds (50 without the damper) |
+| the chip opens on a dead short | 49.3 V at the chip, for microseconds, every tolerance at its worst (65.8 without the damper) |
 
 ### A camera never gets 30 V
 
@@ -73,7 +73,7 @@ Most heat in one part, COMPUTED for a brick at 24.7 V and every limit at its hig
 | (c) 5 V and 3.3 V | 0.70 A of 24 V | 17 W | converter, MCU |
 
 - (a) can't come down on this board, only with a limit in the brick or a smaller brick: 125 W gives about 129.
-- **The price of two clamps in series:** they begin at 53 to 59 V instead of 31. So a damper of film stands beside them (section 14).
+- **The price of two clamps in series:** they begin at 53 to 59 V instead of 31. So a damper stands beside them (section 14).
 - **The first failure of a pair goes unnoticed.** Nothing measures the point between the two.
 - **Placement:** the two ceramics of a pair at right angles to each other, so that one bend is unlikely to crack both (advice of Samsung's engineers in an article at Arrow, "MLCC failsafe strategy", **read only through a search summary**), out of the board's corners, 10 mm from screws, edges and sockets where there is room, never under 5.
 - That the closed metal case would hold a flame inside is UNVERIFIED.
@@ -145,7 +145,7 @@ The camera is **not in series production yet**: every figure of it may change, a
 | Part | What it does | Figures relied on | Stock | Misses |
 |---|---|---|---|---|
 | **TI TPS1H200AQDGNRQ1**, eight ([SLVSEE0E](https://www.ti.com/lit/ds/symlink/tps1h200a-q1.pdf)) | Each camera's switch, current limit and flag | 4 to 40 V; 0.8 V × 2500 / R; set to 0.50 A ±20 %; 40 ms on, 1 s off in a short | 42,867 | |
-| **Bourns CRM2512-FX-22R0ELF**, two for each camera, and **CRM2512-FX-1R00ELF**, one for each behavior lamp ([sheet](https://www.bourns.com/docs/product-datasheets/crm-fx.pdf), not read) | 12 Ω against the swing of a camera plugged in live, 1 of them ahead of its switch (Yageo RC2010); 1 Ω in a lamp's output | 2 W, 1 %; the stock is the 24 Ω type's, these two are not read | 6,989 | |
+| **Bourns CRM2512-FX-22R0ELF**, two for each camera, and **CRM2512-FX-R510ELF**, two for each behavior lamp ([sheet](https://www.bourns.com/docs/product-datasheets/crm-fx.pdf), not read) | 12 Ω against the swing of a camera plugged in live, 1 of them ahead of its switch (Yageo RC2010); 2 × 0.51 Ω in a lamp's output, 0.5 W each at 0.98 A | 2 W, 1 %; the stock is the 24 Ω type's, these two are not read | 6,989 | |
 | **Vishay SMAJ26A-E3/61**, **SMAJ5.0A-E3/61**, **SMAJ6.0A-E3/61** ([sheet](https://www.vishay.com/docs/88390/smaj50a.pdf)) | Clamps at the supply and the lines | | not read | |
 | **TI SN74LVC8T245PWR**, two ([sheet](https://www.ti.com/lit/ds/symlink/sn74lvc8t245.pdf)) | 3.3 V to 5 V, four triggers and four barcodes each | 32 mA a line, 100 mA a package | not read | |
 | **Bourns MF-NSMF005/60X-2** ([sheet](https://www.bourns.com/docs/product-datasheets/mfnsmf.pdf)) | Resettable fuse in every line that leaves | holds 0.05 A, trips at 0.15 A, 60 V, 2.8 to 20 Ω | 1,390 | M |
@@ -297,7 +297,7 @@ Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; powe
 | **TI TLV9061IDBVR** ([sheet](https://www.ti.com/lit/ds/symlink/tlv9061.pdf)) | The level's follower, from those 5.000 V, so never above them | rail to rail | not read | |
 | **TI TPS26600RHFR**, two ([SLVSDG2](https://www.ti.com/lit/ds/symlink/tps2660.pdf)) | Each behavior lamp's current limit: holds, does not trip | 12 / R(kΩ) A, one resistor of size 1206 for each lamp, changed by hand: 40.2 k is 0.30 A, 13 k 0.92, 8.06 k 1.49; reads the current back, 72 to 85 µA/A | **0 now**, 2,905 expected 29 December | **D for now** |
 | **TI TPS1H200AQDGNRQ1**, four more | Way B of each lamp, and of the motors | see section 5 | 42,867 | |
-| **Nexperia PMEG6030EP** (order as PMEG6030EP,115), four ([Nexperia](https://www.nexperia.com/product/PMEG6030EP); its sheet refused us, figures from a search summary of it) | Schottky at a lamp's plug and at its limiter: catches a shorted lead's swing under 0 V | 60 V, 3 A, 0.46 V typical and 0.53 at most at 3 A | not read | |
+| **Nexperia PMEG6030EP** (order as PMEG6030EP,115), fifteen ([Nexperia](https://www.nexperia.com/product/PMEG6030EP); its sheet refused us, figures from a search summary of it) | Schottky at a lamp's plug and at its limiter: two and two, catch a shorted lead's swing under 0 V; one at the eye lamp's 15 V; one before each converter's filter; one in the ground of each switch behind the hand switch | 60 V, 3 A, 0.46 V typical and 0.53 at most at 3 A | not read | |
 | **Bourns MF-NSMF012-2** | The 15 V for the limit board's latch | holds 0.12 A, 30 V | 98,866 | M |
 | **JST B2B-XH-A**, **B4B-XH-A**, **B5B-XH-A**, **B10B-XH-A** ([DigiKey](https://www.digikey.com/en/products/detail/jst-sales-america-inc/B4B-XH-A/1651047)) | Plugs inside the box, each another number of contacts | 3 A, 250 V | 66,034 (4 contacts) | M |
 | **Phoenix 1803280** (3 poles) | The eye lamp's pair from the limit board to the plate's plug | 8 A, UNVERIFIED | not read | M |
@@ -394,34 +394,58 @@ Two in series have half the capacitance. So each pair was gone through once more
 
 | Pair | Left, together | Also holds | Before | Now |
 |---|---|---|---|---|
-| Input, 2 × 1 µF | 0.33 µF; 0.2 taken at 60 V | the lead's swing: plugged in live, and the chip opening on a dead short | 65.8 V against 67 with every tolerance at its worst | **damper added: 56.4 V**; plugged in live 32.6 V |
+| Input, 2 × 1 µF | 0.33 µF; 0.2 taken at 60 V | the lead's swing: plugged in live, and the chip opening on a dead short | 65.8 V against 67 with every tolerance at its worst | **damper added, four pairs of 4.7 µF behind 1 Ω: 49.3 V**; plugged in live 35.9 V |
 | Bulk, 2 × 1000 µF | 400 to 600 µF | every branch's load dropping off, the converters' ripple | enough | the same |
 | Beside it, 2 × 4.7 µF | 1.6 µF | nothing alone; the bulk does | enough | the same |
-| Each camera's switch, 2 × 100 nF | 0.033 µF | the spike when the switch ends a short | **93 V against 42** at 50 A | **2 × 1 µF behind 1 Ω: 31.6 V** at 100 A and 280 nH |
-| Behind the hand switch | there was none | closing the switch; a short at a lamp's, the motors' or the 15 V converter's switch, through 0.2 to 1 µH of wire | nothing held it | **two pairs of 4.7 µF and a damper of 9.4 µF behind 0.51 Ω: 35.9 V closing, 34.8 V short** (38 V at 2 µH) |
-| Motors' switch, 2 × 100 nF | 0.033 µF | the relay closing; the switch ending a short | **53 V against 42** | **two pairs of 4.7 µF: 35.8 V and 34.3 V** |
+| Each camera's switch, 2 × 100 nF | 0.033 µF | the spike when the switch ends a short | **93 V against 42** at 50 A | **2 × 1 µF behind 1 Ω: 31.7 V** at 100 A and 280 nH |
+| Behind the hand switch | there was none | closing the switch; a short at a lamp's, the motors' or the 15 V converter's switch, through 0.2 to 1 µH of wire | nothing held it | **two pairs of 4.7 µF and a damper of six more behind 0.51 Ω: 35.1 V closing, 34.9 V short** (37.1 V at 2 µH) |
+| Motors' switch, 2 × 100 nF | 0.033 µF | the relay closing; the switch ending a short | **53 V against 42** | **two pairs of 4.7 µF: 35.9 V and 34.4 V** |
 | Lamp limiter, before and behind it, 2 × 1 µF each | 0.33 µF | the limiter opening, which its own switch's 0.2 Ω damps; it stands 62 V | enough: not above the 39 V ahead of it | the same |
 | Converters, 3 × (2 × 4.7) and 2 × (2 × 1 µF) each | 5.4 µF | the ripple: about 0.1 V at 1 MHz (COMPUTED); 2.2 µH before them | enough | the same |
 
 - **How the bulk pair shares the voltage** (COMPUTED): one leaks the most its sheet allows, 350 µA, the other nothing, resistors 5 % apart: 18.2 and 9.2 V at 27.4 V. While it charges, 20 % apart: 16.4 V. Each is made for 35 V.
-- **A 48 V brick plugged in live**, at 49.4 V, clamps at their highest and 0.3 to 8 µH: 60.3 V at the chip, which stands 67 (SIMULATED); 62.6 V without the damper. The 63 V film parts share it. It stays outside what the box is made for.
+- **A 48 V brick plugged in live**, at 49.4 V, clamps at their highest and 0.3 to 8 µH: 61.0 V at the chip, which stands 67 (SIMULATED); 62.6 V without the damper. It stays outside what the box is made for.
+- **Why 37.1 V at 2 µH stays, over the 35.7 V of the margin below:** it needs a failing supply (27.4 V), a dead short or a closing contact, and wires four times as long as they are, all at once. It is still 5 V under what the chip stands.
+- **Why the dampers are ceramic:** film of 4.7 µF and 63 V was drawn first; no dealer was found that sells the very part (27 December). Pairs of the 4.7 µF already on the board do as well or better. A plug may be reversed, so no electrolytic.
 - **Margin:** 15 % under 42 V is 35.7 V. The table keeps it at the inductance expected, to 0.2 V, and that at 27.4 V, which only a failing brick gives.
 - **Before** (one pair a camera and nothing ahead) 42 V was reached at about 55 A, or at 80 nH with 50 A. Now 1 Ω bounds the current to 27 A.
 - **To measure on the first board** (Task 29): a dead short at each switch, with a scope at its supply pin, and at a lamp's socket with a scope at the limiter's output.
 
-### Outputs with a lead: the other direction
+### Under 0 V: outputs, and every supply
 
-A shorted lead swings its output **under** 0 V. SIMULATED (`hardware/spice/outputs.py`), 0.05 to 5 µH, the short let go at any moment or never, the lamp's own input as designed on 27 December:
+A shorted lead swings its output **under** 0 V, and a short that empties a supply swings that too. SIMULATED (`hardware/spice/outputs.py`, `supplies.py`): 0.03 to 5 µH, 20 and 100 A let through, the short let go at any moment or never; each wire that leaves the 24 V side, the hand switch's two as well. "As drawn before" is the board without what is named under "by".
 
-| Output | May see | Highest | Lowest |
-|---|---|---|---|
-| Behavior lamp, TPS26600's OUT | −0.3 to 62 V | 27.6 V, also with the lead pulled at 0.8 A, plugged in live, or without a lamp | **−3.8 V as drawn before; −0.32 V now**, by a Schottky at the plug, 1 Ω, and a Schottky at the chip |
-| Camera, TPS1H200A's OUT | 42 V; its table gives no limit below, and it has a clamp of its own for inductive loads | near its supply: 11 Ω stand between it and the plug's clamp | the same 11 Ω, so 2.5 A at most |
-| Eye lamp's 15 V, the same chip | the same | near 15 V; the wire stays in the case | the chip's own clamp |
-| Motors | | no 24 V leaves the box; the motors' leads hang on their controllers | |
+| Chip on the 24 V side | It bears | Highest seen, and when | Lowest seen, and when | By |
+|---|---|---|---|---|
+| TPS26631, input (IN_SYS) | −60 to 67 V; 75 for 10 ms | 49.3 V, opening on a dead short; 61.0 V, a 48 V brick plugged in | −24 V, plug reversed; else above 0 | damper |
+| TPS26631, output | −0.3 to 67 V | 27.4 V | **+0.2 V**, a pinched wire to the hand switch (−3.2 as drawn before) | 22 mΩ |
+| 5 V converter's switch, TPS1H200A | supply 42 V for 400 ms | 32.7 V, its own short, 20 nH; 39.3 at 40 nH, so it stands beside the bulk pair | +0.2 V | the same |
+| Each camera's switch, TPS1H200A | the same | 31.7 V, its lead shorted | supply +0.2 V; output −1.0 V, for which the sheet names no limit | 1 Ω and 11 Ω |
+| Switches of the lamps and the 15 V converter | 42 V; **−36 only with TI's network in the ground pin** | 35.1 V, hand switch closed; 37.1 at 2 µH | −7.4 V, a pinched wire from the hand switch | network added |
+| Motors' switch | the same | 35.9 V, relay closed | −22 V, the same pinch | network added |
+| Lamps' limiter, TPS26600, input | −60 to 62 V; 70 for 10 ms | under the 37.1 V ahead of it | −6.1 V, the same | |
+| The same, output | −0.3 to 62 V | 27.4 V, also with the lead pulled at 0.8 A | **−0.28 V**, lamp's lead shorted (−3.8 as drawn before); −0.8 V in the case below | 1 Ω, two Schottkys at each end |
+| Both LMR36015S, input | −0.3 to 66 V | under 55 V: twice the supply, if the filter weren't damped at all (COMPUTED) | **+5.3 V** (−19 and −22 as drawn before) | Schottky before the filter |
+| REF5050 and the eye lamp's switch, on 15 V | −0.3 to 18 V; 42 V | 15 V | +11.7 V, the 15 V wire shorted | |
+| Eye lamp's switch, output | no limit named; a gate behind 10 kΩ hangs on it, ±20 V | 17.7 V | −3.5 V (−50 without) | Schottky |
+| Three Tic T500 | 4.5 to 35 V, reversed as well ([Pololu's guide](https://www.pololu.com/docs/0J71/all), 2026-12-28) | 27.4 V in use | they follow the motors' supply, −22 V | |
 
-- **−0.32 V is 0.02 past the chip's limit** and lasts microseconds. No diode holds −0.3 V at amperes; TI's own remedy is one Schottky (SLVSDG2, 11.1). 2 Ω instead of 1 give −0.28 V and cost the lamp 2 V at full current instead of 1.
-- The rows of the camera and the 15 V are COMPUTED from the parts in the way, not simulated.
+- **What stays open:** a hard short right at the board's own terminals behind the hand switch, under 0.3 µH, not in the wire. There the supply falls faster than the limiter blocks the way back (1.5 µs typical by its sheet, 3 taken), and its output sees −0.8 V for under 2 µs. The limiter could be harmed; the lamp's switch before it, 2.0 A, still holds and goes dark for good. After any short there: measure the limit again.
+- **What happens in the limiter at −0.3 V:** a chip has a diode from its ground to each such pin. At −0.28 V that diode, if it is an ordinary one, passes nanoamperes cold and some tens of microamperes at 125 °C (an ASSUMPTION; TI says nothing of it). Amperes flow in the Schottkys. The figure rests on our model of the PMEG6030EP, whose sheet we could not open: 0.1 V more in the diode is 0.1 V more at the pin. To measure on the first board.
+- **A clamp to 0 V on these supplies was left out:** a single part across 24 V could half short and heat with the whole input's power.
+- **For the layout:** the ground pads of the four switches with TI's network aren't on 0 V. Each needs copper of its own for its heat, 0.4 W at 0.98 A and hot.
+
+### What reaches a behavior lamp
+
+The lamp's design asks for 21 V at its own end of the lead at 0.8 A, and never under 19. COMPUTED with the brick 3 % low and every chip at the most its sheet gives when hot, 5 m of 0.5 mm²:
+
+| Resistor in the output | Both lamps, no cameras | Everything on | The other lamp, the motors and a camera start together | Lowest at the limiter |
+|---|---|---|---|---|
+| 2 Ω | 20.4 V | 19.8 V | 19.3 V | −0.25 V |
+| **2 × 0.51 Ω, as drawn** | **21.2 V** | **20.6 V, 0.4 short** | 20.1 V | −0.28 V |
+| one of them bridged | 21.6 V | 21.0 V | 20.5 V | −0.32 V |
+
+**2 Ω and 21 V exclude each other, with any lead:** it would take more than the lead's own 0.3 V. **Least cross-section of the lamp's lead: 0.5 mm² (AWG 20), 5 m at most.** 1 mm² gives 0.15 V more, so no lead alone closes the last 0.4 V.
 
 ## 15. UNVERIFIED, all in one place
 
@@ -438,3 +462,4 @@ A shorted lead swings its output **under** 0 V. SIMULATED (`hardware/spice/outpu
 11. Whether the driver's compartment stays as cool as computed, and what noise leaves its vents.
 12. The advice on pairs at right angles, read through a search summary only.
 13. How a Tic T500 behaves with a missing 5 V on its serial line, and its height with parts (from Pololu's drawing).
+14. What a PMEG6030EP drops at 0.1 to 30 A; what the 22 mΩ and the 0.51 Ω bear for microseconds; TPS26600's 1.5 µs is a typical figure.

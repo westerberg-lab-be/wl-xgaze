@@ -4,7 +4,7 @@ closes on them.
 The chip (TPS1H200A) stands 42 V at its supply pin for up to 400 ms (TI SLVSEE0E, 5.1). It opens "typically" in less than 1 us, and its sheet doesn't
 give the current it lets through until then, so that is a parameter here: it conducts like 0.15 Ohm up to `most` amperes, for 1 us. SIMULATED in
 ngspice, with typical shapes: one inductance from the bulk capacitors to the chip, one pair of ceramics at what is left of them, and where there is
-one a damper of film and a resistor. The bulk pair is a stiff source behind 60 mOhm (its impedance is UNVERIFIED).
+one a damper, more such pairs behind a resistor. The bulk pair is a stiff source behind 60 mOhm (its impedance is UNVERIFIED).
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ Ls a lm 0.5u ic=0
 Cl lm cl 3.17u ic={VOLTS}
 Rcl cl 0 10m
 Rd lm d 0.51
-Cd d 0 8.46u ic={VOLTS}
+Cd d 0 9.5u ic={VOLTS}
 Lb lm m0 {henry} ic=0
 Rb m0 m 20m
 Cp m c {pair} ic={rest}

@@ -71,8 +71,8 @@ Klc Lc1 Lc2 0.946
 Rl1 f sys 50k
 Cin sys cin 0.33u
 Rcin cin 0 20m
-Rd sys d 1.5
-Cd d 0 4.7u
+Rd sys d 1
+Cd d 0 6u
 * dividers
 Ru1 sys uv {v.uvlo[0]}
 Ru2 uv 0 {v.uvlo[1]}
@@ -113,11 +113,11 @@ Bload out 0 I = V(out)/10k + 0.5*(1+tanh(4*(V(out)-18)))*V(out)/{load}
 """
 
 
-def after_a_short(lead: float, volts: float = 27.4, clamp: float = 59.5, ceramic: float = 0.2e-6, damper: float = 4.2e-6, plugged: bool = False) -> str:
+def after_a_short(lead: float, volts: float = 27.4, clamp: float = 59.5, ceramic: float = 0.2e-6, damper: float = 3.8e-6, ohm: float = 1.0, plugged: bool = False) -> str:
     """The input's node when the chip has just opened on a dead short: the lead's current has nowhere to go but the damper and the clamps.
 
     Everything at its worst: the supply just under the cut-off, the clamps' highest breakdown (2 x 29.5 V) at 45 C, the ceramic pair at 60 V, the
-    film 10 % low, the choke's leakage of 0.95 uH in the lead's way. The chip opens at three times its highest limit and 1 us later (typical, by its
+    damper's four pairs at 50, the choke's leakage of 0.95 uH in the lead's way. The chip opens at three times its highest limit and 1 us later (typical, by its
     sheet). With `plugged` the same circuit from rest: a plug pushed in live.
     """
     total = lead + 0.95e-6
@@ -128,7 +128,7 @@ Rs src a 60m
 Ls a sys {total} ic={amps}
 Cin sys cin {ceramic} ic={rest}
 Rcin cin 0 20m
-Rd sys d 1.5
+Rd sys d {ohm}
 Cd d 0 {damper} ic={rest}
 Dt1 sys m1 tvs
 Dt2 0 m1 tvs

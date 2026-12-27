@@ -24,7 +24,7 @@ cut-off is at 27.6 V at most; until the chip has opened, 12.8 A for 14 us lift t
 
 from __future__ import annotations
 
-from box_lib import C0603, C0805, C1206, C1210, BULK, LMR36015S, M12L, SWITCH, CHOKE, BoxSheet
+from box_lib import C0603, C0805, C1206, C1210, BULK, R2512, LMR36015S, M12L, SWITCH, CHOKE, BoxSheet
 
 TITLE = "power"
 FILE = "power.kicad_sch"
@@ -76,8 +76,8 @@ def build(s: BoxSheet) -> None:
     s.tvs("D_TVS", "24V_IN", mid, "5.0SMDJ24CA")  # each stands 24 V alone, so one may fail; together they begin at 53.4 V, and the chip stands 67
     s.tvs("D_TVS", mid, "GND", "5.0SMDJ24CA")
     s.c24("1u 50V soft", "24V_IN", "GND", C0805)
-    # Since the clamps begin late, this keeps the lead's swing off the chip when it opens on a dead short. Film, since a plug may be reversed.
-    s.damper("24V_IN", "24V_DAMP", "1.5")
+    # Since the clamps begin late, this keeps the lead's swing off the chip when it opens on a dead short.
+    s.damper("24V_IN", "24V_DAMP", "1", 4)
     s.bought("Transistor_FET", "Q_NMOS_SSSGD_AvalancheRated", "CSD19537Q3",
              {"1": "24V_IN", "2": "24V_IN", "3": "24V_IN", "4": "IN_BGATE", "5": "24V_FET"},
              "Package_SON:VSON-8_3.3x3.3mm_P0.65mm_NexFET", "Q", "CSD19537Q3", "Texas Instruments")
@@ -114,8 +114,12 @@ def build(s: BoxSheet) -> None:
     s.note("THE HAND SWITCH (welfare items 2 and 4): the lamps' and the motors' 24 V passes it. Its second contact tells the MCU:",
            "closed = on, so a broken wire reads off. V24_LM_SENSE sees the branch itself: 24 V there while the contact says off",
            "is a welded switch. Neither can feed power back: 150k and 10k.")
-    header(s, 4, "HAND SWITCH", {"1": "+24V", "2": "+24V_LM", "3": "HANDSW_ON_N", "4": "GND"})
-    s.own(SWITCH, {"1": "+24V", "2": "+24V_LM", "3": "HANDSW_ON_N", "4": "GND"}, "S6A", "NKK Switches",
+    header(s, 4, "HAND SWITCH", {"1": "24V_HS", "2": "+24V_LM", "3": "HANDSW_ON_N", "4": "GND"})
+    # A pinched wire empties 400 uF through the wire's own inductance, and that would end at -3 V; the electronic fuse's output bears -0.3. These 22 mOhm
+    # stand between, so it stays above 0. They cost the lamps 75 mV.
+    s.bought("Device", "R", "22m", {"1": "+24V", "2": "24V_HS"}, R2512, "R", "WSL2512R0220FEA", "Vishay Dale")
+    s.flag("24V_HS")
+    s.own(SWITCH, {"1": "24V_HS", "2": "+24V_LM", "3": "HANDSW_ON_N", "4": "GND"}, "S6A", "NKK Switches",
           note="NOT FINAL; on the case, by wires")
     s.r("10k", "+3V3", "HANDSW_ON_N")
     s.r("150k", "+24V_LM", "V24_LM_SENSE")
@@ -125,18 +129,23 @@ def build(s: BoxSheet) -> None:
     # The wires to the hand switch and back: closing it, or a short that a chip ends, would swing the branch over the 42 V its chips stand.
     for _ in range(2):
         s.c24("4.7u 50V soft", "+24V_LM", "GND", C1206)
-    s.damper("+24V_LM", "24V_LM_DAMP", "0.51", 4)
+    s.damper("+24V_LM", "24V_LM_DAMP", "0.51", 6)
     s.flag("+24V_LM")
     s.newline()
 
     # A limit of their own for both converters: a part in them that half shorts gets 17 or 37 W at most, not the whole input's.
     s.switch("+24V", "+24V", "24V_S5", "B5_FLT_N", "3.3k")  # 0.61 A; it needs 0.3
     s.tp("B5_FLT_N")
-    s.switch("+24V_LM", "+24V_LM", "24V_S15", "B15_FLT_N", "1.5k")  # 1.33 A; it needs 0.9
+    s.switch("+24V_LM", "+24V_LM", "24V_S15", "B15_FLT_N", "1.5k", lifted=True)  # 1.33 A; it needs 0.9
+    # a short that empties the supply would swing the converters' input filters to -20 V, and they bear -0.3
+    s.ahead("24V_S5", "24V_D5")
+    s.ahead("24V_S15", "24V_D15")
+    s.flag("24V_D5")
+    s.flag("24V_D15")
     s.newline()
-    buck(s, "24V_S5", "24V_B5", "+5V", "24.9k", ("10u", SRP50), "22u 10V", "PG5_N")  # 5.02 V
+    buck(s, "24V_D5", "24V_B5", "+5V", "24.9k", ("10u", SRP50), "22u 10V", "PG5_N")  # 5.02 V
     s.newline()
-    buck(s, "24V_S15", "24V_B15", "+15V", "7.15k", ("22u", SRP60), "22u 25V", "PG15_N")  # 14.99 V, behind the hand switch
+    buck(s, "24V_D15", "24V_B15", "+15V", "7.15k", ("22u", SRP60), "22u 25V", "PG15_N")  # 14.99 V, behind the hand switch
     s.newline()
     # 3.3 V: linear, 6.5 uV rms, 250 mA: the core, the receivers' pull-ups and the ADC's reference are quiet.
     s.bought("Regulator_Linear", "LP5907MFX-3.3", "LP5907MFX-3.3", {"1": "+5V", "2": "GND", "3": "+5V", "4": None, "5": "+3V3"},
