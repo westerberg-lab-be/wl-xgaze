@@ -573,7 +573,9 @@ without a control character, zeros included, and without one of those two keys t
 - `pulses_judged`: no image of its count is proven, or none of the recording if `restarts` cannot be read;
 - anything else: every row of the recording is `"not known"`.
 
-**What no reader can find.** In a recording with `closed` null there is no sum. If a byte there was damaged so that the line still reads, such as a digit of `first`, if the file was cut just at a line's end, or if the program was killed before it could write what it had found, nothing shows it.
+**What no reader can find.** In a recording that was killed (`closed` is null) a few pairs can be wrong, and nobody can tell which. This needs a damaged file, or a proof that was still to be taken back when the program stopped.
+**Where one wrong pair would matter, do not use the pairs of such recordings;** each eye is good by itself.
+The reason: with `closed` null there is no sum. If a byte there was damaged so that the line still reads, such as a digit of `first`, if the file was cut just at a line's end, or if the program was killed before it could write what it had found, nothing shows it for certain.
 Nor does anything where two lines were run together so that they still make one whole object, or the front of one, and neither of those two keys is in what is left; nor, at a `revision` higher than the reader's, where more than one byte of a name is damaged: it looks like a new event.
 That is why a pair needs a second proof of its own (below). Nothing helps where the second proof is what was damaged unseen: a digit in a line `pulses_judged`, a byte of a row, or a line `pulses_judged` that would have taken a proof back and was never written.
 
