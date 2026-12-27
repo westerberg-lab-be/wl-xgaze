@@ -327,7 +327,7 @@ class Copying {
     bool video = false;
     std::optional<Sum> said;  // as it was recorded; nothing for a file that a killed program left unfinished
     Json about;
-    std::optional<Json> described;  // its description here, as it was read; a program that was killed left none
+    std::optional<Json> described = std::nullopt;  // its description here, as it was read; a program that was killed left none
     /// Packed or as it is, what the lab's storage has it as.
     std::string stored_as() const { return video ? name.substr(0, name.size() - 5) + ".ximz" : name; }
     std::string description() const { return name.substr(0, name.size() - 5) + ".json"; }
