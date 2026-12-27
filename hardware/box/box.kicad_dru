@@ -1,5 +1,33 @@
 (version 1)
+# KiCad's report doesn't say which rules it read. This one warns on the first screw hole, so a report without it was made without this file.
+(rule "box.kicad_dru in force"
+  (condition "A.Reference == 'MH1' && A.Type == 'Pad'")
+  (constraint assertion "A.Reference != 'MH1'")
+  (severity warning))
 # The input's outer transistor: the maker's own land leaves 0.14 mm between its gate and its source.
 (rule "Q101 itself"
   (condition "A.Reference == 'Q101' && B.Reference == 'Q101'")
   (constraint clearance (min 0.13mm)))
+# The eye cameras' 0 V and ours never meet: 2 mm on every layer, planes too. Pins that join nothing don't count. Each camera's island also keeps from the other's.
+(rule "island gap"
+  (condition "A.NetClass == 'ISLAND' && B.NetClass != 'ISLAND' && B.NetName != 'unconnected-*'")
+  (constraint clearance (min 2.0mm)))
+(rule "island gap, left to right"
+  (condition "A.NetName == 'EL_*' && A.NetClass == 'ISLAND' && B.NetName == 'ER_*' && B.NetClass == 'ISLAND'")
+  (constraint clearance (min 2.0mm)))
+# Both cameras' lines and ours share the plate's plug: at its pins the gap is the plug's own, as in the cable behind it.
+(rule "at the plate's plug"
+  (condition "A.NetClass == 'ISLAND' && (A.intersectsCourtyard('J701') || B.intersectsCourtyard('J701'))")
+  (constraint clearance (min 0.3mm)))
+# The two static clamps from a camera's lines to the case: the gap inside the part is the part's own.
+(rule "clamps themselves"
+  (condition "(A.Reference == 'D608' && B.Reference == 'D608') || (A.Reference == 'D613' && B.Reference == 'D613')")
+  (constraint clearance (min 0.3mm)))
+# Lines that carry a voltage as such keep off the converters' switching copper.
+(rule "quiet lines"
+  (condition "A.NetClass == 'QUIET' && B.NetClass == 'SWITCHED'")
+  (constraint clearance (min 1.0mm)))
+# Metal of a screw's head and of a standoff: 7 mm across, 0.2 of play. Copper there could touch the case.
+(rule "under the screws"
+  (condition "A.Reference == 'MH*' && B.Type != 'Footprint'")
+  (constraint hole_clearance (min 2.2mm)))

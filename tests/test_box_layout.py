@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import json
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -72,11 +73,35 @@ def test_kicad_finds_nothing_wrong_but_the_missing_tracks(tmp_path) -> None:
     subprocess.run(["kicad-cli", "pcb", "drc", "--schematic-parity", "--format", "json", "-o", str(out), str(BOARD)], check=True, capture_output=True)
     found = json.loads(out.read_text())
     # KiCad's command line has no table of its own libraries here; five parts are on the case; a solder jumper is on no parts list
-    known = {"lib_footprint_issues", "lib_footprint_mismatch", "missing_footprint", "footprint_symbol_mismatch"}
+    loaded = [v for v in found["violations"] if v["type"] == "assertion_failure"]
+    assert len(loaded) == 1 and "box.kicad_dru in force" in loaded[0]["description"]  # KiCad has read our rules
+    known = {"assertion_failure", "lib_footprint_issues", "lib_footprint_mismatch", "missing_footprint", "footprint_symbol_mismatch"}
     left = [(v["type"], v["description"], [i["description"] for i in v["items"]]) for k in ("violations", "schematic_parity") for v in found[k] if v["type"] not in known]
     assert left == []
     assert sum(v["type"] == "missing_footprint" for v in found["schematic_parity"]) == 5
     assert found["unconnected_items"], "routed? Then this test and the README say too little"
+
+
+@pytest.mark.parametrize("rule", ["island gap", "under the screws", "quiet lines"])
+def test_the_boards_own_rules_catch_a_planted_fault(tmp_path, rule) -> None:
+    text = BOARD.read_text()
+    codes = {m[2]: m[1] for m in re.finditer(r'^\t\(net (\d+) "([^"]*)"\)', text, re.M)}
+
+    def track(net, x1, y1, x2, y2):
+        return f'\t(segment (start {x1} {y1}) (end {x2} {y2}) (width 0.2) (layer "B.Cu") (net {codes[net]}))\n'
+
+    if rule == "island gap":
+        more = track("EL_CAMGND", 150, 70, 160, 70) + track("GND", 150, 71.5, 160, 71.5)
+    elif rule == "under the screws":
+        more = track("GND", 0.8, 8.2, 9, 8.2)  # 3.1 mm from the hole's middle
+    else:
+        more = track("LEVEL_5V", 220, 50, 230, 50) + track("5V_SW", 220, 50.8, 230, 50.8)
+    end = text.rindex("\t(embedded_fonts no)")
+    (tmp_path / "box.kicad_pcb").write_text(text[:end] + more + text[end:])
+    for f in ("box.kicad_pro", "box.kicad_dru"):
+        (tmp_path / f).write_text((BOARD.parent / f).read_text())
+    subprocess.run(["kicad-cli", "pcb", "drc", "--format", "json", "-o", str(tmp_path / "r.json"), str(tmp_path / "box.kicad_pcb")], check=True, capture_output=True)
+    assert any(f"rule '{rule}'" in v["description"] for v in json.loads((tmp_path / "r.json").read_text())["violations"])
 
 
 def test_no_part_stands_on_another_or_off_the_board(placed) -> None:
