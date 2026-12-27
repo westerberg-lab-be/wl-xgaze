@@ -543,6 +543,8 @@ class Session:
 
     def _check_rows(self) -> list[str]:
         rows, wrong = self.rows, []
+        if self.about.get("pulse_from") not in ("camera", "box"):
+            wrong.append(f"live.json: pulse_from is {self.about.get('pulse_from')!r}, and neither camera nor box")
         if not len(rows):
             return wrong
         run, pulse = rows["run"], rows["pulse"]
@@ -561,7 +563,7 @@ class Session:
         late = (came[0][0] | came[1][0]) & (rows["mid_pc_ns"] != 0) & (rows["mid_pc_ns"].astype(np.int64) > last)
         if late.any():
             wrong.append(f"live.bin: the middle of the exposure after its images came, in {int(late.sum())} rows, first in row {int(late.argmax())}")
-        wrong += self._check_time_of(came[0][0], came[1][0])
+        wrong += self._check_time_of(*came)
         for eye in ("left", "right"):
             for signal in ("fine", "coarse"):
                 good = rows[f"{eye}_{signal}_mark"] == Mark.GOOD
@@ -573,15 +575,29 @@ class Session:
                         wrong.append(f"live.bin: {eye} {signal}: {what}, first in row {int(bad.argmax())}")
         return wrong
 
-    def _check_time_of(self, left: np.ndarray, right: np.ndarray) -> list[str]:
-        """Whose time each row carries, and how sure each image's pulse is, against whose image came."""
+    def _check_time_of(self, *came: tuple[np.ndarray, np.ndarray]) -> list[str]:
+        """Whose time each row carries, how sure each image's pulse is, and why there is no P1, against whose image came, when, and what it gave.
+        `came`: for each eye, whether its image came, and when."""
         rows, of = self.rows, self.rows["time_of"]
+        (left, left_at), (right, right_at) = came
         bad = [(of > 2, "time_of is above 2"), ((of == 1) & ~left | (of == 2) & ~right, "time_of names an eye whose image did not come"),
                ((of == 0) & (left | right), "time_of is 0, and an image came")]
+        # An arrival is the first one's. Of a sample, only the images in it count; and the exposure's middle is of the surer clock, which no row shows.
+        no_sample, arrival = rows["sent"] == 0, (rows["sample_flags"] & Flag.ARRIVAL_TIME) != 0
+        known = [np.where(at != 0, at, np.iinfo(np.int64).max) for at in (left_at, right_at)]
+        in_it = [~np.isin(rows[f"{eye}_fine_mark"], (Mark.LATE, Mark.NO_IMAGE)) for eye in ("left", "right")]
+        both = left & right & np.where(no_sample, True, arrival & in_it[0] & in_it[1] & (left_at != 0) & (right_at != 0))
+        first = np.where(both, np.where(known[0] <= known[1], 1, 2), 0)
+        for k in range(2):  # both came, and one of them was not in the sample
+            first[left & right & ~no_sample & arrival & in_it[k] & ~in_it[1 - k]] = k + 1
+        bad.append(((first != 0) & (of != first) & np.isin(of, (1, 2)), "time_of is not the eye whose image arrived first"))
         for eye, came in (("left", left), ("right", right)):
+            why = (rows[f"{eye}_found_flags"] & 3) != 0  # the bits that this reader knows
+            bad += [(why & ~came, f"{eye}_found_flags says why there is no P1, and no image came"),
+                    (why & came & np.isfinite(rows[f"{eye}_found_p1_x"]), f"{eye}_found_flags says why there is no P1, beside a P1")]
             doubt = rows[f"{eye}_in_doubt"]
             bad.append(((doubt == 254) == came, f"{eye}_in_doubt and {eye}_came disagree on whether an image came"))
-            if self.about["pulse_from"] == "camera":
+            if self.about.get("pulse_from") == "camera":
                 bad.append((came & (doubt < 254), f"{eye}_in_doubt says how sure a pulse is, and nothing here could check it"))
         return [f"live.bin: {what}, in {int(where.sum())} rows, first in row {int(where.argmax())}" for where, what in bad if where.any()]
 
