@@ -200,6 +200,18 @@ class Recorder {
   static constexpr std::size_t kMostWords = 800;
   /// Whether there was room for it: 64 bytes of name, `kMostWords` of words.
   bool event(const Note& note) noexcept;
+  /// One eye's images that came incomplete within up to a second, for one line of the files (src/incomplete.hpp).
+  struct IncompleteImages {
+    std::uint64_t count = 0;
+    std::optional<std::uint64_t> after = std::nullopt;   ///< the pulse of the last whole image before the first of them; none: none came in this count
+    std::optional<std::uint64_t> before = std::nullopt;  ///< of the first whole one after the last of them; none: not come yet, or of another count
+    std::uint64_t last = 0;                              ///< of the last whole one before the last of them; 0: none came in this count
+    std::optional<std::uint32_t> start = std::nullopt;   ///< the count of these pulses, as `Note::start`; none: no whole image has come at all, or nobody knows
+    std::string_view why = {};                           ///< what the camera said of the first of them
+    std::int64_t at_ns = 0;                              ///< when that one came
+  };
+  /// Whether there was room for it. What is longer than `kMostWords` of the camera's words is cut.
+  bool incomplete(Eye eye, const IncompleteImages& images) noexcept;
   /// A setting's change, `was` and `is` as JSON. `who` is a person or "automatic". `pulse` is the first it holds for,
   /// `number` what the rows call the settings from there on.
   bool setting(std::string_view name, Eye eye, std::string_view was, std::string_view is, std::string_view who,

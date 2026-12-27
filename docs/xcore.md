@@ -98,13 +98,15 @@ WL_CAMERA_BACK_END(dummy, 1, asked) {  // 1: the interface it was written for
 - **It makes the camera and does not open it.** Opening, setting and failing are `Camera`'s (`camera.hpp`). It throws `CameraError` for what it cannot use.
 - **Only a `CameraError` leaves a back end.** Whatever else is thrown where the camera is made, in `do_open` or in `do_arm` (a maker's own error, `std::bad_alloc`, an `int`)
   is made one, with its words, so that the other eye's camera goes on after a restart. Give it better words yourself. What `report` throws costs the report alone:
-  the recording then says that it could not be read, and why. **Everything else is `noexcept`** (`do_next`, `do_set`, `do_stop`, `heat`): what is thrown there and not
+  the recording then says that it could not be read, and why. **Everything else is `noexcept`** (`do_next`, `do_set`, `do_stop`, `heat`, `black_level`): what is thrown there and not
   caught there ends the program.
 - **It takes exactly one spelling of a serial number, and refuses every other** ("017" for "17"): two trackers, and two eyes, are kept from one camera by the serial as it is
   written. **And it refuses a second open of the same camera**, with `CameraError`.
 - **One function, one camera; one thread per camera. The order of opening does not matter.** What two cameras share, a card for one, it keeps inside itself: losing one
   camera leaves the other running, losing the card is `Lost` for each.
 - `report` says what the camera itself answered, never what a file asked for.
+- **What changes while it runs, it says again:** exposure and gain with each image (`exposure_ns`, `gain_mdb`), the black level when asked (`black_level`, from any thread, as `heat`). One whose black level cannot
+  change after `open` leaves `black_level` out: the answer then is nothing, and what `report` said holds.
 
 **What is promised:** `kBackEndInterface` goes up when a back end written before would be wrong now. The number stated is a plain one, and a back end that states another **does
 not compile**; the message has both.
@@ -112,8 +114,8 @@ not compile**; the message has both.
 ### What says which were built in
 - `xgaze-track --back-ends` prints `NAME COMMIT`, one a line, and `none` when there are none. The program also says any there are on stderr at its start, and in `facts`
   (`docs/contracts/control.md`).
-- **A recording says what read each camera**: the back end and its commit stand in brackets at the end of that eye's `camera_read.read` in `live.json`, which says how the
-  camera was asked. The files have no field of their own for it yet (XY-143).
+- **A recording says both** (`docs/contracts/xgaze-files.md`): `program.back_ends` in `live.json` and `storage.json` lists those built in, each its name and commit, and each eye's
+  `camera_read.back_end` is the one that read its camera, null for a built-in one.
 
 ### No release may have one
 There is no release step yet. **Whatever makes one must call this**, on each program that takes cameras, and stop where it fails:

@@ -273,6 +273,9 @@ class Camera {
   /// How warm it is now. **From any thread**, at most once a second, while it runs: a back end makes that safe. Nothing: it
   /// does not say.
   virtual std::optional<CameraHeat> heat() const noexcept { return std::nullopt; }
+  /// Its black level now, as `CameraReport::black_level` has it. **From any thread**, at most once a second, while it runs, as `heat`.
+  /// Only for a camera whose black level can change after `open`. Nothing: it stays as `report` said.
+  virtual std::optional<double> black_level() const noexcept { return std::nullopt; }
 
  protected:
   /// Throws `CameraError` for an image size or a number of bits that a record cannot carry.

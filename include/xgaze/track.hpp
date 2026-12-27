@@ -159,6 +159,8 @@ class Tracker {
   CameraReport report(Eye eye) const;
   /// How warm it is now, if it says (`Camera::heat`). Never from the path's threads.
   std::optional<CameraHeat> heat(Eye eye) const noexcept;
+  /// Its black level now, if it says that it can change (`Camera::black_level`). Never from the path's threads.
+  std::optional<double> black_level(Eye eye) const noexcept;
 
  private:
   struct Path;

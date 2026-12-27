@@ -5,6 +5,9 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <nlohmann/json.hpp>
+#include <sstream>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -45,7 +48,8 @@ class SetAgain final : public Camera {
 /// 3 periods, back (`camera_clock_set`). `broken_every`: one image in so many comes incomplete. `later`: from the first image after 700 that
 /// never comes, both clocks are a period early, so the images come a period later for good. `hidden`: from the first image after 700 that comes
 /// late on, each camera's clock is a period ahead, which that image hides; and the right's is set back 3 periods at the next.
-void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock& clock, bool stepped = false, std::uint64_t broken_every = 0,
+/// Gives how many came incomplete, of both eyes.
+std::uint64_t through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock& clock, bool stepped = false, std::uint64_t broken_every = 0,
                           bool later = false, bool hidden = false) {
   const CameraFacts facts{"test", kWide, kHigh, 9, kUm, 1000, 0.95, 8, 4.7, 19557, 0.1, 0.2, 35, 25};
   const std::vector<Picture> pictures{eye(), eye(), eye(203, 168), eye(), Picture(kWide * kHigh, 20), eye(), eye(260, 120)};
@@ -92,6 +96,7 @@ void through_every_thread(std::uint64_t images, Recorder* recorder, SteppedClock
   if (broken_every == 0) {
     EXPECT_GT(counts.send.sent, images - images / 50);  // all but the pulses neither eye had
   }
+  return broken[0] + broken[1];
 }
 
 TEST(NoAlloc, TenThousandImagesFromTheFirstOn) {
@@ -129,6 +134,28 @@ TEST(NoAlloc, NorWhileRecording) {
   const std::string events = text(folder.session() / "events.jsonl");
   EXPECT_NE(events.find("\"event\":\"trigger_unsure\""), std::string::npos);
   EXPECT_NE(events.find("\"event\":\"camera_clock_set\""), std::string::npos);
+}
+
+/// `nothing_allocates`: nor for the lines of images that came incomplete, in every one of two seconds, which its recorder gets.
+TEST(NoAlloc, NorForTheLinesOfIncompleteImages) {
+  const Folder folder;
+  SteppedClock clock(1'000'000'000);
+  RecordLimits limits = roomy();
+  limits.at_thread_start = [] { leave_this_thread_out(); };
+  Recorder recorder(folder.places(), small_setup(), Keep::full, limits, clock);
+  recorder.stop_video("a test");
+  const std::uint64_t broken = through_every_thread(2'500, &recorder, clock, false, 7);
+  recorder.close();
+  while (!recorder.wait(1s)) {
+  }
+  std::istringstream events(text(folder.session() / "events.jsonl"));
+  std::uint64_t lines = 0, counted = 0;
+  for (std::string line; std::getline(events, line);) {
+    const auto one = nlohmann::json::parse(line);
+    if (one["event"] == "image_incomplete") ++lines, counted += one["count"].get<std::uint64_t>();
+  }
+  EXPECT_EQ(lines, 6U) << "three an eye";
+  EXPECT_EQ(counted, broken);
 }
 
 /// Nor for the line that says a camera's images come a period later for good.

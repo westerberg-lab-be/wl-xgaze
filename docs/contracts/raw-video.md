@@ -55,7 +55,7 @@ says nothing of when its images came, and is played all at once.
 
 **An image that came incomplete is never a record.** A camera back end says so in place of the image (`Broken` in
 `xcore/include/xcore/camera.hpp`), with no pixels, and nothing of it is written or pushed. In a file it is a pulse left out, as a
-lost one is.
+lost one is; a recording's events tell the two apart (`image_incomplete`, `docs/contracts/xgaze-files.md`).
 
 A frame number left out is an image that was lost; `triggers` tells a trigger the camera took
 and sent no image for from one it never took (XY-002 fills it in from a real camera).

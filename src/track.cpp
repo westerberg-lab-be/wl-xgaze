@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "at_one_pulse.hpp"
+#include "incomplete.hpp"
 #include "trigger_match.hpp"
 #include "path.hpp"
 #include "xcore/only_camera_errors.hpp"
@@ -210,7 +211,7 @@ struct Tracker::Path {
   void find(Side& side) noexcept;
   void pair() noexcept;
   void go_over(Side& side, std::uint16_t change) noexcept;
-  void without_images(Side& side) noexcept;
+  void without_images(Side& side, std::uint16_t recording) noexcept;
   void quiet(Side& side, std::int64_t until) noexcept;
   void at_time(Side& side, std::int64_t ns) noexcept;
   bool too_far_ahead(const Side& side, std::int64_t broken_at) noexcept;
@@ -331,13 +332,30 @@ void Tracker::Path::receive(Side& side) noexcept {
   while (!armed.load(std::memory_order_acquire) && !stopping.load(std::memory_order_relaxed)) side.for_receiver.wait();
   TriggerMatch match(side.camera->facts().rate_hz);
   ClockNotes notes;
+  Incomplete incomplete;
+  // The recording this eye is in: its recorder is there for as long as `receiver_at` says so.
+  const auto in_now = [&] { return static_cast<std::uint16_t>(side.receiver_at.recording.load(std::memory_order_relaxed)); };
+  const auto tell_incomplete = [&](const std::optional<Incomplete::Line>& line, Recorder* to) {
+    if (line && to) to->incomplete(side.eye, *line);
+  };
+  // A line with no whole image just now. Has this eye's count been numbered anew since its last one, nobody can say of which count the line is.
+  const auto tell_unfinished = [&](std::optional<Incomplete::Line> line, Recorder* to) {
+    if (line && line->start != starts + side.ahead.load(std::memory_order_relaxed)) line->start.reset();
+    tell_incomplete(line, to);
+  };
+  // With no recording, no line is due: those since the last whole image may yet belong to the next one.
+  const auto incomplete_by = [&](std::int64_t now) {
+    if (Recorder* const to = recorder(in_now())) tell_unfinished(incomplete.tick(now), to);
+  };
   std::uint16_t in_recording = 0;   // the recording this eye's last image was for
   std::uint64_t recorded_from = 0;   // and the pulse of its first image for it in this count
   std::uint64_t unwrap = 0;  // added to the back end's count, for each time it went round a counter of 16 or 32 bits
   std::optional<std::int64_t> broken_since;     // the first of a run of broken images with nothing else between them
   std::int64_t broken_at = 0;                   // in step: when the last answer came, if that was one
   const auto without_a_whole_one = [&] {
-    without_images(side);
+    const std::uint16_t recording = recording_change.without_images();
+    if (Recorder* const to = recorder(in_now()); to && recording != in_now()) tell_unfinished(incomplete.over(), to);
+    without_images(side, recording);
     // A run of notes goes to its own recording, while that one's recorder is still there to take it.
     if (notes.count > 0 && notes.recording != static_cast<std::uint16_t>(side.receiver_at.recording.load(std::memory_order_relaxed)))
       notes.tell(recorder(notes.recording), side.eye);
@@ -365,6 +383,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     const Image* const image = std::visit(Answers{
         [](const Image& whole) { return &whole; },
         [&](const Waited&) -> const Image* {
+          incomplete_by(options.clock.now());
           without_a_whole_one();
           if (in_step() && options.clock.now() != asked) quiet(side, options.clock.now());  // a simulated camera moves the clock by waiting
           return nullptr;
@@ -381,6 +400,8 @@ void Tracker::Path::receive(Side& side) noexcept {
           // A camera with nothing but these never says that it waited. Counted from the first of them, not from the last whole image: after
           // a gap, whole images from before a change may still be behind this one, and would be passed over.
           const std::int64_t now = options.clock.now();
+          incomplete_by(now);
+          incomplete.broken(broken, now);
           if (!broken_since) broken_since = now;
           if (now - *broken_since >= std::chrono::nanoseconds(kPatience).count()) without_a_whole_one();
           return nullptr;
@@ -454,6 +475,14 @@ void Tracker::Path::receive(Side& side) noexcept {
       const auto said = ClockNotes::of(forgot, matched);
       if (notes.count > 0 && !notes.same(said, recording)) notes.tell(recorder(notes.recording), side.eye);
       if (!said.first.empty()) notes.take(said, matched, recording, now, of);
+      // Incomplete images between two recordings' whole ones, or between one's and none: the first one's, whose recorder is there until
+      // `receiver_at` moves, just below.
+      Recorder* const before = recorder(in_now());
+      Recorder* const from_here = older(recording, side.receiver_at.recording) ? before : recorder(recording);
+      const auto line = incomplete.whole(pulse, of, now);
+      tell_incomplete(line, before ? before : from_here);
+      if (before && before != from_here) tell_incomplete(incomplete.over(), before);
+      if (!from_here) incomplete.forget();
     }
     if (older(settings, side.receiver_at.settings) || older(recording, side.receiver_at.recording)) {
       // It comes so long after the other eye's that this one had gone over without it. There is no going back.
@@ -488,6 +517,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     side.for_finder.call();
   }
   notes.tell(recorder(notes.recording), side.eye);
+  tell_unfinished(incomplete.over(), recorder(in_now()));
   if (side.why.empty()) side.why = "stopped";
   side.camera->stop();
   side.receiver_at.end();
@@ -522,9 +552,9 @@ bool Tracker::Path::too_far_ahead(const Side& side, std::int64_t broken_at) noex
 
 /// No whole image for a tenth of a second: this camera goes over to a change whose pulse the other has reached, or which only
 /// waits for the next image. Else a camera that stands still would hold up the end of a recording.
-void Tracker::Path::without_images(Side& side) noexcept {
+void Tracker::Path::without_images(Side& side, std::uint16_t recording) noexcept {
   side.receiver_at.settings.store(settings_change.without_images(), std::memory_order_release);
-  side.receiver_at.recording.store(recording_change.without_images(), std::memory_order_release);
+  side.receiver_at.recording.store(recording, std::memory_order_release);
   side.for_finder.call();
 }
 
@@ -994,6 +1024,11 @@ void Tracker::record_from_start(Recorder* to) noexcept { path_->recorders[0].sto
 std::optional<CameraHeat> Tracker::heat(Eye eye) const noexcept {
   const Path::Side& side = path_->side(eye);
   return side.not_opened.empty() ? side.camera->heat() : std::nullopt;
+}
+
+std::optional<double> Tracker::black_level(Eye eye) const noexcept {
+  const Path::Side& side = path_->side(eye);
+  return side.not_opened.empty() ? side.camera->black_level() : std::nullopt;
 }
 
 }  // namespace xgaze

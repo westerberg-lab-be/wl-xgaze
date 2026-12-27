@@ -445,20 +445,159 @@ def test_a_clock_note_is_timed_when_its_image_came(tmp_path):
     assert all(abs(e["lab_ns"] - int(rows.lab_ns[3000])) < 5_000_000 for e in lines), [(e["lab_ns"], int(rows.lab_ns[3000])) for e in lines]
 
 
-def test_images_that_came_incomplete_leave_whole_files(tmp_path):
-    """One image in seven of each eye comes incomplete, the right's at the pulse after the left's. Version 1 has no word for it: the row
-    says that no image of that eye came, as for one that was lost, and nothing else in the files is any different for it."""
-    period, images = 1_000_000, 1200
+def with_broken(folder, images, every, never=()) -> files.Session:
+    """One image in so many of each eye comes incomplete, the right's at the pulse after the left's. The left's of `never` never came."""
+    period = 1_000_000
     for name, eye in EYES:
-        rawvideo.write(tmp_path / f"{name}.ximg", (
-            Record(eye, Barcode.LOW, k, k, k * period + 1, 950_000, 64, 64, sessions.START_NS + k * period, bytes(4096)) for k in range(images)))
-    settings = sessions.settings_file(tmp_path, sessions.camera_file(tmp_path, 64, 64, rate_hz=1000.0))
-    (tmp_path / "storage").mkdir()
-    run = subprocess.run([program("xgaze_record_tool"), "path", tmp_path / "left.ximg", tmp_path / "right.ximg", settings,
-                          tmp_path / "one" / "xgaze", "eyes", tmp_path / "storage", "one", "99999", "99999", tmp_path / "messages", "0", "0", "0",
-                          "broken=7", "100", "300"], capture_output=True, text=True, timeout=120)
+        rawvideo.write(folder / f"{name}.ximg", (
+            Record(eye, Barcode.LOW, k, k, k * period + 1, 950_000, 64, 64, sessions.START_NS + k * period, bytes(4096))
+            for k in range(images) if eye is Eye.RIGHT or k not in never))
+    settings = sessions.settings_file(folder, sessions.camera_file(folder, 64, 64, rate_hz=1000.0))
+    (folder / "storage").mkdir()
+    run = subprocess.run([program("xgaze_record_tool"), "path", folder / "left.ximg", folder / "right.ximg", settings,
+                          folder / "one" / "xgaze", "eyes", folder / "storage", "one", "99999", "99999", folder / "messages", "0", "0", "0",
+                          f"broken={every}", "100", "300"], capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr + run.stdout
-    session = opened(tmp_path)
+    return opened(folder)
+
+
+def why_not(session, eye) -> dict[int, str]:
+    """What the reader says of each row without a whole image of that eye, by its place among the rows."""
+    said = {row: session.why_not_whole(eye, row) for row in range(len(session.rows))}
+    side = eye if isinstance(eye, str) else eye.name.lower()
+    assert [row for row, why in said.items() if why is None] == np.flatnonzero(session.rows[f"{side}_came"] == 1).tolist()
+    return {row: why for row, why in said.items() if why}
+
+
+def test_a_gap_of_both_kinds_says_so(tmp_path):
+    """The left's images 0, 1100, 2200 and 3300 come incomplete and the right's 1, 1101, 2201 and 3301; and the left's 500, 501, 1101 and 3400
+    never come. So the left's 1100 and 1101 are one stretch with both kinds: nobody can say which of the two came."""
+    session = with_broken(tmp_path, 3500, 1100, never={500, 501, 1101, 3400})
+    assert why_not(session, Eye.LEFT) == {
+        0: "incomplete", 500: "never came", 501: "never came", 1100: "one of them", 1101: "one of them", 2200: "incomplete", 3300: "incomplete",
+        3400: "never came"}
+    assert why_not(session, "right") == {1: "incomplete", 1101: "incomplete", 2201: "incomplete", 3301: "incomplete"}
+    assert session.why_not_whole(Eye.LEFT, -100) == "never came" and session.why_not_whole(Eye.LEFT, -1) is None
+    with pytest.raises(IndexError):
+        session.why_not_whole(Eye.LEFT, 3500)
+    with pytest.raises(ValueError):
+        session.why_not_whole("both", 0)
+
+
+def line(**more) -> dict:
+    return {"lab_ns": 0, "run": 1, "pulse": 0, "event": "image_incomplete", "eye": "left", "count": 1, "restarts": 0, "after": None, "before": None,
+            "why": "a test"} | more
+
+
+@pytest.mark.parametrize("lines, said", [
+    ([], {}),
+    ([line(eye="right", count=2, after=9, before=12)], {}),  # the other eye's
+    ([line(count=2, after=9, before=12)], {10: "incomplete", 11: "incomplete"}),
+    ([line(count=1, after=9, before=12)], {10: "one of them", 11: "one of them"}),
+    # More than there are places, or no whole image where it ends: that one was of a later count, which the eye's camera had not seen begin.
+    ([line(count=3, after=9, before=12)], dict.fromkeys((10, 11, 20, 38, 39, 40), "one of them")),
+    ([line(count=1, after=9, before=11)], dict.fromkeys((10, 11, 20, 38, 39, 40), "one of them")),
+    ([line(count=3, after=9, before=21)], {10: "incomplete", 11: "incomplete", 20: "incomplete"}),  # several gaps, and each image accounted for
+    ([line(count=2, after=9, before=21)], {10: "one of them", 11: "one of them", 20: "one of them"}),
+    # A second was over before the next whole image came: `pulse` says where to look for it.
+    ([line(count=2, after=9, pulse=9)], {10: "incomplete", 11: "incomplete"}),
+    ([line(count=3, after=9, pulse=19)], {10: "incomplete", 11: "incomplete", 20: "incomplete"}),
+    # A gap that several lines share.
+    ([line(count=1, after=9, pulse=9), line(count=1, after=9, before=12, pulse=9)], {10: "incomplete", 11: "incomplete"}),
+    ([line(count=1, after=9, pulse=9), line(count=1, after=9, before=21, pulse=12)], {10: "one of them", 11: "one of them", 20: "one of them"}),
+    # None whole before them; the count of these rows begins at 0.
+    ([line(count=2, before=2)], {0: "incomplete", 1: "incomplete"}),
+    ([line(count=1, before=2)], {0: "one of them", 1: "one of them"}),
+    # Written before that eye had any whole image: `pulse` is 0, and what came broken since is up to the next whole one after it.
+    ([line(count=2)], {0: "incomplete", 1: "incomplete"}),
+    ([line(count=3, pulse=9)], {0: "one of them", 1: "one of them", 10: "one of them", 11: "one of them"}),
+    ([line(count=4, pulse=9)], {0: "incomplete", 1: "incomplete", 10: "incomplete", 11: "incomplete"}),
+    # Two that only touch, at the whole image 12, are two; and the larger `before` holds where one lies in the other.
+    ([line(count=2, after=9, before=12), line(count=1, after=12, before=21)], {10: "incomplete", 11: "incomplete", 20: "incomplete"}),
+    ([line(count=1, after=9, before=12), line(count=1, after=12, before=21)], {10: "one of them", 11: "one of them", 20: "incomplete"}),
+    ([line(count=2, after=9, before=21), line(count=1, after=9, before=12)], {10: "incomplete", 11: "incomplete", 20: "incomplete"}),
+    ([line(count=1, after=9, before=21), line(count=1, after=10, before=12)], {10: "one of them", 11: "one of them", 20: "one of them"}),
+    # Nor any where it begins, in a later count than the recording's first.
+    ([line(count=1, after=0, before=4, restarts=1)], {43: "one of them"}),
+    # The last of a count: they may be of the next count too, until its first whole image.
+    ([line(count=2, after=37, pulse=37)], {38: "one of them", 39: "one of them", 40: "one of them"}),
+    ([line(count=1, after=2, before=4, restarts=1, pulse=2)], {43: "incomplete"}),
+    ([line(count=1, after=3, before=5, restarts=1, pulse=3)], {}),
+    # A line that does not know its count, one that was lost, and one that cannot be read, may be about any gap.
+    ([line(count=2, after=9, before=12), line(count=1, after=2, restarts=None)], "one of them"),
+    ([{"lab_ns": 0, "run": 1, "pulse": 0, "event": "notes_lost", "count": 1}], "one of them"),
+    (["{\"lab_ns\": 0, \"run"], "one of them"),
+    ([line(eye="right", count=1, after=2, restarts=None)], {}),
+])
+def test_why_an_eye_has_no_whole_image_is_never_more_than_the_files_know(tmp_path, lines, said):
+    """The left's images 0, 1, 10, 11, 20, 38 and 39 of the first count did not come, and 0 and 3 of the second; the lines are put among the others."""
+    gone = {0, 1, 10, 11, 20, 38, 39}
+    fed = Fed(tmp_path).pulses(range(40), lambda p: "d g" if p in gone else "g g").say("run 2").pulses(range(20), lambda p: "d g" if p in (0, 3) else "g g")
+    fed.end()
+    path = tmp_path / "one" / "xgaze" / "1" / "events.jsonl"
+    there = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join([*there[:-1], *(one if isinstance(one, str) else json.dumps(one) for one in lines), there[-1]]) + "\n", encoding="utf-8")
+    left = opened(tmp_path)
+    without = {*gone, 40, 43}
+    if isinstance(said, str):
+        got = why_not(left, "left")
+        assert got.keys() == without and all(why == ("incomplete" if row in (10, 11) and lines[0] == line(count=2, after=9, before=12) else said)
+                                             for row, why in got.items())
+    else:
+        # Before the eye's first whole image of a count nothing accounts for a pulse without one, but a line of exactly those.
+        assert why_not(left, "left") == {row: "never came" for row in without} | dict.fromkeys((0, 1, 40), "one of them") | said
+
+
+def test_what_a_killed_recording_had_not_written_yet_is_not_said_to_have_never_come(tmp_path):
+    """The line of an incomplete image comes up to a second after it, so of the last rows of a recording that nobody closed nothing is certain; nor of
+    any row, where the last line of one that was closed is not there."""
+    Fed(tmp_path).pulses(range(6000), lambda p: "d g" if p in (100, 5900) else "g g").end()
+    folder = tmp_path / "one" / "xgaze" / "1"
+    whole = (folder / "events.jsonl").read_text(encoding="utf-8")
+    assert why_not(opened(tmp_path), "left") == {100: "never came", 5900: "never came"}
+    (folder / "events.jsonl").write_text("".join(whole.splitlines(keepends=True)[:-1]), encoding="utf-8")
+    assert why_not(opened(tmp_path), "left") == {100: "one of them", 5900: "one of them"}
+    about = json.loads((folder / "live.json").read_text(encoding="utf-8"))
+    (folder / "live.json").write_text(json.dumps(about | {"closed": None}), encoding="utf-8")
+    assert why_not(opened(tmp_path), "left") == {100: "never came", 5900: "one of them"}
+
+
+def test_what_the_last_line_of_a_count_leaves_open_ends_with_the_very_next_count(tmp_path):
+    """The left's last image of the first count came incomplete, or that and more of the second; never one of the third, where 5 did not come."""
+    fed = Fed(tmp_path).pulses(range(40), lambda p: "d g" if p == 39 else "g g")
+    for run in (2, 3):
+        fed.say(f"run {run}").pulses(range(20), lambda p: "d g" if p == 5 else "g g")
+    fed.end()
+    path = tmp_path / "one" / "xgaze" / "1" / "events.jsonl"
+    there = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join([*there[:-1], json.dumps(line(count=1, after=38, pulse=38)), there[-1]]) + "\n", encoding="utf-8")
+    assert why_not(opened(tmp_path), "left") == {39: "one of them", 45: "never came", 65: "never came"}
+
+
+def test_of_the_last_seconds_of_a_killed_recording_exactly_what_may_be_owed_is_open(tmp_path):
+    """A line comes up to a second after its first image, and waits up to 2 s for the rows to come to its count: 3 s."""
+    Fed(tmp_path).pulses(range(6000), lambda p: "d g" if p in (2999, 3000) else "g g").end()
+    folder = tmp_path / "one" / "xgaze" / "1"
+    about = json.loads((folder / "live.json").read_text(encoding="utf-8"))
+    (folder / "live.json").write_text(json.dumps(about | {"closed": None}), encoding="utf-8")
+    assert why_not(opened(tmp_path), "left") == {2999: "never came", 3000: "one of them"}
+
+
+def test_what_may_be_owed_goes_by_when_the_images_came_too(tmp_path):
+    """An image put 200 pulses too far on makes rows of pulses that never were: of what came in the last 3 s there are then more rows than 3 s have."""
+    Fed(tmp_path).pulses([*range(3000), *range(3200, 5900)], lambda p: "d g" if p in (2800, 2950) else "g g").end()
+    folder = tmp_path / "one" / "xgaze" / "1"
+    about = json.loads((folder / "live.json").read_text(encoding="utf-8"))
+    (folder / "live.json").write_text(json.dumps(about | {"closed": None}), encoding="utf-8")
+    said = why_not(opened(tmp_path), "left")
+    assert said[2950] == "one of them" and said[2800] == "one of them" and len(opened(tmp_path).rows) == 5900
+
+
+def test_images_that_came_incomplete_leave_whole_files(tmp_path):
+    """One image in seven of each eye comes incomplete. The row says that no image of that eye came, as for one that was lost; the events say
+    what became of them; and nothing else in the files is any different for it."""
+    period, images = 1_000_000, 1200
+    session = with_broken(tmp_path, images, 7)
     rows, pulses = session.rows, np.arange(images)
     assert session.check() == []
     assert (rows.pulse == pulses).all() and (rows.restarts == 0).all()
@@ -468,6 +607,10 @@ def test_images_that_came_incomplete_leave_whole_files(tmp_path):
         assert (rows[f"{name}_fine_mark"][broken] == Mark.NO_IMAGE).all() and (rows[f"{name}_fine_mark"][~broken] != Mark.NO_IMAGE).all()
         assert (rows[f"{name}_camera_ns"][~broken] == pulses[~broken] * period + 1).all(), "each later image stays on its own trigger"
         assert [image.pulse for image in session.video(eye)] == pulses[~broken].tolist()
+        assert (rows[f"{name}_in_doubt"] == np.where(broken, 254, 255)).all() and (rows.time_of[broken] == (2 if eye is Eye.LEFT else 1)).all()
+        assert why_not(session, eye) == dict.fromkeys(pulses[broken].tolist(), "incomplete")
+        lines = [e for e in session.events if e["event"] == "image_incomplete" and e["eye"] == name]
+        assert len(lines) == 2 and sum(e["count"] for e in lines) == broken.sum()
     assert not told(session, "camera_clock_set") and not told(session, "trigger_unsure")
     # And each middle is as it was: 0.475 ms before the image came.
     middle, _ = session.middles
@@ -987,7 +1130,10 @@ def test_the_whole_program_says_its_optics_which_eyes_see_and_what_the_cameras_s
     assert about["eyes"]["right"]["optics"]["lens"] == "a lens, Ø 25 mm, réglée" and about["eyes"]["left"]["optics"]["focal_mm"] == 50.0
     assert about["optical_setup"] == optical_setup_of(about)
     assert about["viewing"] == "right"
-    assert about["eyes"]["left"]["camera_read"]["read"] == "a video file: it does not say which camera made it, or how that was set"
+    for eye in ("left", "right"):
+        assert about["eyes"][eye]["camera_read"]["read"] == "a video file: it does not say which camera made it, or how that was set"
+        assert about["eyes"][eye]["camera_read"]["back_end"] is None
+    assert about["program"]["back_ends"] == [], "it was built with none (tests/test_backends.py has some)"
     assert about["eye_box"]["read"] == "none is built yet (XY-003)", "nothing simulates one for a video file"
     assert (opened(tmp_path).rows.box_pulse == 0xFFFFFFFF).all()
     record(tmp_path, "two", "--viewing", "both eyes", says=1)
@@ -1266,7 +1412,7 @@ def test_the_page_names_every_column_event_and_key_that_is_written(ran, left, wh
 
 
 #: Rows of the table in `faults.md` of what `state` warns of that name no event, by how each begins, and what they say instead.
-NO_EVENT = {"The rig's clock not asked": "`sample_flags`", "Images that came incomplete": "No event yet (XY-138)", "No sample has come yet": "No row",
+NO_EVENT = {"The rig's clock not asked": "`sample_flags`", "No sample has come yet": "No row",
             "What a restart goes on with could not be kept": "**Not recorded.**"}
 #: The five warnings of `src/watch.hpp`: some of the words of each one's row there.
 WATCHED = {"p1_dim": "no longer fills the camera's range", "image_soft": "getting softer", "eye_moved": "has moved 0.5 mm or more in the image",
@@ -1523,7 +1669,7 @@ def test_every_change_of_a_setting_is_a_line(tmp_path):
     assert how["was"] == "words"
     hot = next(e for e in session.events if e["event"] == "hot")
     assert (hot["why"], hot["value"], hot["eye"], hot["pulse"], hot["run"]) == ("why", 2.5, "left", 9, 1)
-    assert [e["event"] for e in session.events] == ["opened", "lab_clock", "run", "hot", "closed"]
+    assert [e["event"] for e in session.events] == ["opened", "lab_clock", "run", "camera_set", "camera_set", "hot", "closed"]
     assert all(e["lab_ns"] > 1_700_000_000_000_000_000 for e in (model, how, *session.events))
 
 

@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "feed.hpp"
@@ -104,6 +105,142 @@ TEST(Hardware, what_the_cameras_and_the_eye_box_say_is_in_the_files) {
   EXPECT_EQ(counts[0]["mismatches"], 0);
   EXPECT_TRUE(events(folder, "camera_temperature").empty()) << "not asked";
   EXPECT_TRUE(events(folder, "pc_temperature").empty()) << "the PC said nothing";
+}
+
+/// Exposure and gain as the images say them; the gain, where they do not, as the camera said it when it was opened.
+TEST(Hardware, a_changed_gain_is_a_line_and_an_unchanged_one_is_not) {
+  const Folder folder;
+  Hardware hardware = quiet();
+  hardware.cameras[0] = CameraReport{.read = "from a test", .gain_db = 3.0, .black_level = 64.0};
+  hardware.cameras[1] = CameraReport{.read = "from a test"};
+  std::atomic<double> black{64.0};
+  hardware.black_level = [&black](Eye eye) { return eye == Eye::left ? std::optional(black.load()) : std::nullopt; };
+  Told told(folder, std::move(hardware));
+  told.pulses(100, 1110);
+  told.feed.gain_mdb[0] = 3000;  // what it was already
+  told.pulses(1110, 1120);
+  told.feed.gain_mdb[0] = 4500;
+  told.pulses(1120, 1130);
+  told.feed.exposure_ns[1] = 500'500;
+  told.pulses(1130, 1140);
+  told.feed.exposure_ns[1] = 0, told.feed.gain_mdb[0] = kGainUnknown;  // they do not say: that is no change
+  told.pulses(1140, 2400);
+  told.feed.settled(folder.session());
+  black = 65.5;
+  told.pulses(2400, 4500);  // it is asked once a second
+  told.end();
+  using Said = std::tuple<std::string, std::uint64_t, int, Json, Json, Json>;
+  std::vector<Said> said;
+  const std::vector<Json> lines = events(folder, "camera_set");
+  for (const Json& one : lines) said.emplace_back(one["eye"], one["pulse"], one["changes"], one["exposure_us"], one["gain_db"], one["black_level"]);
+  ASSERT_EQ(said.size(), 5U);
+  EXPECT_EQ(said[0], (Said{"left", 100, 0, 950.0, 3.0, 64.0}));
+  EXPECT_EQ(said[1], (Said{"right", 100, 0, 950.0, nullptr, nullptr})) << "null where the camera does not say";
+  EXPECT_EQ(said[2], (Said{"left", 1120, 1, 950.0, 4.5, 64.0}));
+  EXPECT_EQ(said[3], (Said{"right", 1130, 1, 500.5, nullptr, nullptr}));
+  EXPECT_EQ(said[4], (Said{"left", std::get<1>(said[4]), 1, 950.0, 4.5, 65.5}));
+  EXPECT_GE(std::get<1>(said[4]), 2300U);
+  EXPECT_EQ(lines[2]["lab_ns"], kLab + 3'020'000'000) << "when that image came";
+}
+
+/// Anew at every image for 3.5 s: a line a second, with the newest values and the count of the changes, and none is left untold.
+TEST(Hardware, a_gain_that_changes_at_every_image_is_a_line_a_second) {
+  const Folder folder;
+  Told told(folder, quiet());
+  told.pulses(0, 2000);
+  for (std::uint64_t pulse = 2000; pulse < 5500; ++pulse) {
+    told.feed.gain_mdb[0] = static_cast<std::int32_t>(pulse);
+    told.pulses(pulse, pulse + 1);
+  }
+  told.end();
+  std::vector<Json> left;
+  std::size_t right = 0;
+  for (const Json& one : events(folder, "camera_set")) {
+    if (one["eye"] == "left") left.push_back(one);
+    else ++right;
+  }
+  EXPECT_EQ(right, 1U);
+  ASSERT_GE(left.size(), 5U);
+  ASSERT_LE(left.size(), 6U) << "the first image's, the first change's, one a second, and the rest at the close";
+  EXPECT_EQ(left[1]["pulse"], 2000) << "the first at once";
+  EXPECT_EQ(left[1]["changes"], 1);
+  std::uint64_t changes = 0;
+  for (std::size_t k = 1; k < left.size(); ++k) {
+    changes += left[k]["changes"].get<std::uint64_t>();
+    EXPECT_EQ(left[k]["gain_db"], left[k]["pulse"].get<double>() / 1000) << "the newest values, and the pulse that has them";
+  }
+  EXPECT_EQ(changes, 3500U);
+  EXPECT_EQ(left.back()["pulse"], 5499);
+}
+
+/// A box that says of each pulse what the test set.
+struct SetBox final : EyeBox {
+  std::uint32_t boot = 7, run = 2, less = 90;
+  bool silent = false;
+  BoxReport report() const override { return {.read = "from a test"}; }
+  BoxPulse at(std::uint64_t pulse) noexcept override {
+    if (silent) return {};
+    // From pulse 400 on, another run; from 700 on, it was started again, and from 900 on once more.
+    if (pulse >= 900) return {.pulse = static_cast<std::uint32_t>(pulse - 900), .boot = boot + 2, .run = 0};
+    if (pulse >= 700) return {.pulse = static_cast<std::uint32_t>(pulse - 700), .boot = boot + 1, .run = 0};
+    if (pulse >= 400) return {.pulse = static_cast<std::uint32_t>(pulse - 400), .boot = boot, .run = run + 1};
+    return {.pulse = static_cast<std::uint32_t>(pulse - less), .boot = boot, .run = run};
+  }
+  std::optional<BoxCounts> counts() noexcept override { return std::nullopt; }
+};
+
+TEST(Hardware, a_new_run_of_the_box_has_its_line_with_all_five_numbers) {
+  using Five = std::array<std::uint64_t, 5>;
+  const auto runs = [](const Folder& folder) {
+    std::vector<Five> out;
+    for (const Json& one : events(folder, "box_run")) out.push_back({one["restarts"], one["pulse"], one["box_boot"], one["box_run"], one["box_pulse"]});
+    return out;
+  };
+  {
+    const Folder folder;
+    SetBox box;
+    Hardware hardware = quiet();
+    hardware.box = &box;
+    Told told(folder, std::move(hardware));
+    told.pulses(100, 1100);
+    told.end();
+    EXPECT_EQ(runs(folder), (std::vector<Five>{{0, 100, 7, 2, 10}, {0, 400, 7, 3, 0}, {0, 700, 8, 0, 0}, {0, 900, 9, 0, 0}})) << "one at the start too";
+  }
+  {  // the simulated one's count is the cameras', and starts over with it
+    const Folder folder;
+    SimEyeBox box;
+    Hardware hardware = quiet();
+    hardware.box = &box;
+    Told told(folder, std::move(hardware));
+    told.pulses(100, 500);
+    told.feed.start_over(2);
+    told.pulses(3, 400);
+    told.end();
+    EXPECT_EQ(runs(folder), (std::vector<Five>{{0, 100, 0, 0, 100}, {1, 3, 0, 1, 3}}));
+  }
+  {  // the cameras' count alone starts over: from there on a row's pulse stands for another of the box's
+    const Folder folder;
+    SetBox box;
+    Hardware hardware = quiet();
+    hardware.box = &box;
+    Told told(folder, std::move(hardware));
+    told.pulses(100, 300);
+    told.feed.start_over(2);
+    told.pulses(95, 300);
+    told.end();
+    EXPECT_EQ(runs(folder), (std::vector<Five>{{0, 100, 7, 2, 10}, {1, 95, 7, 2, 5}}));
+  }
+  {
+    const Folder folder;
+    SetBox box;
+    box.silent = true;
+    Hardware hardware = quiet();
+    hardware.box = &box;
+    Told told(folder, std::move(hardware));
+    told.pulses(100, 120);
+    told.end();
+    EXPECT_TRUE(runs(folder).empty()) << "a box that says nothing of its pulses";
+  }
 }
 
 TEST(Hardware, without_an_eye_box_every_row_says_it_is_not_known) {
@@ -299,6 +436,11 @@ TEST(EyeBox, the_simulated_one_rounds_the_time_apart_and_counts_each_pulse) {
   EXPECT_EQ(box.report().maker, "wl-xgaze");
   EXPECT_EQ(box.report().model, "simulated");
   EXPECT_FALSE(NoEyeBox().counts());
+  SimEyeBox again;
+  EXPECT_EQ(again.at(7).run, 0U);
+  EXPECT_EQ(again.at(8).run, 0U);
+  EXPECT_EQ(again.at(0).run, 1U) << "its count is the cameras', which started over";
+  EXPECT_EQ(again.at(std::uint64_t{kBoxPulseUnknown} + 3).run, 1U) << "a count that wraps goes on";
 }
 
 TEST(SimCamera, says_what_it_is_and_warms_up) {
