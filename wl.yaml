@@ -125,7 +125,20 @@ third_party:
     why: >-
       A developer's program: tools/measure_after.py decodes those videos with it.
       1.5.5 is the only version tried; Ubuntu's own are older.
-
+  - name: kicad
+    constraint: "==10.0.5"
+    why: >-
+      The eye box's schematics and boards are made from Python into KiCad's files
+      (hardware/gen/), and tests/test_box_schematic.py runs kicad-cli's rule check
+      and netlist export on them. Pinned to the version the files were made and
+      checked with, which is wl-xmultitap's too; another may read, number or check
+      them differently.
+  - name: ngspice
+    constraint: "==47"
+    why: >-
+      Simulates the eye box's circuits in the tests, the 24 V input first. A
+      separate program: nothing of it is linked, copied or shipped. The version
+      they were tried with, and wl-xmultitap's.
 requires: []
 
 consumes:
@@ -250,3 +263,66 @@ tools:
       Opens each mock-up in a real browser at two widths and finds text that
       overlaps, is cut or is crowded. The rest of the file tests this package's
       own pages.
+  - name: kicad-sch
+    at: hardware/gen/kicad_sch.py
+    topics: [kicad, pcb]
+    what: >-
+      KiCad schematics written from Python: a part is placed and every pin named with its net. Unchanged below its header.
+    forked_from:
+      package: wl-sync
+      at: hardware/gen/kicad_sch.py
+      commit: 4668c98be4fb39f2f262ace14372c7c770cf7eab
+  - name: kicad-pcb
+    at: hardware/gen/kicad_pcb.py
+    topics: [kicad, pcb]
+    what: >-
+      KiCad boards written and read from Python. Unchanged below its header.
+    forked_from:
+      package: wl-sync
+      at: hardware/gen/kicad_pcb.py
+      commit: 6f7267a9c36101a05cf251288f480d66239b1171
+  - name: export-fab
+    at: hardware/gen/export_fab.py
+    topics: [kicad, pcb]
+    what: >-
+      A board's files for the maker: Gerbers, drills, positions, parts. Unchanged below its header.
+    forked_from:
+      package: wl-sync
+      at: hardware/gen/export_fab.py
+      commit: 6548c0a9dfd10be3a451718410f8aa048d45d576
+  - name: silk-art
+    at: hardware/gen/silk_art.py
+    topics: [kicad, pcb]
+    what: >-
+      The lab's mark and texts on a board's silk layer. Unchanged below its header.
+    forked_from:
+      package: wl-sync
+      at: hardware/gen/silk_art.py
+      commit: 6f7267a9c36101a05cf251288f480d66239b1171
+  - name: hub-common
+    at: hardware/gen/hub_common.py
+    topics: [kicad, pcb]
+    what: >-
+      What the sheet generators share: rows of parts, nets by label, identifiers that repeat from run to run. Unchanged below its header.
+    forked_from:
+      package: wl-xmultitap
+      at: hardware/gen/hub_common.py
+      commit: 7ea8a99594d29ad68713b8b0e1d588dced89b14e
+  - name: hub-lib
+    at: hardware/gen/hub_lib.py
+    topics: [kicad, pcb]
+    what: >-
+      Symbols and footprints KiCad lacks, the ST fiber parts among them, with their sources. Unchanged below its header.
+    forked_from:
+      package: wl-xmultitap
+      at: hardware/gen/hub_lib.py
+      commit: 6109e12e50e256e5be62ebb3f08d015f12849714
+  - name: board-schematic-diff
+    at: hardware/gen/board_schematic_diff.py
+    topics: [kicad, pcb]
+    what: >-
+      Compares a board's nets with its schematic's. Unchanged below its header.
+    forked_from:
+      package: wl-xtilt
+      at: hardware/gen/board_schematic_diff.py
+      commit: e244954062a4c93150059fca182ce4041ecc596a
