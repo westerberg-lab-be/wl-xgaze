@@ -87,15 +87,15 @@ take the word, the session's folder does**, `session_over.json`: when the sessio
 is refused with the reason. Left out or false, another `open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xgaze-copy --session` of it copies what it can, says
 that wl-xcon has not said the session is over, and ends with 1. Its files are all on the lab's storage, checked, all the same.
 
-**After such a refusal, `close` without `over` leaves no session open**, and `close` with `over` may be asked again once the file is put right:
+**After such a refusal, `close` without `over` leaves no session open**, and the end can still be said once the file is put right:
 
-| Who refused | The session after the refusal | `close` without `over` then | `state` then |
-|---|---|---|---|
-| The tracker, with a recording | Closed by the refusal itself | Yes, with `recording` and `until` null, until the next `open` | `recording` with `closing` true until its files are finished, then null |
-| The tracker, the session not recorded since a restart | **Still open** | Yes, both null: this closes it. If it is recorded again by then, it is closed as any other | `recording` null, and `warnings` says that the session is not recorded, until it is closed or recorded again |
-| `xgaze-run`, while no tracker runs | Closed by the refusal itself | **Refused: "no session is open". After such a refusal that means that the session is closed** (XY-161) | `recording` null, `running` "restarting" or "stopped" |
+| Who refused | The session after the refusal | `close` without `over` then | `over` again, once the file is put right | `state` then |
+|---|---|---|---|---|
+| The tracker, with a recording | Closed by the refusal itself | Yes, with `recording` and `until` null, until the next `open` or until `over` has been written | Yes, both null, until the next `open` | `recording` with `closing` true until its files are finished, then null |
+| The tracker, the session not recorded since a restart | **Still open** | Yes, both null: this closes it. If it is recorded again by then, it is closed as any other. Asked again, as in the row above | Yes, before the plain `close` and after it, until the next `open`: both null, or the numbers of a recording that this closes | `recording` null, and `warnings` says that the session is not recorded, until it is closed or recorded again |
+| `xgaze-run`, while no tracker runs | Closed by the refusal itself | **Refused: "no session is open". After such a refusal that means that the session is closed** (XY-161) | Yes, both null, **until a tracker runs again**. Then "no session is open": say it with `xgaze-track --session-over` | `recording` null, `running` "restarting" or "stopped" |
 
-A tracker that was started since knows of no refusal: it answers both with "no session is open", and no session is. The word is then written by hand, with `xgaze-track --session-over`.
+Where the session is closed, a tracker that was started since knows of no refusal: it answers both with "no session is open", and no session is. The word is then written by hand, with `xgaze-track --session-over`.
 
 `close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
 `last_recording`, whose `whole` says whether every file was closed in order.
