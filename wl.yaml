@@ -133,6 +133,11 @@ third_party:
       and netlist export on them. Pinned to the version the files were made and
       checked with, which is wl-xmultitap's too; another may read, number or check
       them differently.
+  - name: pillow
+    constraint: ">=10"
+    why: >-
+      Writes the names on the pictures of the eye box's board, run by hand by
+      hardware/gen/gen_box_model.py. No test and nothing that ships needs it.
   - name: ngspice
     constraint: "==47"
     why: >-

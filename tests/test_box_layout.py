@@ -188,3 +188,11 @@ def test_each_chips_capacitor_stands_beside_it(placed) -> None:
                 far[(r, net)] = max(far.get((r, net), 0), gap)
     late = {k: round(v, 1) for k, v in far.items() if v > (6 if placed.n.parts[k[0]]["mpn"].startswith(("SC1512", "LMR")) else 9)}
     assert late == {}
+
+
+def test_the_model_people_look_at_is_this_boards() -> None:
+    """The board's fingerprint stands in the STL's first line. After a change, commit the board and run hardware/gen/gen_box_model.py."""
+    import hashlib
+
+    first = (BOARD.parents[2] / "model/eye-box-board.stl").read_bytes()[:80].decode().strip()
+    assert first.endswith(hashlib.sha256(BOARD.read_bytes()).hexdigest()[:16]), first

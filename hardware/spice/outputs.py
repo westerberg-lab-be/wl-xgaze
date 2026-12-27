@@ -2,7 +2,7 @@
 
 For the behavior lamps' outputs: TPS26600 (OUT to 0 V: -0.3 to 62 V, TI SLVSDG2, 7.1). It limits at 0.98 A at most and opens 250 ns after 1.87 times
 that; both extremes are tried, a chip that opens for good and one that goes on limiting. The lamp's input as its own design has it (27 December):
-fuse 0.04 Ohm, two 5.0SMDJ36CAS to 0 V, a Schottky, 2 Ohm, 220 uF with 0.2 Ohm; then a limit of 0.8 A into 1000 uF. SIMULATED in ngspice; the diodes are our
+fuse 0.04 Ohm, two 5.0SMDJ36CAS to 0 V, a Schottky, 2 Ohm, 330 uF with 0.2 Ohm; then a limit of 0.8 A into 1000 uF. SIMULATED in ngspice; the diodes are our
 own few-figure models: SMAJ26A at its highest breakdown (31.9 V, 42.1 V at 9.5 A) and 0.6 V more for warmth; forward about 1 V at 10 A (its sheet: 3.5 V
 at most at 25 A); our Schottky, PMEG6030EP, 0.49 V at 3 A (0.46 typical, 0.53 at most);
 the lamp's one 0.7; the lamp's clamps at 44.2 V.

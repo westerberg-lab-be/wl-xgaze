@@ -35,7 +35,10 @@ def _files() -> list[Path]:
 def _matches(pattern: re.Pattern) -> list[tuple[str, str]]:
     found = []
     for path in _files():
-        text = path.read_bytes().decode("utf-8", "replace")
+        data = path.read_bytes()
+        if path.suffix == ".stl" and len(data) == 84 + 50 * int.from_bytes(data[80:84], "little"):
+            data = data[:80]  # a binary STL: after its one line of text come only numbers, whose bytes look like an address now and then
+        text = data.decode("utf-8", "replace")
         found += [(str(path.relative_to(ROOT)), m.group()) for m in pattern.finditer(text)]
     return found
 
