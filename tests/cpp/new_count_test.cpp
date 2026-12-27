@@ -206,7 +206,7 @@ TEST(TrackerCounts, nor_does_a_change_of_settings_before_it) {
   Played played;
   std::optional<std::uint64_t> from;
   ASSERT_NO_FATAL_FAILURE(played.play(counts, [&](std::size_t count, std::uint64_t pulse) {
-    if (count == 1 && pulse == 10) from = played.rig->tracker->change({.number = 8});
+    if (count == 1 && pulse == 10) from = played.rig->tracker->change({.find = {}, .judge = {}, .number = 8});
   }));
   ASSERT_NO_FATAL_FAILURE(played.end());
   ASSERT_EQ(from, 10U);
