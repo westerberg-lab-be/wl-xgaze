@@ -1008,7 +1008,7 @@ After such a time the end is shorter until the memory has filled again.
 |---|---|---|---|
 | `eye` | text | `left` or `right` | Never |
 | `count` | whole number | How many came incomplete | Never |
-| `restarts` | whole number | The count they came in | Never |
+| `restarts` | whole number | The count they came in | **[new 2026-12-27]** No row has that count |
 | `after`, `before` | whole number | The pulses of the last whole image before them and the first one after | None came, or it is of another count |
 | `why` | text | What the camera's software said | Never |
 

@@ -342,11 +342,11 @@ int run(std::span<char*> args) {
   std::signal(SIGPIPE, SIG_IGN);  // who read what this says may be gone; the samples go on
   std::vector<std::unique_ptr<CameraLock>> locks;
   if (given.contains("--kept-by")) kept.emplace(xgaze::Kept::at(std::atoi(given["--kept-by"].c_str())));
-  std::array<std::string, 2> read_by;  // the back end of each eye's camera, for its files
+  std::array<std::optional<xgaze::BackEndOf>, 2> read_by;  // the back end of each eye's camera, for its files
   for (const auto& [k, eye] : {std::pair{0, std::string("--left")}, {1, std::string("--right")}}) {
     if (from_elsewhere(given[eye])) {
       const xcore::BackEnd& one = back_end_of(given[eye]).first;
-      read_by[static_cast<std::size_t>(k)] = "back end " + std::string(one.name) + ", " + std::string(one.version);
+      read_by[static_cast<std::size_t>(k)] = {std::string(one.name), std::string(one.version)};
     } else if (given.contains(eye + "-back-end")) {
       throw std::invalid_argument(eye + "-back-end is for a camera NAME:SERIAL, and " + given[eye] + " is none");
     }
@@ -411,7 +411,7 @@ int run(std::span<char*> args) {
   std::unique_ptr<xgaze::EyeBox> box;
   if (given["--left"].starts_with("sim:") && given["--right"].starts_with("sim:")) box = std::make_unique<xgaze::SimEyeBox>();
   parts.box = box.get();
-  for (const xcore::BackEnd& one : xcore::back_ends()) parts.back_ends.emplace_back(one.name, one.version);
+  for (const xcore::BackEnd& one : xcore::back_ends()) parts.back_ends.push_back({std::string(one.name), std::string(one.version)});
   parts.read_by = read_by;
   parts.record = places(given);
   parts.keep = full ? xgaze::Keep::full : xgaze::Keep::condensed;

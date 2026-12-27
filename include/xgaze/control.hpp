@@ -58,11 +58,10 @@ class Control {
     /// Shared with `xgaze-run`, if that started this program: here it says that it lives, keeps what a restart goes on with, and
     /// finds what the one before kept. Must outlive this. None: nothing is kept, and nothing taken up.
     Kept* kept = nullptr;
-    /// The camera back ends from elsewhere that this program was built with, each its name and its commit: `facts` says them, if any.
-    std::vector<std::pair<std::string, std::string>> back_ends = {};
-    /// By which of them each eye's camera is read, the left's first, in words: added to what a recording says of how it was asked
-    /// (`CameraReport::read`). Empty: by none.
-    std::array<std::string, 2> read_by = {};
+    /// The camera back ends from elsewhere that this program was built with: `facts` says them, if any, and every recording.
+    std::vector<BackEndOf> back_ends = {};
+    /// By which of them each eye's camera is read, the left's first. None: a built-in camera.
+    std::array<std::optional<BackEndOf>, 2> read_by = {};
     double drive_s = 5;         ///< for which the drive that video goes to may owe an answer before that is said
   };
 

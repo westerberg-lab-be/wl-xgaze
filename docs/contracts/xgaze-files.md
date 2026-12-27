@@ -158,10 +158,11 @@ the settings' file.** Every key is in the tables after these.
 - **`program`**: `name`, `version`, `commit` (git's, of the tree it was built from), `dirty` (that tree had changes no commit holds), `build`
   (`type`, `compiler`, `sanitizers`), `libraries` (each one's version as it says itself when the program runs, or as its headers say where it
   does not: `zstd`, `libzmq`, `cppzmq`, `nlohmann_json`, `tomlplusplus`) and `system` (the kernel's name and release). `commit` and `dirty` are null for
-  a program built outside git. `storage.json` has the same.
+  a program built outside git. **`back_ends`**: the camera back ends from outside this repository that it was built with (`docs/xcore.md`), a list of `{"name", "commit"}`, empty where there are
+  none. `commit` is git's, with `-dirty` where that folder had changes no commit holds, or "not a checkout". `storage.json` has the same.
 - **Each eye's `camera_read`**: what the camera said of itself once it was open, read back from it. `read` says how it was asked, or why
   nothing is known: a video file and images pushed by another program say nothing of the camera that made them, and every other field is then
-  null. The rest: `maker`, `model`, `serial`, `firmware`; `gain_mode`, `gain_db`, `black_level`; `pixel_format`, `bits`; `roi` (`x`, `y`,
+  null. **`back_end`** is the one of `program.back_ends` that read this camera, in the same form, and null for a built-in camera. The rest: `maker`, `model`, `serial`, `firmware`; `gain_mode`, `gain_db`, `black_level`; `pixel_format`, `bits`; `roi` (`x`, `y`,
   `width`, `height` on the sensor); `binning`; `flip_x`, `flip_y`; `trigger` (`source`, `edge`, `delay_ns`); `exposure_mode`; `pixel_repair` and
   `repaired_pixels` (column, row of each); `corrections` (in words: what the camera does to a picture before it is sent); `lines` (`barcode_bit`,
   `exposure_out`, `feeds_sync_box`: which of its lines does what); **`time_stamp`** (`marks`: what moment of the exposure the camera's stamp is,
@@ -192,7 +193,7 @@ the settings' file.** Every key is in the tables after these.
 - **`clocks`** says in words what each clock is; **`pc_boot`** is the PC's boot id (Linux's, `/proc/sys/kernel/random/boot_id`), null where the
   system has none. Times on this PC's clock from two recordings compare only where it is the same.
 
-Temperatures, the eye box's counts and the slides' moves change during a session: they are events (below).
+Temperatures, the eye box's counts and runs, a camera's exposure, gain and black level, and the slides' moves change during a session: they are events (below).
 
 ### The keys of `live.json`
 
@@ -202,7 +203,7 @@ Temperatures, the eye box's counts and the slides' moves change during a session
 | `recording` | the recording's id, drawn at random; `storage.json` and every video description have the same |
 | `session`, `animal` | their ids as wl-xcon gives them, or null |
 | `number` | which recording of the session this is, from 1 |
-| `program.name`, `.version`, `.commit`, `.dirty`, `.build.type`, `.build.compiler`, `.build.sanitizers`, `.libraries.zstd`, `.libraries.libzmq`, `.libraries.cppzmq`, `.libraries.nlohmann_json`, `.libraries.tomlplusplus`, `.system` | above |
+| `program.name`, `.version`, `.commit`, `.dirty`, `.build.type`, `.build.compiler`, `.build.sanitizers`, `.libraries.zstd`, `.libraries.libzmq`, `.libraries.cppzmq`, `.libraries.nlohmann_json`, `.libraries.tomlplusplus`, `.system`, `.back_ends` | above |
 | `opened_lab_ns` | when the recording was opened, by the lab's clock |
 | `rate_hz` | trigger pulses a second |
 | `setup` | the number of the arrangement of cameras and lamp, as in every sample; 0 not stated |
@@ -225,7 +226,7 @@ Temperatures, the eye box's counts and the slides' moves change during a session
 | `eyes.<eye>.camera.name`, `.width_px`, `.height_px`, `.pixel_um`, `.um_per_px`, `.rate_hz`, `.exposure_ms`, `.bits`, `.pixel_format`, `.read_noise_e`, `.well_e`, `.dn_per_e`, `.qe_850`, `.camera_below_deg`, `.lamp_below_deg`, `.image_delay_ms` | the camera's file, `cameras/<model>.toml`, as the tracker used it: what it was told, not what the camera said. `image_delay_ms` is a list of the least and the most, or null: how long after an exposure's end the quickest image of half a second comes |
 | `eyes.<eye>.settings.<setting>` | each setting of the finder and the judge at the opening, by its own name: a number, or a list of them. Changes are in `settings.jsonl` |
 | `eyes.<eye>.side` | above |
-| `eyes.<eye>.camera_read.read`, `.maker`, `.model`, `.serial`, `.firmware`, `.gain_mode`, `.gain_db`, `.black_level`, `.pixel_format`, `.bits`, `.roi.x`, `.roi.y`, `.roi.width`, `.roi.height`, `.binning`, `.flip_x`, `.flip_y`, `.trigger.source`, `.trigger.edge`, `.trigger.delay_ns`, `.exposure_mode`, `.pixel_repair`, `.repaired_pixels`, `.corrections`, `.lines.barcode_bit`, `.lines.exposure_out`, `.lines.feeds_sync_box`, `.time_stamp.marks`, `.time_stamp.error_ns`, `.features` | above. `features` is an object of names and texts, empty where there are none. For a camera of a back end from outside this repository `read` ends with "(back end NAME, COMMIT)" |
+| `eyes.<eye>.camera_read.read`, `.back_end`, `.maker`, `.model`, `.serial`, `.firmware`, `.gain_mode`, `.gain_db`, `.black_level`, `.pixel_format`, `.bits`, `.roi.x`, `.roi.y`, `.roi.width`, `.roi.height`, `.binning`, `.flip_x`, `.flip_y`, `.trigger.source`, `.trigger.edge`, `.trigger.delay_ns`, `.exposure_mode`, `.pixel_repair`, `.repaired_pixels`, `.corrections`, `.lines.barcode_bit`, `.lines.exposure_out`, `.lines.feeds_sync_box`, `.time_stamp.marks`, `.time_stamp.error_ns`, `.features` | above. `features` is an object of names and texts, empty where there are none |
 | `eyes.<eye>.optics.camera`, `.lens`, `.focal_mm`, `.f_number`, `.rings`, `.filter`, `.um_per_px`, `.um_per_px_measured`, `.camera_below_deg`, `.camera_side_deg`, `.camera_distance_mm`, `.mirrored` | above |
 | `eyes.<eye>.patch_mm` | above |
 | `lamp.led`, `.diffuser`, `.nd_od`, `.cap_ma`, `.meter_w_m2`, `.meter_read`, `.below_deg`, `.side_deg`, `.distance_mm` | above |
@@ -244,7 +245,7 @@ Temperatures, the eye box's counts and the slides' moves change during a session
 |---|---|
 | `format`, `version` | `"xgaze-storage"`, 2 |
 | `recording`, `session`, `number`, `opened_lab_ns`, `byte_order` | as in `live.json` |
-| `program.name`, `.version`, `.commit`, `.dirty`, `.build.type`, `.build.compiler`, `.build.sanitizers`, `.libraries.zstd`, `.libraries.libzmq`, `.libraries.cppzmq`, `.libraries.nlohmann_json`, `.libraries.tomlplusplus`, `.system` | as in `live.json` |
+| `program.name`, `.version`, `.commit`, `.dirty`, `.build.type`, `.build.compiler`, `.build.sanitizers`, `.libraries.zstd`, `.libraries.libzmq`, `.libraries.cppzmq`, `.libraries.nlohmann_json`, `.libraries.tomlplusplus`, `.system`, `.back_ends` | as in `live.json` |
 | `patches.file`, `.bytes`, `.columns[].name`, `.columns[].type`, `.columns[].shape`, `.columns[].offset`, `.columns[].unit`, `.columns[].clock`, `.columns[].means` | `patches.bin`, as `live.json` describes `live.bin` |
 | `patches.bits.<eye>` | how many bits a pixel of that camera has |
 | `closed.lab_ns`, `.patches`, `.patches_lost`, `.images.<eye>`, `.images_lost.<eye>` | null until the recording ended; then when, and how many patch records and images were written, and could not be |
@@ -278,8 +279,8 @@ starts (`camera_ns`), wherever that step lies within a quarter of a period of a 
   wherever both cameras saw an image within 250 periods on either side of it. Every later row stays on its own trigger.
 - **A trigger one camera saw and the other did not** is a row with `came` 0 in the eye that missed it, and the rest of the count stays on
   one trigger a row in both eyes.
-- **An image that came incomplete**, as its camera says, is a row with `came` 0 in that eye too: nothing is measured on it and nothing of it is kept. **The files do
-  not tell it from an image that never came** (XY-138).
+- **An image that came incomplete**, as its camera says, is a row with `came` 0 in that eye too: nothing is measured on it and nothing of it is kept. The row
+  itself is that of an image that never came. **The events tell the two apart** (`image_incomplete`, ["Why an eye has no whole image"](#why-an-eye-has-no-whole-image)).
 - **Two images, one an eye, that their clocks put at one trigger are one row with both eyes**, whatever either camera's clock says in
   itself: each is placed by its own camera's steps, never by the two clocks against each other.
 - **Where the clock cannot say, the back end's count is taken, and it is said** (`trigger_unsure`, below). That is an image whose step from
@@ -499,6 +500,26 @@ each other, so it stays right whatever is found out later. (Ours, 2026-12-23, an
 **Only an eye box can prove a pulse, and none is built. So today every row has 255 where the eye's image came and 254 where it did not**, and `live.json` says `pulse_from: "camera"`. **255 is not "certain".** What
 the tracker itself doubts is in the events `trigger_unsure` and `camera_clock_set`, and the bytes do not repeat it. 0 to 253 come with the box (Task 32 of the plan). In a recording whose `pulse_from` is `"box"`, take 255 in a row that has
 the image as unproved, with no bound.
+
+### Why an eye has no whole image
+
+Where an eye's `came` is 0, either no image of it came, or one came that was not whole: a line was lost on the cable, say. **A camera does not say which pulse an incomplete image was of**, so
+`image_incomplete` says between which whole images they came, and how many. `files.open(…).why_not_whole(eye, row)` puts the two together:
+
+| Answer | Meaning |
+|---|---|
+| `"incomplete"` | An image came for this pulse, and was not whole |
+| `"never came"` | None came: the camera missed the trigger, or the image was lost on the way. Or a whole one came that the program could not note: `not_noted` counts those |
+| `"one of them"` | One of the two; the files cannot say which |
+| `None` | A whole image came |
+
+A reader of its own takes these steps, for the lines of that eye with one `restarts`:
+1. A line's stretch is the pulses between `after` and `before`, neither in it. Where `after` is null, it begins with pulse 0. Where `before` is null, it ends at the eye's next row with `came` 1 after the line's
+   `pulse`, in that count. Lines whose stretches overlap are one stretch, with their counts added.
+2. Its places are the pulses in it without a row whose `came` is 1. **As many as `count`: each of them was incomplete. Any other number: "one of them" for all.**
+3. Where no such row follows in that count, nobody knows how many places there are: "one of them" to the count's end, and in the next count up to that eye's first whole image.
+4. In no stretch: never came. **But "one of them" where a line may be missing**: a line of that eye whose `restarts` is null; a `notes_lost`; a damaged line; a closed recording whose last line is not `closed`; and in a recording
+   that nobody closed, the last 3 s of rows.
 
 ## The rig's time, and what it promises
 
@@ -764,6 +785,9 @@ not there, and the last column says so where it matters. `who` is a person as th
 | `camera_temperature` | `eye`, `sensor_c`, `board_c`, `powered_s` | `powered_s`: since the camera was powered. Each is null where the camera does not say. At the opening, then every `temperature_every_s` of the settings' file (60 if left out, at least 1). A camera that says nothing has no line |
 | `pc_temperature` | `cpu_c`, `cpu_mhz_least`, `cpu_mhz_most` | Each is null where the PC does not say it, `cpu_c` or the two of the cores, while the other is given. `cpu_c`: the warmest of the processor's sensors (its thermal zones, and hwmon's k10temp or coretemp; read on a made-up `/sys` only, XY-062); the others: of its cores now. When: as `camera_temperature`. A PC whose system says neither has no line (a Mac) |
 | `eye_box` | `pulses`, `left_exposures`, `right_exposures`, `mismatches` | Its counts since it was started. At the opening and once a second, from a box that counts. As last read, so the rows' pulses may be ahead of it |
+| `box_run` | `restarts`, `box_boot`, `box_run`, `box_pulse` | Where a run of the eye box's pulses begins: at the first row it knows the pulse of, and at each new run. `box_boot`: its count of its own starts; `box_run`: of its runs since; `box_pulse`: its own count at the row of `restarts` and `pulse`. So up to the next such line a row's `pulse` is this `pulse` + its `box_pulse` − this `box_pulse`. Today only the simulated box has any |
+| `camera_set` | `eye`, `exposure_us`, `gain_db`, `black_level` | How this eye's camera makes its images: at its first image in the recording, and when any of the three changes, all three again; no line while they stay. `pulse`: the first image that is so. The exposure and the gain are what the images themselves say, the gain otherwise what the camera said when it was opened (`camera_read`). The black level is what it said then, or says since, asked once a second: so its change is written up to a second late. Each is null where the camera does not say |
+| `image_incomplete` | `eye`, `count`, `restarts`, `after`, `before`, `why` | `count` images of this eye came incomplete, within a second of the first: `lab_ns` is when that one came. One line for all of them, whatever came whole in between, so the counts of the lines add up. `restarts`: the count they came in, as the rows have it; null where no row has it. `after`, `before`: the pulses of the last whole image before them and of the first one after; null where none came, had come yet, or it is of another count. **`pulse`**: of the last whole image before the last of them, 0 where none came. `why`: what the camera said of the first of them. The first line of a recording may begin before it, with those since that eye's last whole image. What it means for a row: ["Why an eye has no whole image"](#why-an-eye-has-no-whole-image) |
 | `motors` | `slide`, `um`, `who`, `moved_lab_ns` | A slide was moved since the recording before: the first lines of the next one. Where it is now, nobody can read (XY-004) |
 | `session_over` | `who` | wl-xcon said, as it closed this recording, that nothing more of the session will be recorded (`close` with `over`, `control.md`). After `closed_by`. Where no recording takes it, `session_over.json` does (below) |
 | `camera_clock_set` | `eye`, `why`, `count` | Something was found of that camera's clock at that image, and that image took its back end's step ([which pulse an image is](#words-that-sound-alike)). `why` is one of these eight, word for word: "the camera's clock ran backward"; "the camera's clock ran backward or stood still while its count rose"; "the clock said triggers the count did not see, and the image came half a period or more sooner after its exposure than this camera's recent quickest: the camera's clock was set forward"; "the image came half a period or more sooner after its exposure than this camera's quickest before the triggers last counted as missed: the camera's clock was set forward there, a late image hid it, and the images from there on, this one and this count's after it too, may stand too far ahead"; "the camera gave no time of its own with these images: each took its back end's count"; and, only for a camera whose `image_delay_ms` is known, "an image came sooner than any image can: the camera's clock was set", "its images came later than its clock allows, for half a second together: it was set, or ran off. If it was set back while images of this camera were missing, this count's images from there on, this one too, may stand early" and "no image for more than 2 s by the camera's clock: its rate to this PC's is learned again" (this last says the clock was not seen set, its image was placed like any other, and it has no `count`). `pulse` is the first image's. **One line for each run of images in a row of one eye with the same `why`**, `count` of them, written when that eye's next image says something else, when its count starts over, when the recording changes or when the camera ends: a clock that stands still costs one line. Its `lab_ns` is when the run's first image came, its `run` that image's count's (or, if the rows have not come to that count 2 s later, theirs then). **Where that camera's `image_delay_ms` is known** and the check that comes with it found the step, what this PC knew of the camera's clock was dropped at that image, and `mid_pc_ns` is 0 for about half a second after, where it was known before. That is so for the first and the last three of the eight, always, and for the step that a late image hid if that check found it too; for the others nothing is dropped. **Its `camera_ns` from there on is on another footing**: a reader that compares `camera_ns` with the pulses starts again at that image. For the step that a late image hid, it was so from the late image on |

@@ -17,8 +17,10 @@ BoxReport SimEyeBox::report() const {
 }
 
 BoxPulse SimEyeBox::at(std::uint64_t pulse) noexcept {
+  if (pulse < last_) ++run_;
+  last_ = pulse;
   ++counts_.pulses, ++counts_.exposures[0], ++counts_.exposures[1];
-  return {.pulse = static_cast<std::uint32_t>(pulse % kBoxPulseUnknown), .apart_100ns = apart_};  // the one number it never says
+  return {.pulse = static_cast<std::uint32_t>(pulse % kBoxPulseUnknown), .apart_100ns = apart_, .boot = 0, .run = run_};  // the one number it never says
 }
 
 }  // namespace xgaze
