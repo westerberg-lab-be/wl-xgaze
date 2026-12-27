@@ -23,3 +23,6 @@ dist/
 .mutate-in-progress.json
 .mutation-map.json
 .coverage*
+
+# KiCad's own window settings
+*.kicad_prl
