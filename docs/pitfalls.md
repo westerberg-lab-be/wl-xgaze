@@ -240,4 +240,4 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   things are, not on why something is missing: the reasons change with every fit. Without a traced pupil where they are is not known (P4 was looked for as far
   from each spot as it last was from the wrong one), so there any two share it. Nor may a place be learned from a P4 that was only a
   bump of the noise, which is most of what a wrong spot far off is given: with P1 back and the pupil lost, whatever was bright there passed for P4
-  (XY-164). P1 itself can be missing too: with wide spots 0.3 to 0.7 mm apart the light of one was measured as a lid's edge, and the other left out as a spot on a lid. A lid's edge beside another full spot does not take a P4 from the count.
+  (XY-164). Nor may it be learned from the last image only: one that did not show P4 then ended fine until the pupil was back, so it is kept, for a time in ms. P1 itself can be missing too: with wide spots 0.3 to 0.7 mm apart the light of one was measured as a lid's edge, and the other left out as a spot on a lid. A lid's edge beside another full spot does not take a P4 from the count.

@@ -198,6 +198,15 @@ TEST(Judge, P1sPlaceIsGoodForTheVeryNextImageOnly) {
   only(4);
 }
 
+TEST(Judge, HowLongAgoTheLastImageWas) {
+  Judge judge(Limits{}, 500);
+  EXPECT_TRUE(std::isnan(judge.ms_since_last(3)));
+  judge.judge(Found{}, kUm, 7);  // any image, good or not
+  EXPECT_EQ(judge.ms_since_last(8), 2.0);
+  EXPECT_EQ(judge.ms_since_last(12), 10.0);
+  for (const std::uint64_t pulse : {7u, 0u}) EXPECT_TRUE(std::isinf(judge.ms_since_last(pulse))) << pulse;
+}
+
 /// While images keep coming 10 ms or more apart there is no signal: "Give no eye position" (the PI, 2026-12-24; docs/decisions.md).
 TEST(Judge, ImagesThatKeepComing10MsApartGiveNoSignal) {
   using enum live::Mark;

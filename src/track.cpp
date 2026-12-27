@@ -570,7 +570,7 @@ void Tracker::Path::find(Side& side) noexcept {
       to_eight(copy->pixels, header.format, header.bits, side.eight);
       seen = side.eight;
     }
-    out.found = side.finder.find(seen, side.judge.p1_held(header.pulse));
+    out.found = side.finder.find(seen, side.judge.p1_held(header.pulse), kNotFound, side.judge.ms_since_last(header.pulse));
     out.sample = side.judge.judge(out.found, side.um_per_px, header.pulse);
     out.settings = copy->settings, out.recording = copy->recording;
     if (to) {

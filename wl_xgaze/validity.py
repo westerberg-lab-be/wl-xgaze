@@ -159,6 +159,10 @@ class Judge:
         before it looks at the image of `pulse`: only then may P1's place say which of two spots is P1 (`finder.find`)."""
         return self._good and self._pulse is not None and pulse == self._pulse + 1
 
+    def ms_since_last(self, pulse: int) -> float:
+        """How long before the image of `pulse` the last one was, ms; NaN if there was none. For the finder (`finder.find`)."""
+        return math.nan if self._pulse is None else (pulse - self._pulse) * self._ms if pulse > self._pulse else math.inf  # a new count
+
     def _blink(self, found: Found, has_pupil: bool, hidden: float, pulse: int) -> bool:
         limits = self._limits
         opening = found.lid_upper_mm - found.lid_lower_mm  # NaN unless both are seen

@@ -746,7 +746,7 @@ def test_a_dim_spots_p4_proves_neither_of_two(engine):
 
 @both
 def test_a_lone_p1_keeps_its_p4_without_a_pupil(engine):
-    """P4 is then looked for as far from P1 as it last was, and fine goes on."""
+    """P4 is then looked for as far from P1 as when it was last seen, and fine goes on."""
     cam, rng, state = camera(300, 280), np.random.default_rng(36), State(2.0, -1.0, 6.0, 3.6, -4.0)
     truth, light = simeyes.truth(cam, EYE, state), simeyes.light(cam, EYE, state)
     lights = [light] * 4 + [without_a_pupil(light, EYE, state, truth)] * 5
@@ -754,6 +754,36 @@ def test_a_lone_p1_keeps_its_p4_without_a_pupil(engine):
     assert all(math.isnan(f.pupil[0]) for f in found[4:])
     assert all(math.dist(f.p4, truth.p4) < 1.0 for f in found)
     assert all(j.fine_mark == Mark.GOOD and math.dist(j.fine, np.subtract(truth.p1, truth.p4)) < 1.0 for j in judged[4:])
+
+
+@both
+@pytest.mark.parametrize("rate_hz, dark, back", [(500.0, 1, True), (500.0, 3, True), (500.0, 4, False), (1000.0, 8, True), (1000.0, 9, False)])
+def test_without_a_pupil_a_p4_out_of_sight_for_a_moment_is_found_again(engine, rate_hz, dark, back):
+    """One image that did not show P4, and fine was gone until the pupil was traced again. Where P4 was last seen from P1 is kept, for less than 10 ms:
+    a time, and not a number of images."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(41), State(2.0, -1.0, 6.0, 3.6, -4.0)
+    truth = simeyes.truth(cam, EYE, state)
+    seen, hidden = (simeyes.light(cam, EYE, replace(state, p4_snr=snr)) for snr in (45.0, 0.0))
+    lost, gone = (without_a_pupil(light, EYE, state, truth) for light in (seen, hidden))
+    found, judged = look([simeyes.expose(cam, one, rng) for one in [seen] * 4 + [lost] * 2 + [gone] * dark + [lost] * 5], engine, rate_hz=rate_hz)
+    assert all(math.isnan(f.pupil[0]) and math.dist(f.p1, truth.p1) < 0.2 for f in found[4:])
+    assert not any(j.fine_mark == Mark.GOOD for j in judged[6 : 6 + dark])
+    assert [j.fine_mark == Mark.GOOD for j in judged[6 + dark :]] == [back] * 5
+    assert not back or all(math.dist(j.fine, np.subtract(truth.p1, truth.p4)) < 1.0 for j in judged[6 + dark :])
+
+
+@both
+@pytest.mark.parametrize("between", ["no P1", "another spot"])
+def test_without_a_pupil_where_p4_was_is_forgotten_once_p1_is_lost_or_elsewhere(engine, between):
+    """It was seen from that P1, and says nothing of a spot that came since, though it shines where P1 did."""
+    cam, rng, state = camera(300, 280), np.random.default_rng(42), State(2.0, -1.0, 6.0, 3.6, -4.0)
+    truth, light = simeyes.truth(cam, EYE, state), simeyes.light(cam, EYE, state)
+    dark = replace(state, p4_snr=0.0)
+    none = simeyes.light(cam, replace(EYE, p1_over_p4=0.0), dark) if between == "no P1" else two_p1s(cam, EYE, dark, 0.3, 2.0, both=False)
+    lost, one = (without_a_pupil(light, EYE, state, truth) for light in (light, none))
+    found, judged = look([simeyes.expose(cam, light, rng) for light in [light] * 4 + [lost] * 2 + [one] + [lost] * 3], engine, rate_hz=1000.0)
+    assert judged[5].fine_mark == Mark.GOOD and math.isfinite(found[6].p1[0]) == (between == "another spot")
+    assert all(math.dist(f.p1, truth.p1) < 0.2 and math.isnan(f.pupil[0]) and math.isnan(f.p4[0]) for f in found[7:])
 
 
 @both

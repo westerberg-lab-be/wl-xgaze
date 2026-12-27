@@ -16,6 +16,11 @@ Every build is given the same pictures (fixed seeds), so an old one can be held 
 - **dim**: P1 seen 20 times and then hidden, and another spot 0 to 1 mm from its place, dimmer.
 - **natural**: `--runs` eyes that look about and blink for 2.4 s, P4 coming and going, always or never there, with a second spot like P1 from
   the start or from the middle; and with none.
+- **beside**: a second spot, as bright as P1 or a little less, 0.16 to 1.2 mm from it, both in view and the pupil traced: the wrong one alone first, or P1
+  alone, or both from the start; P4 clear, faint, or hidden for a while; the eye at rest, drifting or in a saccade. 100 times `--runs` scenes.
+- **lost**: the same with the pupil lost for 5 images, bright bars over its edge, just as the wrong spot, alone until then, gives way to P1 alone or is joined
+  by it, 0.2 to 1.1 or 1.1 to 2.3 mm apart; and P1 alone all along, the pupil lost for 12 images, P4 steady or dark for 1, 3 or 6 of them. 50 times `--runs` scenes each.
+- **alone**: P1 seen, then hidden, and a spot as bright as P1 near its place instead, P4 in view: what is left open as XY-123. By how far off it is.
 - **saccades**: eyes that jump 1 to 16 degrees, the image smeared as they go, nothing else shining: what a fast eye costs.
 """
 
@@ -80,8 +85,8 @@ def tell(fine: np.ndarray, coarse: np.ndarray) -> dict:
     return out
 
 
-def add(light, at, height_e: float) -> None:
-    where, bell = simeyes.spot(light.shape, *at, Eye().p1_sigma_um / UM)
+def add(light, at, height_e: float, eye: Eye = Eye()) -> None:  # noqa: B008
+    where, bell = simeyes.spot(light.shape, *at, eye.p1_sigma_um / UM)
     light[where] += height_e * bell
 
 
@@ -205,6 +210,114 @@ def dim(programs, runs, pool) -> dict:
     return out
 
 
+def an_eye(rng) -> Eye:
+    return replace(Eye.macaque() if rng.random() < 0.3 else Eye(), p1_sigma_um=rng.uniform(30, 45), p4_sigma_um=rng.uniform(26, 45), texture_seed=int(rng.integers(1000)))
+
+
+def fine_off_by(program: str, pictures, truths, eye) -> np.ndarray:
+    """In degrees of this eye's own."""
+    return off_by(program, pictures, truths)[0] * 0.144 / eye.gain_mm_per_deg
+
+
+def bars_over_the_pupils_edge(light, cam, eye, state):
+    """Too few points of the edge are left to trace a pupil by."""
+    truth, (y, x) = simeyes.truth(cam, eye, state), np.mgrid[: cam.height_px, : cam.width_px]
+    out, way = np.hypot(x - truth.pupil[0], y - truth.pupil[1]) / PX - state.pupil_mm / 2, np.arctan2(y - truth.pupil[1], x - truth.pupil[0])
+    return np.where((out > -0.9 * np.abs(np.sin(5 * way))) & (out < 0.3), eye.iris_level_e, light)
+
+
+def how_many(got: list, runs: int) -> dict:
+    """Of the images' fine values, one array a scene."""
+    off = np.concatenate(got)
+    good = np.isfinite(off)
+    return {"scenes": runs, "images": len(off), "fine_right": int((off <= 0.33).sum()), "fine_wrong": int((off > 0.33).sum()),
+            "scenes_with_a_wrong_fine": sum(bool((one > 0.33).any()) for one in got), "most_off_deg": round(float(off[good].max()), 2) if good.any() else None}
+
+
+def _beside(programs: dict, seed: int):
+    rng, cam = np.random.default_rng([19, seed]), camera(300, 280)
+    eye, begins = an_eye(rng), ("wrong", "wrong", "true", "both")[seed % 4]
+    moves = ("rest", "rest", "drift", "saccade")[seed // 4 % 4]
+    p4 = ("clear", "clear", "faint", "hidden")[seed // 16 % 4]
+    snr = float(rng.uniform(5, 12)) if p4 == "faint" else float(rng.choice([12, 25, 45]))
+    speed = rng.uniform(-1, 1, 2) * {"rest": 0, "drift": 20, "saccade": 400}[moves] / RATE
+    apart, turn, part = rng.uniform(0.16, 1.2), rng.uniform(0, 2 * math.pi), float(rng.choice([1, 1, 0.9, 0.8, 0.7]))
+    first = State(rng.uniform(-6, 6), rng.uniform(-5, 5), rng.uniform(3.5, 6), 3.6, -4.0, p4_snr=snr)
+    pictures, truths, before = [], [], None
+    for k in range(-5, 14):
+        gone = k if moves == "drift" else min(max(k - 3, 0), 6)
+        state = replace(first, az_deg=first.az_deg + gone * speed[0], el_deg=first.el_deg + gone * speed[1], p4_snr=0.0 if p4 == "hidden" and 2 <= k < 8 else snr)
+        with_p1, with_other = k >= 0 or begins != "wrong", k >= 0 or begins != "true"
+        light, truth = _as_exposed(cam, eye if with_p1 else replace(eye, p1_over_p4=0.0), state, before or state), simeyes.truth(cam, eye, state)
+        if with_other:
+            add(light, beside(truth.p1, apart, turn), part * p1_height_e(cam, eye), eye)
+        pictures.append(simeyes.expose(cam, light, rng))
+        truths.append(truth)
+        before = state
+    return begins, {name: fine_off_by(program, pictures, truths, eye)[5:] for name, program in programs.items()}
+
+
+def spots_beside(programs, runs, pool) -> dict:
+    got, out = pool.map(partial(_beside, programs), range(100 * runs), chunksize=4), {}
+    for begins in ("wrong", "true", "both"):
+        for name in programs:
+            offs = [one[name] for how, one in got if how == begins]
+            out[f"{begins} first, {name}"] = how_many(offs, len(offs))
+    return out
+
+
+LOST = {"wrong spot, then P1 alone, 0.2 to 1.1 mm": (0.2, 1.1, False), "wrong spot, then both, 0.2 to 1.1 mm": (0.2, 1.1, True),
+        "wrong spot, then P1 alone, 1.1 to 2.3 mm": (1.1, 2.3, False), "wrong spot, then both, 1.1 to 2.3 mm": (1.1, 2.3, True),
+        "P1 alone, P4 steady": 0, "P1 alone, P4 dark for 1 image": 1, "P1 alone, P4 dark for 3 images": 3, "P1 alone, P4 dark for 6 images": 6}
+
+
+def _lost(kind: str, programs: dict, seed: int):
+    rng, cam, scene = np.random.default_rng([23, list(LOST).index(kind), seed]), camera(300, 280), LOST[kind]
+    eye = an_eye(rng)
+    state = State(rng.uniform(-5, 5), rng.uniform(-4, 4), rng.uniform(4.5, 7), 3.6, -4.0, p4_snr=float(rng.choice([7, 9, 12, 25, 45, 70])))
+    truth, whole = simeyes.truth(cam, eye, state), simeyes.light(cam, eye, state)
+    if isinstance(scene, tuple):
+        at = beside(truth.p1, rng.uniform(*scene[:2]), rng.uniform(0, 2 * math.pi))
+        wrong = simeyes.light(cam, replace(eye, p1_over_p4=0.0), state)
+        add(wrong, at, p1_height_e(cam, eye), eye)
+        if scene[2]:
+            add(whole, at, p1_height_e(cam, eye), eye)
+        lights = [wrong] * 4 + [bars_over_the_pupils_edge(whole, cam, eye, state)] * 5 + [whole] * 3
+    else:
+        lost, dark = (bars_over_the_pupils_edge(light, cam, eye, state) for light in (whole, simeyes.light(cam, eye, replace(state, p4_snr=0.0))))
+        lights = [whole] * 4 + [lost] * 2 + [dark] * scene + [lost] * (10 - scene) + [whole] * 3
+    pictures = [simeyes.expose(cam, light, rng) for light in lights]
+    return {name: fine_off_by(program, pictures, [truth] * len(pictures), eye)[4:] for name, program in programs.items()}
+
+
+def lost(programs, runs, pool) -> dict:
+    out = {}
+    for kind in LOST:
+        got = pool.map(partial(_lost, kind, programs), range(50 * runs), chunksize=4)
+        for name in programs:
+            offs = [one[name] for one in got]
+            out[f"{kind}, {name}"] = {"pupil_lost": how_many([o[:-3] for o in offs], len(offs)), "pupil_back": how_many([o[-3:] for o in offs], len(offs))}
+    return out
+
+
+ALONE_MM = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.3)
+
+
+def _alone(programs: dict, seed: int):
+    rng, cam = np.random.default_rng([29, seed]), camera(300, 280)
+    eye, apart = an_eye(rng), ALONE_MM[seed % len(ALONE_MM)]
+    state = State(rng.uniform(-5, 5), rng.uniform(-4, 4), rng.uniform(4, 6.5), 3.6, -4.0, p4_snr=float(rng.choice([12, 25, 45])))
+    truth, wrong = simeyes.truth(cam, eye, state), simeyes.light(cam, replace(eye, p1_over_p4=0.0), state)
+    add(wrong, beside(truth.p1, apart, rng.uniform(0, 2 * math.pi)), p1_height_e(cam, eye), eye)
+    pictures = [simeyes.expose(cam, light, rng) for light in [simeyes.light(cam, eye, state)] * 4 + [wrong] * 12]
+    return {name: fine_off_by(program, pictures, [truth] * 16, eye)[4:] for name, program in programs.items()}
+
+
+def alone(programs, runs, pool) -> dict:
+    got = pool.map(partial(_alone, programs), range(10 * runs * len(ALONE_MM)), chunksize=4)
+    return {f"{apart:g} mm, {name}": how_many([one[name] for one in got[k :: len(ALONE_MM)]], 10 * runs) for k, apart in enumerate(ALONE_MM) for name in programs}
+
+
 # ------------------------------------------------------------------------------------- looking about
 
 
@@ -277,7 +390,7 @@ def saccades(programs, runs, pool) -> dict:
 
 
 CASES = {"first": first, "start": partial(many, "start"), "blink": partial(many, "blink"), "still": partial(many, "still"),
-         "near": near, "three": three, "dim": dim, "natural": natural, "saccades": saccades}
+         "near": near, "three": three, "dim": dim, "beside": spots_beside, "lost": lost, "alone": alone, "natural": natural, "saccades": saccades}
 
 
 def main(argv=None) -> int:

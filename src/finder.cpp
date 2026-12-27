@@ -40,6 +40,7 @@ constexpr double kFollowMm = 0.25, kFollowNearer = 0.5;  // of two spots, the on
 constexpr std::size_t kDimPixels = 3;
 constexpr double kDimNarrowestMm = 0.015, kDimNearMm = 0.12, kDimKeeps = 0.5, kDimAlike = 2.0;
 constexpr double kP4SeenNoises = 6.0, kP4TellsNoises = 8.0, kP4TellsMisfit = 3.0, kP4InsideMm = 0.09, kP4ClearOfP1Mm = 0.20, kP4BelowLidMm = 0.10;
+constexpr double kP4KeptMs = 10.0, kP4KeptMm = 0.12;  // where P4 was last seen from P1, without a pupil (wl_xgaze/finder.py)
 constexpr double kLearnSpreadMm = 0.05;
 constexpr int kMaxHalf = 40;  // a fitted patch's reach, px
 // P1 fitted as a blurred square too, the better fit taken (XY-037; wl_xgaze/finder.py has why).
@@ -964,15 +965,21 @@ struct Finder::Work {
     return place && std::hypot(p1.x - (*place)[0], p1.y - (*place)[1]) <= px(kDimNearMm);
   }
 
-  /// Where this spot's P4 should be. Without a pupil, as far from P1 as it was in the image before, if that P4 was seen, and nowhere else: a bump of
-  /// the noise says nothing of where P4 is (XY-164).
-  std::optional<Point> p4_place(const Spot& p1, const std::optional<Ellipse>& pupil) const {
+  /// Whether where P4 was last seen from P1, some pictures ago, still holds: P1 was there in each since, and is now, near where it then was, and that
+  /// is not long ago.
+  bool p4_kept(const Spot& p1, double ms) const {  // false with a NaN
+    return last.p4_from_p1_ms + ms < kP4KeptMs && std::hypot(p1.x - last.p4_from_p1_at[0], p1.y - last.p4_from_p1_at[1]) <= px(kP4KeptMm);
+  }
+
+  /// Where this spot's P4 should be. Without a pupil, as far from P1 as when it was last seen, in the image before or a few earlier, and nowhere
+  /// else: a bump of the noise says nothing of where P4 is (XY-164).
+  std::optional<Point> p4_place(const Spot& p1, const std::optional<Ellipse>& pupil, double ms) const {
     if (pupil) {
       const double u = (p1.x - pupil->x) * um / 1000, w = (p1.y - pupil->y) * um / 1000;
       const auto& [a, b, c, d, e, f] = s.p4_model;
       return Point{pupil->x + px(a + b * u + c * w), pupil->y + px(d + e * u + f * w)};
     }
-    if (last.p4_height >= kP4SeenNoises * last.noise_dn) return Point{p1.x + last.p4[0] - last.p1[0], p1.y + last.p4[1] - last.p1[1]};
+    if (last.p4_from_p1_ms == 0 || p4_kept(p1, ms)) return Point{p1.x + last.p4_from_p1[0], p1.y + last.p4_from_p1[1]};
     return {};
   }
 
@@ -1380,7 +1387,7 @@ struct Finder::Work {
 
   // ---------------------------------------------------------------------------- all of it
 
-  Found find(bool held, double noise_dn) {
+  Found find(bool held, double noise_dn, double ms) {
     held = held && std::isfinite(last.p1[0] + last.pupil[0]);
     const double was = held ? last.p1_height : last.p1_was;
     const double p4_was = held && tells(last.p4_height, last.p4_misfit, last.p4_sigma_px, last.noise_dn) ? last.p4_height : last.p4_was;
@@ -1460,7 +1467,7 @@ struct Finder::Work {
         on_lid = is_on_a_lid(spot, *edge_of, edges);
         if (on_lid && is_on_a_lid(spot, *edge_of, without_spots(edges, k, spot, *edge_of))) continue;
       }
-      const auto to = p4_place(spot, edge_of);
+      const auto to = p4_place(spot, edge_of, ms);
       pairs[count] = {spot, p4(spot, to, edge_of, levels, out.lid_upper_mm, std::span(spots).first(spot_count)), to, unsure || on_lid};
       if (on_lid && !(has_p4(pairs[count]) && pairs[count].p4->misfit <= kP4TellsMisfit && !((edge_of->y - pairs[count].p4->y) * um / 1000 < out.lid_lower_mm))) continue;
       with_p4 += has_p4(pairs[count++]);
@@ -1472,7 +1479,7 @@ struct Finder::Work {
       for (std::size_t k = 0; k < spot_count; ++k) {
         const auto p1 = fit(spots[k], half(s.p1_patch_mm), levels.noise, true);
         if (!p1 || p1->sigma < px(kDimNarrowestMm) || (edge_of && is_on_a_lid(*p1, *edge_of, beside_lids(*p1, *edge_of, levels)))) continue;
-        const auto to = p4_place(*p1, edge_of);
+        const auto to = p4_place(*p1, edge_of, ms);
         const auto its_p4 = p4(*p1, to, edge_of, levels, out.lid_upper_mm, {});
         if (!dim_is_p1(*p1, its_p4, place, was, p4_was, levels)) {
           too_dim = too_dim || (p4_tells(its_p4, levels.noise) && its_p4->height < p1->height);  // then only its brightness was against it
@@ -1517,6 +1524,11 @@ struct Finder::Work {
       out.p4_height = found->height, out.p4_sigma_px = found->sigma, out.p4_misfit = found->misfit;
       out.p4_smear_px = found->length(), out.p4_stretch_px = found->stretch;
     }
+    if (has_p4(*chosen)) {
+      out.p4_from_p1 = {out.p4[0] - p1.x, out.p4[1] - p1.y}, out.p4_from_p1_at = out.p1, out.p4_from_p1_ms = 0;
+    } else if (p4_kept(p1, ms)) {
+      out.p4_from_p1 = last.p4_from_p1, out.p4_from_p1_at = last.p4_from_p1_at, out.p4_from_p1_ms = last.p4_from_p1_ms + ms;
+    }
     return out;
   }
 };
@@ -1527,11 +1539,11 @@ Finder::~Finder() = default;
 Finder::Finder(Finder&&) noexcept = default;
 Finder& Finder::operator=(Finder&&) noexcept = default;
 
-Found Finder::find(std::span<const std::uint8_t> image, bool held, double noise_dn) noexcept {
+Found Finder::find(std::span<const std::uint8_t> image, bool held, double noise_dn, double ms) noexcept {
   Work& work = *work_;
   if (image.size() != static_cast<std::size_t>(work.wide) * work.high) return work.last = Found{};
   work.image = image.data();
-  work.last = work.find(held, noise_dn);
+  work.last = work.find(held, noise_dn, ms);
   work.image = nullptr;
   return work.last;
 }

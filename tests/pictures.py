@@ -89,7 +89,7 @@ def look(
     for pulse, picture in enumerate(pictures):
         if alone:
             judge = validity.Judge(limits, rate_hz)
-        before = finder.find(picture, um, settings, None if alone else before, judge.p1_held(pulse))
+        before = finder.find(picture, um, settings, None if alone else before, judge.p1_held(pulse), judge.ms_since_last(pulse))
         e = judge.judge(before, um, pulse)
         found.append(before)
         judged.append(Judged(e.fine_mark, e.coarse_mark, e.fine, e.coarse, e.fine_confidence, e.coarse_confidence,

@@ -111,6 +111,11 @@ class Found:
     #: without full pixels is held to it (`_dim_is_p1`).
     p1_was: float = math.nan
     p4_was: float = math.nan  # and P4, in the last such picture that had one to tell by
+    #: How far P4 lay from P1 when it was last seen, where P1 then was, and how long before this picture that was, ms: 0 if in this one. NaN where it
+    #: was never seen, or that no longer holds (`P4_KEPT_MS`). Without a pupil P4 is looked for there.
+    p4_from_p1: tuple[float, float] = NAN2
+    p4_from_p1_at: tuple[float, float] = NAN2
+    p4_from_p1_ms: float = math.nan
     #: The pupil's outline, for the files: how far, in px, the pupil's edge lies from `outline_from` in each direction. Direction k points
     #: along (cos, sin) of k x 360/64 degrees, x to the right and y down. NaN where no edge was found, or where one was found and dropped,
     #: because it is far from those beside it. Bit k of `outline_used` says that the edge in direction k lies on the ellipse above; there are
@@ -121,10 +126,12 @@ class Found:
     outline_used: int = 0
 
 
-def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Found | None = None, held: bool = False) -> Found:
+def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Found | None = None, held: bool = False,
+         ms: float = math.nan) -> Found:
     """One picture, `uint8` and `(height, width)`. `previous` is what the picture before it gave: it
     helps to choose, and is never trusted over this picture. `held` is `Judge.p1_held`: that the P1 of `previous` was believed, and
-    that `previous` is the image just before this one. Only then does P1's place say anything about this picture."""
+    that `previous` is the image just before this one. Only then does P1's place say anything about this picture.
+    `ms` is `Judge.ms_since_last`: how long ago the picture of `previous` was. Left out, only a P4 seen in that very picture says where P4 is without a pupil."""
     if image.ndim != 2 or image.dtype != np.uint8:
         raise ValueError("a picture is uint8, (height, width)")
     look = _Look(image, um_per_px, settings)
@@ -181,7 +188,7 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
         edges = None if pupil is None else look.beside_lids(p1, pupil, levels)
         on_lid = edges is not None and look.is_on_a_lid(p1, pupil, edges)
         if not on_lid or not look.is_on_a_lid(p1, pupil, look.without_spots(edges, p1, pupil, [other for other, _ in full if other != at])):
-            to = look.p4_place(p1, pupil, previous)
+            to = look.p4_place(p1, pupil, previous, ms)
             p4 = look.p4(p1, to, pupil, levels, upper, [other for other, _ in full])
             if not on_lid or _p4_seen(p4, levels.noise) and p4.misfit <= P4_TELLS_MISFIT and not (pupil.y - p4.y) * um_per_px / 1000 < lower:
                 spots.append((p1, p4, unsure or on_lid, to))
@@ -192,7 +199,7 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
             p1 = look.fit(at, look.half(settings.p1_patch_mm), levels.noise, leave_full_out=True)
             if p1 is None or p1.sigma < look.px(DIM_NARROWEST_MM) or (pupil is not None and look.is_on_a_lid(p1, pupil, look.beside_lids(p1, pupil, levels))):
                 continue
-            to = look.p4_place(p1, pupil, previous)
+            to = look.p4_place(p1, pupil, previous, ms)
             p4 = look.p4(p1, to, pupil, levels, upper, [])
             if _dim_is_p1(p1, p4, place, was, p4_was, look, levels):
                 spots.append((p1, p4, False, to))
@@ -206,6 +213,10 @@ def find(image: np.ndarray, um_per_px: float, settings: Settings, previous: Foun
         seen |= dict(p1=(p1.x, p1.y), p1_height=p1.height, p1_sigma_px=p1.sigma, p1_misfit=p1.misfit, p1_smear_px=math.hypot(*p1.smear), p1_dim=dim)
         if p4 is not None:
             seen |= dict(p4=(p4.x, p4.y), p4_height=p4.height, p4_sigma_px=p4.sigma, p4_misfit=p4.misfit, p4_smear_px=math.hypot(*p4.smear), p4_stretch_px=p4.stretch)
+        if _p4_seen(p4, levels.noise):
+            seen |= dict(p4_from_p1=(p4.x - p1.x, p4.y - p1.y), p4_from_p1_at=(p1.x, p1.y), p4_from_p1_ms=0.0)
+        elif previous is not None and look.p4_kept(p1, previous, ms):
+            seen |= dict(p4_from_p1=previous.p4_from_p1, p4_from_p1_at=previous.p4_from_p1_at, p4_from_p1_ms=previous.p4_from_p1_ms + ms)
     return Found(**seen)
 
 
@@ -315,6 +326,11 @@ DIM_PIXELS, DIM_NARROWEST_MM, DIM_NEAR_MM, DIM_KEEPS, DIM_ALIKE = 3, 0.015, 0.12
 #: A P4 tells which of two spots is P1 if it is this bright and this well fitted, as validity asks of a P4 it calls good: a chance bump
 #: in the noise near where the wrong one's should be is neither. One that is only seen tells nothing, but leaves two in doubt.
 P4_SEEN_NOISES, P4_TELLS_NOISES, P4_TELLS_MISFIT = 6.0, 8.0, 3.0
+#: Without a pupil, where P4 was last seen from P1 is kept through images that do not show it: for less than this, as long as validity takes a signal
+#: to go on through a gap (its `GAP_MS`), and while P1 lies this near where it then was. That is less than a second spot lies from P1 that is not one
+#: patch with it (0.16 mm), and P4 is then no more than 0.19 mm from its place, of the 0.3 it is looked for in: a degree moves P1 by 0.091 mm and P4 by
+#: 0.235 (Wu et al. 2023, people). Ours (2026-12-27).
+P4_KEPT_MS, P4_KEPT_MM = 10.0, 0.12
 #: P4 is looked for this far inside the pupil's edge, and this far from P1 and from every other spot that may be P1.
 P4_INSIDE_MM, P4_CLEAR_OF_P1_MM = 0.09, 0.20
 #: And this far below the upper lid's edge, which the lens blurs.
@@ -919,15 +935,20 @@ class _Look:
                 kept[least] = (top, at)
         return [at for _, at in kept]
 
-    def p4_place(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None) -> tuple[float, float] | None:
-        """Where this spot's P4 should be. Without a pupil, as far from P1 as it was in the image before, if that P4 was seen (`P4_SEEN_NOISES`),
-        and nowhere else: a bump of the noise says nothing of where P4 is. Ours (2026-12-27, XY-164)."""
+    def p4_kept(self, p1: _Spot, previous: Found, ms: float) -> bool:
+        """Whether where P4 was last seen from P1, some pictures ago, still holds: P1 was there in each since, and is now, near where it then was, and
+        that is not long ago."""
+        return previous.p4_from_p1_ms + ms < P4_KEPT_MS and math.dist((p1.x, p1.y), previous.p4_from_p1_at) <= self.px(P4_KEPT_MM)  # False with a NaN
+
+    def p4_place(self, p1: _Spot, pupil: _Ellipse | None, previous: Found | None, ms: float) -> tuple[float, float] | None:
+        """Where this spot's P4 should be. Without a pupil, as far from P1 as when it was last seen (`P4_SEEN_NOISES`), in the
+        image before or a few earlier (`p4_kept`), and nowhere else: a bump of the noise says nothing of where P4 is. Ours (2026-12-27, XY-164)."""
         if pupil is not None:
             u, v = ((at - to) * self.um / 1000 for at, to in ((p1.x, pupil.x), (p1.y, pupil.y)))
             a, b, c, d, e, f = self.s.p4_model
             return pupil.x + self.px(a + b * u + c * v), pupil.y + self.px(d + e * u + f * v)
-        if previous is not None and previous.p4_height >= P4_SEEN_NOISES * previous.noise_dn:  # False with a NaN
-            return p1.x + previous.p4[0] - previous.p1[0], p1.y + previous.p4[1] - previous.p1[1]
+        if previous is not None and (previous.p4_from_p1_ms == 0 or self.p4_kept(p1, previous, ms)):
+            return p1.x + previous.p4_from_p1[0], p1.y + previous.p4_from_p1[1]
         return None
 
     def p4(self, p1: _Spot, to: tuple[float, float] | None, pupil: _Ellipse | None, levels: _Levels, upper: float,

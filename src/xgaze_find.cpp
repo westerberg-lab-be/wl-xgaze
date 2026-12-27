@@ -207,7 +207,7 @@ int run(std::span<char*> args) {
     std::vector<std::int64_t> took(pictures.size() * std::stoul(given["--time"]));
     for (std::size_t k = 0; k < took.size(); ++k) {
       const auto start = std::chrono::steady_clock::now();
-      judge.judge(finder.find(pictures[k % pictures.size()], judge.p1_held(k)), um, k);
+      judge.judge(finder.find(pictures[k % pictures.size()], judge.p1_held(k), xgaze::kNotFound, judge.ms_since_last(k)), um, k);
       took[k] = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
     }
     std::puts("ns");
@@ -224,7 +224,7 @@ int run(std::span<char*> args) {
   std::size_t got = 0;
   for (std::uint64_t k = 0; (got = std::fread(image.data(), 1, image.size(), stdin)) == image.size(); ++k) {
     if (alone) finder = new_finder(), judge = new_judge();
-    const xgaze::Found found = finder.find(image, judge.p1_held(k));
+    const xgaze::Found found = finder.find(image, judge.p1_held(k), xgaze::kNotFound, judge.ms_since_last(k));
     if (judging) {
       const auto sample = judge.judge(found, um, k);
       print_row(found, &sample, outline);
