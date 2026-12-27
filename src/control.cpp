@@ -158,7 +158,7 @@ struct Control::Work {
       const Places& places = open ? recording->places : owed->places;
       const bool full = open ? std::string_view(recording->video()) == "full" : owed->keep == Keep::full;
       all["session"] = {{"folder", places.session}, {"under", places.storage_path}, {"session", places.session_id}, {"animal", places.animal},
-                        {"viewing", places.viewing}, {"video", full ? "full" : "condensed"}};
+                        {"viewing", places.viewing}, {"video", full ? "full" : "condensed"}, {"recorded", open}};
     } else {
       all["session"] = nullptr;
     }
@@ -260,21 +260,51 @@ struct Control::Work {
   }
   /// Why what waits for a session's end waits, while the session is owed.
   std::string not_recorded_yet() const {
-    return "session " + owed->places.session_id + " is open, not recorded since the restart: close it first";
+    return (owed->places.session_id.empty() ? kNoName : "session " + owed->places.session_id) + " is open, not recorded since the restart: close it first";
+  }
+  /// One place, though perhaps in other words: another way to it, a link, a slash at its end. Neither need be there. **It asks the drive.**
+  static bool same_place(fs::path a, fs::path b) {
+    for (fs::path* const one : {&a, &b}) {
+      if (!one->has_filename()) *one = one->parent_path();
+    }
+    std::error_code error;
+    return a == b || fs::equivalent(a, b, error) || (a.filename() == b.filename() && fs::equivalent(a.parent_path(), b.parent_path(), error));
+  }
+  /// Why the owed session is not opened at this place: its recordings would lie in two, and one of them would never hear that it is over.
+  std::string somewhere_else(const Places& asked) const {
+    const Places& is = owed->places;
+    const std::string then = ": open it there, or close it first";
+    if (!same_place(is.session, asked.session)) return "session " + is.session_id + " is open in " + is.session + then;
+    const fs::path root(parts.storage_root);
+    if (!same_place(root / is.storage_path, root / asked.storage_path)) return "session " + is.session_id + " is open with its video under " + is.storage_path + then;
+    return {};
+  }
+  /// `state`'s `open`: the session that keeps another from being opened, so also one whose files are still being closed, and one that is
+  /// not recorded since a restart. Null: none.
+  Json open_now() const {
+    if (!recording && !owed) return nullptr;
+    const Places& places = recording ? recording->places : owed->places;
+    return {{"session", places.session_id.empty() ? Json(nullptr) : Json(places.session_id)},
+            {"animal", places.animal.empty() ? Json(nullptr) : Json(places.animal)},
+            {"recorded", recording.has_value()}};
   }
   /// The session of before is being recorded again.
   void went_on() {
     const Kept::Start start = parts.kept->start();
     recording->recorder->event({.event = "restarted", .why = std::string_view(start.why).substr(0, Recorder::kMostWords), .value = static_cast<double>(start.restarts), .who = start.who});
-    // The `warn`s while the session was not recorded come now, after `restarted`, as their last; without room, beside the recordings.
+    record_owed_warn();
+    owed.reset();
+  }
+  /// The `warn`s while the session was not recorded come now, after `restarted` or a person's `opened_by`, as their last; without room, beside the
+  /// recordings. None is left for the next session.
+  void record_owed_warn() {
     if (owed_warn.is_object()) {
       const std::string why = "asked while the session was not recorded since a restart: the last of " + owed_warn["asks"].dump() +
                               ", asked from lab_ns " + owed_warn["first_lab_ns"].dump() + " to " + owed_warn["last_lab_ns"].dump();
       const std::string who = owed_warn.value("who", "");
       if (recording->recorder->event({.event = "lamp_dim_band", .why = why, .value = owed_warn.value("value", 0.0), .who = who})) owed_warn = nullptr;
     }
-    write_owed_warn(owed->places.session);
-    owed.reset();
+    write_owed_warn(recording->places.session);
   }
   /// One that could not go on yet is tried again, while the drive answers.
   void try_to_go_on() {
@@ -519,8 +549,10 @@ struct Control::Work {
   /// `goes_on`: the session from before an automatic restart. **That one is not refused for a file of another version beside its recordings**: whether
   /// it may be is welfare item 1's. It is recorded, and `xgaze-copy` refuses the session, with nothing lost.
   std::uint64_t open(const Places& places, Keep keep, bool goes_on = false) {
-    if (recording) throw No(recording->stage == Recording::Stage::open ? "a session is open already: " + in_quotes(recording->places.session_id)
-                                                                         : "the session before is still being closed");
+    if (recording) {
+      const std::string& is = recording->places.session_id;
+      throw AnotherIsOpen(recording->stage == Recording::Stage::open ? (is.empty() ? kNoName + " is open already" : "a session is open already: " + in_quotes(is)) : "the session before is still being closed", is);
+    }
     if (tracker->over(Eye::left) && tracker->over(Eye::right)) throw No("both cameras have ended: nothing comes to be recorded");
     if (!settled()) throw No("a change of settings waits for its pulse: open the session once it has come");
     if (!tracker->has_room()) throw No("the pulse count is too high for a session to begin");
@@ -1058,6 +1090,13 @@ struct Control::Work {
     const Json* const video = asked.maybe("video");
     const Keep keep = video ? kept(*video) : Keep::condensed;  // real sessions record condensed video (PI, 2026-12-13)
     asked.nothing_else();
+    // The open one is not dropped for another. Its own `open` is taken, at the same place: it is recorded again from here on.
+    if (owed && owed->places.session_id != places.session_id) throw AnotherIsOpen(not_recorded_yet(), owed->places.session_id);
+    if (owed && owed->places.animal != places.animal) {
+      const std::string& is = owed->places.animal;
+      throw AnotherIsOpen("session " + places.session_id + " is open " + (is.empty() ? "without an animal's name: close it first"
+                              : "with the animal " + is + ", not " + places.animal + ": open it with that one, or close it first"), places.session_id);
+    }
     const fs::path folder(places.session);
     if (!folder.is_absolute()) throw No("folder is the session's xgaze folder, from the disk's root on");
     if (folder.filename() != kSessionFolder) throw No("folder is the session's own folder, so it ends in /" + std::string(kSessionFolder));
@@ -1067,11 +1106,15 @@ struct Control::Work {
     if (!fs::is_directory(folder.parent_path(), error)) throw No("the session's own folder is not there: " + in_quotes(folder.parent_path().string()));
     if (parts.storage_root.empty()) throw No("this program was not told where video goes, and records nothing");
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
+    if (owed) {
+      if (const std::string why = somewhere_else(places); !why.empty()) throw AnotherIsOpen(why, places.session_id);
+    }
     const std::uint64_t from = open(places, keep);
     owed.reset();
     refused.reset(), unsaid.reset();
     watch_anew();
     recording->recorder->event({.event = "opened_by", .who = who});
+    record_owed_warn();
     return {{"recording", recording->places.number}, {"from", from}};
   }
 
@@ -1080,10 +1123,16 @@ struct Control::Work {
     const Json* const over = asked.maybe("over");
     if (over && !over->is_boolean()) throw No("over is not true or false");
     const bool session_over = over && over->get<bool>();
+    const Json* const session = asked.maybe("session");
+    const std::string named = session ? Asked::text(*session, "session", 64) : "";  // empty: whichever is open
     asked.nothing_else();
+    if (recording || owed) {
+      const std::string& is = recording ? recording->places.session_id : owed->places.session_id;
+      if (session && named != is) throw not_the_open_one(is, named);
+    }
     if (!recording && owed) {  // not recorded since the restart, and now it need not be
       // No recording takes wl-xcon's word now: the session's folder does, where the copy tool looks for it too.
-      const Unsaid end{owed->places.session, "xgaze-track, the session not recorded since a restart"};
+      const Unsaid end{owed->places.session_id, owed->places.session, "xgaze-track, the session not recorded since a restart"};
       if (const std::string why = session_over ? write_session_over(end.folder, who, end.by) : ""; !why.empty()) {
         refused = end;
         throw No("wl-xcon's word that the session is over could not be written, and the session is still open: " + why +
@@ -1094,9 +1143,9 @@ struct Control::Work {
       closed_with(session_over);
       return {{"recording", nullptr}, {"until", nullptr}};
     }
-    // Closed, and its end asked for and not written. **Never said of a session that is open**: that one is closed above or below. The second half
+    // Closed, and its end asked for and not written. **Never said of a session that is open**: that one is closed above or below. The last part
     // of this condition is a guard that no test holds: `open` forgets the refusal, so nothing open is found here with `unsaid` set.
-    if (unsaid && (!recording || recording->stage != Recording::Stage::open)) {
+    if (unsaid && (!session || named == unsaid->session) && (!recording || recording->stage != Recording::Stage::open)) {
       if (session_over) say_over(who);
       return {{"recording", nullptr}, {"until", nullptr}};
     }
@@ -1107,7 +1156,7 @@ struct Control::Work {
     // wl-xcon's word that nothing more of this session will be recorded: what the copy tool waits for before it writes DONE. If the
     // recorder has no room for it, the session's folder takes it.
     if (session_over && !recording->recorder->event({.event = "session_over", .who = who})) {
-      unsaid = Unsaid{recording->places.session, "xgaze-track, its recorder had no room for it"};
+      unsaid = Unsaid{recording->places.session_id, recording->places.session, "xgaze-track, its recorder had no room for it"};
       say_over(who);
     }
     return {{"recording", recording->places.number}, {"until", until}};
@@ -1510,6 +1559,7 @@ struct Control::Work {
       out["recording"] = nullptr;
       if (owed) warnings.push_back("session " + owed->places.session_id + " IS NOT RECORDED since the restart: " + owed->why + ". It is tried again");
     }
+    out["open"] = open_now();
     if (trouble_kept) warnings.push_back("what a restart goes on with could not be kept: too long");
     out["last_recording"] = last;
     const Storage there = storage();
@@ -1542,6 +1592,8 @@ struct Control::Work {
       Json more = (this->*found->second)(values);
       out["ok"] = true;
       out.update(more);
+    } catch (const AnotherIsOpen& no) {
+      out["why"] = no.what(), out["open"] = no.open.empty() ? Json(nullptr) : Json(no.open);
     } catch (const No& no) {
       out["why"] = no.what();
     } catch (const RecordError& e) {
@@ -1614,7 +1666,7 @@ struct Control::Work {
   Json before;                  // what the one before kept
   std::optional<Owed> owed;     // the session that was open, until it is recorded again
   struct Unsaid {
-    std::string folder, by;  // of the session, and who writes there that it is over
+    std::string session, folder, by;  // its name and its folder, and who writes there that it is over
   };
   std::optional<Unsaid> refused;  // the session is open since a restart, and its end could not be written
   std::optional<Unsaid> unsaid;   // it is closed, and its end was asked for and is not written: until it is, or the next `open`

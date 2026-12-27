@@ -9,6 +9,7 @@ import random
 import re
 import signal
 import subprocess
+import sys
 from itertools import pairwise
 from pathlib import Path
 
@@ -485,7 +486,8 @@ def test_a_session_is_opened_and_closed_by_the_console(folder):
         console.do("lamp", who=WHO, level_w_m2=20)
         opened = console.do("open", **good)
         assert opened["recording"] == 1 and opened["from"] > 0
-        assert "open already" in console.no("open", **good)
+        assert console.no("open", **good) == 'a session is open already: "2026-12-12-a1"'
+        assert console.ask("open", **good | {"session": "another"})["open"] == "2026-12-12-a1"
         assert "between sessions" in console.no("lamp", who=WHO, level_w_m2=10)
         assert "between sessions" in console.no("speed", who=WHO, rate_hz=1000)
         assert console.do("video", who="b", video="condensed")["video"] == "condensed"
@@ -550,15 +552,25 @@ def test_the_sessions_end_refused_while_no_tracker_runs(folder, how):
         path.write_text("{" if how == "damaged" else json.dumps({"format": "xgaze-session-over", "version": 3 if how == "version" else 2}))
         if how == "unreadable":
             path.chmod(0)
-        said = console.no("close", who=WHO, over=True)
+        still = console.state()["open"]
+        assert still == {"session": name, "animal": "simulated", "recorded": False}
+        bytes_ = None if how == "unreadable" else path.read_bytes()
+        for over in (False, True):
+            other = console.ask("close", who=WHO, session="another", over=over)
+            assert other["why"] == f'session "{name}" is open, not "another": nothing was closed' and other["open"] == name
+            assert set(other) == {"v", "id", "ok", "why", "open"} and console.state()["open"] == still
+        assert bytes_ is None or path.read_bytes() == bytes_
+        said = console.no("close", who=WHO, session=name, over=True)
         assert said == (
             "wl-xcon's word that the session is over could not be written (xgaze-track says why on xgaze-run's output). The session is closed, and needs no "
             "close without over. Once what is in the way is put right, say it again with close and over, or, if a tracker runs again by then, with xgaze-track "
             "--session-over and that session's xgaze folder")
         assert console.state()["recording"] is None and not [w for w in console.state()["warnings"] if "goes on in files of its own" in w]
-        assert console.no("close", who=WHO) == "no session is open"
+        assert console.state()["open"] is None
+        assert console.no("close", who=WHO) == console.no("close", who=WHO, session=name) == "no session is open"
         path.unlink()
-        console.do("close", who=WHO, over=True)
+        assert console.no("close", who=WHO, session="another", over=True) == "no session is open" and not path.exists()
+        console.do("close", who=WHO, session=name, over=True)
         assert json.loads(path.read_text())["who"] == WHO
         path.write_text("{")
         console.do("restart", who=WHO)  # a tracker that was started since has no session, and knows of no refusal
@@ -566,10 +578,144 @@ def test_the_sessions_end_refused_while_no_tracker_runs(folder, how):
         assert console.state()["recording"] is None
         assert console.no("close", who=WHO) == console.no("close", who=WHO, over=True) == "no session is open"
         console.opened(f"{name}-next")  # and `over` then ends the session that is open, not the refused one
+        late = console.ask("close", who=WHO, session=name, over=True)  # but not if the refused one is named
+        assert late["open"] == f"{name}-next" and not late["ok"] and console.state()["open"]["session"] == f"{name}-next"
         assert console.do("close", who=WHO, over=True)["recording"] == 1 and path.read_text() == "{"
     path.unlink()  # so the word is written as `xgaze-run` said
     subprocess.run([program("xgaze-track"), "--session-over", path.parent, "--who", WHO], check=True, capture_output=True)
     assert json.loads(path.read_text())["who"] == WHO
+
+
+def killed(console, start: int) -> None:
+    """The tracker of this start, killed."""
+    started = wait_for(lambda: (all_ := re.findall(r"started xgaze-track, process (\d+)", "".join(console.said)))[start - 1:] and all_)
+    os.kill(int(started[start - 1]), signal.SIGKILL)
+
+
+def test_the_open_session_is_named_through_restarts(folder):
+    """From the kill to the next recording every `state` names the session, whoever answers, and says whether it is recorded."""
+    with Console(folder, run=("--again-after", "2")) as console:
+        assert console.state()["open"] is None
+        console.opened("through", under="day/through")  # as it was opened, it goes on: the tracker opens it again itself
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        for start in (1, 2):
+            killed(console, start)
+            seen = []
+
+            def again(seen=seen, start=start):
+                seen.append(console.state())
+                return seen[-1]["restarts"] == start and seen[-1]["recording"]
+
+            wait_for(again)
+            for state in seen:
+                assert state["open"] == {"session": "through", "animal": "simulated", "recorded": state["recording"] is not None}, state
+        assert any(state["running"] == "restarting" and state["recording"] is None for state in seen), "xgaze-run answered too"
+        assert not console.ask("close", who=WHO, session="another", over=True)["ok"] and console.state()["open"]["recorded"]
+        console.do("close", who=WHO, session="through", over=True)
+        wait_for(lambda: console.state()["open"] is None)
+        assert console.state()["recording"] is None and console.state()["last_recording"]["recording"] == 3
+
+
+def test_a_session_whose_drive_is_gone_after_a_restart_is_open_and_not_recorded(folder):
+    """The tracker runs again and cannot record: no other session is opened over this one, and only its own name closes it."""
+    with Console(folder, run=("--again-after", "2")) as console:
+        console.opened("waits")
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        (folder / "storage").rename(folder / "elsewhere")
+        try:
+            killed(console, 1)
+            wait_for(lambda: (s := console.state())["restarts"] == 1 and s["running"] == "running")
+            still = {"session": "waits", "animal": "simulated", "recorded": False}
+            assert console.state()["recording"] is None and console.state()["open"] == still
+            (folder / "other").mkdir()
+            other = console.ask("open", who=WHO, session="other", animal="simulated", folder=str(folder / "other" / "xgaze"))
+            assert other["why"] == "session waits is open, not recorded since the restart: close it first" and other["open"] == "waits"
+            assert not other["ok"] and list((folder / "other").iterdir()) == []
+            other = console.ask("close", who=WHO, session="other", over=True)
+            assert other["why"] == 'session "waits" is open, not "other": nothing was closed' and other["open"] == "waits"
+            assert console.state()["open"] == still and not (folder / "waits" / "xgaze" / "session_over.json").exists()
+            assert console.do("close", who=WHO, session="waits", over=True)["recording"] is None
+            assert console.state()["open"] is None and (folder / "waits" / "xgaze" / "session_over.json").exists()
+        finally:
+            (folder / "elsewhere").rename(folder / "storage")
+
+
+def test_a_session_whose_folder_is_gone_after_a_restart_moves_only_once_it_is_closed(folder):
+    """`open` with another folder would split it. `close` frees the program, though its end cannot be written, and then another folder is taken."""
+    with Console(folder, run=("--again-after", "2")) as console:
+        console.opened("moves")
+        wait_for(lambda: console.state()["recording"]["rows"] > 10)
+        (folder / "moves").rename(folder / "taken away")
+        (folder / "moves").write_text("in the way")  # a folder that is only missing is made again
+        killed(console, 1)
+        wait_for(lambda: (s := console.state())["restarts"] == 1 and s["running"] == "running")
+        (folder / "new").mkdir()
+        new = {"who": WHO, "session": "moves", "animal": "simulated", "folder": str(folder / "new" / "xgaze")}
+        answer = console.ask("open", **new)
+        assert answer["why"] == f"session moves is open in {folder / 'moves' / 'xgaze'}: open it there, or close it first" and answer["open"] == "moves"
+        assert list((folder / "new").iterdir()) == [] and console.state()["open"]["recorded"] is False
+        assert "the session is still open" in console.no("close", who=WHO, session="moves", over=True)
+        assert console.do("close", who=WHO, session="moves")["recording"] is None and console.state()["open"] is None
+        console.do("open", **new)
+        assert console.state()["open"] == {"session": "moves", "animal": "simulated", "recorded": True}
+
+
+#: `xgaze-track` with a process beside it that takes `recorded` out of what is kept, as a tracker of before kept it.
+BEFORE = """#!{python}
+import mmap, os, sys, time
+from pathlib import Path
+fd, said = int(sys.argv[sys.argv.index("--kept-by") + 1]), Path({folder!r})
+if tracker := os.fork():
+    os.execv({program!r}, [{program!r}, *sys.argv[1:]])
+parent = os.getppid()
+with mmap.mmap(fd, os.fstat(fd).st_size) as kept:
+    os.close(fd)
+    while os.getppid() == parent and not (said / "ask").exists():
+        time.sleep(0.01)
+    count = 0
+    while (at := kept.find(b'"recorded":true')) >= 0:
+        kept[at:at + 10] = b'"recordex"'
+        count += 1
+    (said / "done").write_text(str(count))
+"""
+
+
+def test_a_kept_session_that_does_not_say_whether_it_is_recorded_is_said_not_to_be(folder):
+    """As a tracker of before kept it."""
+    before = folder / "before"
+    before.write_text(BEFORE.format(python=sys.executable, folder=str(folder), program=str(program("xgaze-track"))))
+    before.chmod(0o755)
+    with Console(folder, run=("--answer-within", "0.2", "--still", "60", "--program", str(before))) as console:
+        process = int(wait_for(lambda: re.findall(r"started \S+, process (\d+)", "".join(console.said)))[0])
+        console.opened("old")
+        os.kill(process, signal.SIGSTOP)
+        try:
+            silent = wait_for(lambda: (s := console.state()) and "eyes" not in s and s)
+            assert silent["open"]["recorded"] is True
+            (folder / "ask").touch()
+            assert int(wait_for(lambda: (folder / "done").exists() and (folder / "done").read_text())) >= 1
+            assert console.state()["open"] == {"session": "old", "animal": "simulated", "recorded": False}
+        finally:
+            os.kill(process, signal.SIGCONT)
+            wait_for(lambda: "eyes" in console.state())
+
+
+def test_a_tracker_that_does_not_answer_leaves_the_open_session_named(folder):
+    """`xgaze-run` answers `state` in its place, by what the tracker last kept."""
+    with Console(folder, run=("--answer-within", "0.2", "--still", "60")) as console:
+        process = int(wait_for(lambda: re.findall(r"started xgaze-track, process (\d+)", "".join(console.said)))[0])
+
+        def silent():
+            os.kill(process, signal.SIGSTOP)
+            try:
+                return wait_for(lambda: (s := console.state()) and "eyes" not in s and s)
+            finally:
+                os.kill(process, signal.SIGCONT)
+                wait_for(lambda: "eyes" in console.state())
+
+        assert silent()["open"] is None
+        console.opened("quiet")
+        assert silent()["open"] == {"session": "quiet", "animal": "simulated", "recorded": True}
 
 
 def test_each_recording_tells_of_the_drive_anew(folder):

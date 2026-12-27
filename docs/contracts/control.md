@@ -30,6 +30,10 @@ A request is one msgpack map, and so is its answer:
   be read.
 - **`ok` false: nothing was done**, and `why` says why in words that can be shown as they are. With `ok` true, `why` is empty. One exception, from
   `xgaze-run` alone: a tracker that stopped, or stood still, before it answered may have done it; `why` says so, and `state` knows.
+  **Where an open session is the reason**, the answer has its name beside `why`, as `open`: where `open` is
+  refused because a session is open, still closing or not recorded since a restart, and where `close` named another. No other refusal has it.
+  **The key itself says that a session is open.** It is null for one that a person began with `--record` and without a name: `why` then says "a session
+  without a name", `state`'s `open` is there with `session` null, and `close` without `session` closes it.
 - **Refused whole, with the reason:** what is not one whole msgpack value (also one more than 8 lists or maps deep, or with an extension
   type), another `v`, an unknown command, an unknown name of a value, a missing value, one of the wrong kind or outside its limits. A whole
   number is sent as one: 40.0 is not 40. A null is a value left out. Longer than 65,536 bytes is refused; longer than 1 MiB ends the
@@ -42,8 +46,8 @@ A request is one msgpack map, and so is its answer:
 |---|---|---|---|
 | `facts` | | What does not change: `program`, `commands`, `cameras`, `setup`, `speeds_hz`, `lamp` (`levels_w_m2`, `first_w_m2`, `absent`), `motors`, `settings` (below), `marks`, `pictures` (`port`, `topics`, `per_second`), `storage`, `warn` (below); and `back_ends`, only in a program with camera back ends from outside built in: the `name` and `commit` of each ([more](../xcore.md#camera-back-ends-from-elsewhere)) | |
 | `state` | | How it goes now (below). Ask as often as once a second | |
-| `open` | `who`, `session`, `animal`, `folder`; `under`, `video`, `viewing` | `recording`, `from` | Without a session's id. While one is open or still closing; while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
-| `close` | `who`; `over` | `recording`, `until`; both null if the session was not being recorded any more, after a restart, or was closed by a refused `close` with `over` (below) | No session is open |
+| `open` | `who`, `session`, `animal`, `folder`; `under`, `video`, `viewing` | `recording`, `from` | Without a session's id. While one is open or still closing, **also another one that is not recorded since a restart, or the same one at another place** (below); while a change waits for its pulse; if another session's recordings lie there; while the drive for video does not answer; with no storage |
+| `close` | `who`; `over`, `session` | `recording`, `until`; both null if the session was not being recorded any more, after a restart, or was closed by a refused `close` with `over` (below) | No session is open; **another is open than `session` names** |
 | `restart` | `who` | | By an `xgaze-track` that runs by itself. [What it does](faults.md#restart) |
 | `speed` | `who`, `rate_hz` | `rate_hz` | Anything but 500 or 1000; during a session; a camera that cannot |
 | `lamp` | `who`, `level_w_m2` | `level_w_m2` | **Anything that is not on `facts`' list**; during a session; no lamp |
@@ -77,6 +81,22 @@ recorded, and `until` the first that is not. **`open` is refused where the sessi
 files**, or one that is damaged or cannot be read (`xgaze-files.md`): `why` names the file. Another folder, and another `under`, is what helps. **An `open` that is refused leaves nothing behind**, and the same can be asked again: while a
 copy to the lab's storage has the folder for itself, say, or when the drive is full.
 
+**`close` takes the session's name, `session`, as `open` was given it, and then closes no other.** If another session is open, nothing is done, with
+`over` or without: no recording ends, no word is written, and the answer has the open one's name as `open`. If none is open: "no session is
+open". Left out, `close` is for whichever session is open.
+
+**`open` does not drop a session that is open and not recorded since a restart.** Another session's is refused, with the open one's name as `open`, until
+that one is closed. `open` of the same session is taken: it is recorded again from there, in its next recording, as after any `open`. **But only with the
+same `folder`, `under` and `animal`**, or its recordings would lie in two places, of which one never hears that the session is over: `why` says where it is
+open, or with which animal. Another way to the same place, such as a link, is the same place. To go on somewhere else, because the folder is gone, say,
+`close` it first: without `over` that works also where nothing can be written.
+
+**`state` says which session is open, as `open`**, for as long as it keeps another from being opened: while it is recorded, while it is not recorded
+since a restart, and after `close` until its files are finished (`recorded` stays true until then). One exception: a tracker that does not answer
+while it finishes them. `xgaze-run` then answers in its place, and its `open` is null, since it does not know of them
+([more](faults.md#state-in-the-three-cases)): with `eyes` missing and `running` "running", null does not mean that another session can be opened. **A program whose `state` has the key `open`, null included, knows `session` in
+`close` and refuses that `open`**; one whose `state` lacks it does neither, and refuses a `close` with `session` as an unknown name.
+
 The recorder itself lets video go as the drive fills ([the steps](xgaze-files.md#eventsjsonl-and-settingsjsonl)). So `video` in an answer or
 in `state` is what is kept now, whoever decided it: "full", "condensed" or "stopped".
 
@@ -87,13 +107,14 @@ take the word, the session's folder does**, `session_over.json`: when the sessio
 is refused with the reason. Left out or false, another `open` of the same session may follow. **A session that never says so gets no `DONE`**: each `xgaze-copy --session` of it copies what it can, says
 that wl-xcon has not said the session is over, and ends with 1. Its files are all on the lab's storage, checked, all the same.
 
-**After such a refusal, `close` without `over` leaves no session open**, and the end can still be said once the file is put right:
+**After such a refusal, `close` without `over` leaves no session open**, and the end can still be said once the file is put right. These answers hold
+without `session`, or with the name of the session that was refused; with another name, and none open, it is "no session is open":
 
 | Who refused | The session after the refusal | `close` without `over` then | `over` again, once the file is put right | `state` then |
 |---|---|---|---|---|
-| The tracker, with a recording | Closed by the refusal itself | Yes, with `recording` and `until` null, until `over` has been written, the next `open` or the next restart | Yes, both null, until the next `open` or the next restart | `recording` with `closing` true until its files are finished, then null |
-| The tracker, the session not recorded since a restart | **Still open** | Yes, both null: this closes it. If it is recorded again by then, it is closed as any other. Asked again, as in the row above | Yes, before the plain `close` and after it, until the next `open` or the next restart: both null, or the numbers of a recording that this closes | `recording` null, and `warnings` says that the session is not recorded, until it is closed or recorded again |
-| `xgaze-run`, while no tracker runs | Closed by the refusal itself | **Refused: "no session is open". After such a refusal that means that the session is closed** (XY-161) | Yes, both null, **until a tracker runs again**. From then on say it with `xgaze-track --session-over` and that session's `xgaze` folder: `close` with `over` would end the session that is open then, and write nothing for this one; with none open it is refused, "no session is open" | `recording` null, `running` "restarting" or "stopped" |
+| The tracker, with a recording | Closed by the refusal itself | Yes, with `recording` and `until` null, until `over` has been written, the next `open` or the next restart | Yes, both null, until the next `open` or the next restart | `recording` with `closing` true, and `open` with the session, until its files are finished; then both null |
+| The tracker, the session not recorded since a restart | **Still open** | Yes, both null: this closes it. If it is recorded again by then, it is closed as any other. Asked again, as in the row above | Yes, before the plain `close` and after it, until the next `open` or the next restart: both null, or the numbers of a recording that this closes | `recording` null, `open` with the session and `recorded` false, and `warnings` says that it is not recorded, until it is closed or recorded again |
+| `xgaze-run`, while no tracker runs | Closed by the refusal itself | **Refused: "no session is open". After such a refusal that means that the session is closed** (XY-161) | Yes, both null, **until a tracker runs again**. From then on say it with `xgaze-track --session-over` and that session's `xgaze` folder: `close` with `over` writes nothing for this one. **With its name as `session` it does no harm**: refused, whether another session is open or none. Without a name it would end the session that is open then | `recording` and `open` null, `running` "restarting" or "stopped" |
 
 Where the session is closed, a tracker that was started since knows of no refusal: it answers both with "no session is open", and no session is. The word is then written by hand, with `xgaze-track --session-over`.
 
@@ -181,7 +202,7 @@ simulated eyes and measured on no real one (XY-031).
 - While a recording is open: at once, as `lamp_dim_band` with `value` and `who`.
 - While the session is open and not recorded since a restart: only the last band asked is kept, with who asked it, how many asks it stands
   for and the times of the first and last, so that a slider's every step neither lengthens what a restart keeps nor writes a file. It is
-  recorded in the recording the session goes on in, after `restarted`, with those in `why`. Closed before that, or where that recording has
+  recorded in the recording the session goes on in, after `restarted`, or after `opened_by` where a person opened it again, with those in `why`. Closed before that, or where that recording has
   no room for it, it is written beside the recordings, as `session_over.json` is: `lamp_dim_band.<lab_ns>.json`. If that cannot be written
   either, `warnings` says so. A `close` that `xgaze-run` answers while no tracker runs
   does not write them yet (XY-078).
@@ -230,6 +251,7 @@ asked to look `again`.
 | `waiting`, `last_changes`, `automatic` | Above |
 | `look` | `stage`: "none", "collecting", "thinking", "ready"; the newest `suggestion`'s id; `back` |
 | `recording`, `last_recording` | Null, or `session`, `animal`, `recording`, `from`, `video`, `given_up`, `rows`, `could_not_write` (0 in a whole one), `trouble` |
+| `open` | Null, or the session that keeps another from being opened: `session`, `animal`, and `recorded`, false while it is not recorded since a restart. Also while its files are being closed, with `recorded` true. [What the key itself says](#sessions-open-close-video) |
 | `storage` | `free_gb` of the drive that video goes to, `hours_left` and `video_hours_left` (`full` and `condensed`), `measurements_hours_left`, `kept` (`video`, `patches`), `step`, `waiting_for_nas`: [the drives](#the-drives) |
 | `lamp_w_m2` | Above |
 | `warn` | `lamp_dim_band`: [the lamp's warning](#the-lamps-warning-warn) |

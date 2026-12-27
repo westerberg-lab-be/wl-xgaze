@@ -244,6 +244,11 @@ class Between {
     bool answered = false;
   };
 
+  /// Wl-xcon's word that a session is over: its name, its folder, and who said it.
+  struct Over {
+    std::string session, folder, who;
+  };
+
   /// One that can be asked.
   bool there() const { return restarter_.is() == Restarter::Is::running && kept_.signs().port != 0; }
 
@@ -283,7 +288,7 @@ class Between {
         if (one.name == "restart") restart(is, now);
         else if (one.name == "state" && !tracker_) out = state();
         else if (one.name == "close" && tracked_.process() == 0) {
-          if (const std::optional<std::pair<std::string, std::string>> over = close(is)) return write_over(std::move(one), over->first, over->second, now);
+          if (const std::optional<Over> over = close(is)) return write_over(std::move(one), *over, now);
           out["recording"] = nullptr, out["until"] = nullptr;
         }
         else if (!tracker_) throw xgaze::No("there is no tracker to ask: " + now_with_it());
@@ -293,6 +298,8 @@ class Between {
           return;
         }
         out["ok"] = true, out["id"] = one.id;
+      } catch (const xgaze::AnotherIsOpen& refused) {
+        out["why"] = refused.what(), out["open"] = name_or_null(refused.open);
       } catch (const xgaze::No& refused) {
         out["why"] = refused.what();
       }
@@ -310,33 +317,37 @@ class Between {
     if (const std::string why = restarter_.again(who, now); !why.empty()) throw xgaze::No(why);
   }
 
-  /// The session that would go on with the next tracker does not. With `over`, true: the session's folder and who said it, for wl-xcon's
-  /// word that the session is over (`write_over`). Asked again after that word could not be written, it is tried again.
-  std::optional<std::pair<std::string, std::string>> close(const Json& request) {
+  /// The session that would go on with the next tracker does not. With `over`, true: what wl-xcon's word that the session is
+  /// over takes (`write_over`). Asked again after that word could not be written, it is tried again. With another session's name nothing is done.
+  std::optional<Over> close(const Json& request) {
     xgaze::Asked values(request);
     const std::string who = values.who();
     const Json* const over = values.maybe("over");
     if (over && !over->is_boolean()) throw xgaze::No("over is not true or false");
     const bool session_over = over && over->get<bool>();
+    const Json* const named = values.maybe("session");
+    const std::string name = named ? xgaze::Asked::text(*named, "session", 64) : "";
     values.nothing_else();
     if (writing_) throw xgaze::No("wl-xcon's word that a session is over is being written: ask again");
     const Json kept = session();
-    if (kept.is_null() && session_over && unsaid_) return std::pair{*unsaid_, who};
+    if (kept.is_null() && session_over && unsaid_ && (!named || name == unsaid_->session)) return Over{unsaid_->session, unsaid_->folder, who};
     if (kept.is_null()) throw xgaze::No("no session is open");
+    const std::string open = kept.value("session", std::string());
+    if (named && name != open) throw xgaze::not_the_open_one(open, name);
     Json all = Json::parse(*kept_.text());
     all["session"] = nullptr;
     kept_.keep(all.dump());
     unsaid_.reset();
     if (!session_over) return std::nullopt;
-    return std::pair{kept.value("folder", std::string()), who};
+    return Over{open, kept.value("folder", std::string()), who};
   }
 
   /// No recording takes wl-xcon's word that the session is over while no tracker runs: the session's folder does, written by a process
   /// of its own. Answered once that has ended, or once it has taken as long as the tracker may.
-  void write_over(Asked one, const std::string& folder, const std::string& who, std::int64_t now) {
-    unsaid_ = folder;
+  void write_over(Asked one, const Over& over, std::int64_t now) {
+    unsaid_ = over;
     std::string why;
-    const pid_t pid = tracked_.write_over(folder, who, why);
+    const pid_t pid = tracked_.write_over(over.folder, over.who, why);
     if (pid == 0) return answer(one, no(one, "the session is closed, and wl-xcon's word that it is over was not written: " + why + ". Say it again"));
     one.at_ns = now;
     writing_.emplace(Writing{std::move(one), pid});
@@ -372,6 +383,15 @@ class Between {
     const Json all = text ? Json::parse(*text, nullptr, false) : Json();
     return all.is_object() ? all.value("session", Json()) : Json();
   }
+  static Json name_or_null(const std::string& name) { return name.empty() ? Json(nullptr) : Json(name); }
+  /// `state`'s `open`: that session. While no tracker runs it is not recorded; one that runs and is `silent` kept whether it is.
+  Json open_now(bool silent) const {
+    const Json kept = session();
+    if (!kept.is_object()) return nullptr;
+    return {{"session", name_or_null(kept.value("session", std::string()))},
+            {"animal", name_or_null(kept.value("animal", std::string()))},
+            {"recorded", silent && kept.value("recorded", false)}};
+  }
 
   std::string now_with_it() const {
     return (restarter_.is() == Restarter::Is::stopped ? "it is stopped. " : "it is being started. ") + restarter_.reason();
@@ -388,7 +408,8 @@ class Between {
              {"run", nullptr},
              {"newest_pulse", pulse_},
              {"newest_age_ms", sent_ns_ == 0 ? Json(nullptr) : Json(std::round(static_cast<double>(age_ns) / 1e3) / 1e3)},
-             {"recording", nullptr}};
+             {"recording", nullptr},
+             {"open", open_now(!silent.empty())}};
     Json warnings = Json::array();
     if (!silent.empty()) {
       warnings.push_back(silent + (sent_ns_ != 0 && age_ns < kFreshNs ? ". Its samples come all the same" : ", and no sample has come for a while"));
@@ -430,7 +451,7 @@ class Between {
   };
   std::optional<Writing> writing_;      // wl-xcon's word that a session is over, on its way to the session's folder
   std::vector<pid_t> late_;              // what wrote it too slowly: ended when it ends
-  std::optional<std::string> unsaid_;    // the folder of a session whose end was asked for and not written
+  std::optional<Over> unsaid_;           // the session whose end was asked for and is not written
   std::int64_t sent_ns_ = 0;
   std::uint64_t pulse_ = 0;
 };
