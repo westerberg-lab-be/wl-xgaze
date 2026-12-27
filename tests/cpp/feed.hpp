@@ -38,6 +38,9 @@ class Feed {
   Recorder::Counting counting{0, 1};
   /// The flags of the samples from now on: arrivals unless a test says otherwise.
   std::uint8_t flags = live::kArrivalTime;
+  /// What each eye's images say of how they were made, from now on.
+  std::array<std::int32_t, 2> gain_mdb{kGainUnknown, kGainUnknown};
+  std::array<std::uint32_t, 2> exposure_ns{950'000, 950'000};
   /// The pulse count starts over, or only the run number changes and the pulses go on.
   void start_over(std::uint32_t run) { counting = {counting.start + 1, run}, last_.reset(); }
   void another_clock(std::uint32_t run) { counting.run = run; }
@@ -129,7 +132,8 @@ class Feed {
     ImageHeader header;
     header.eye = eye, header.barcode = live::Barcode::high;
     header.frame = 1000 + ++frames_[eye == Eye::right], header.pulse = pulse;
-    header.camera_ns = at - 1'000'000'000, header.arrived_ns = at, header.exposure_ns = 950'000;
+    header.camera_ns = at - 1'000'000'000, header.arrived_ns = at;
+    header.exposure_ns = exposure_ns[eye == Eye::right], header.gain_mdb = gain_mdb[eye == Eye::right];
     header.width = static_cast<std::uint16_t>(wide_), header.height = static_cast<std::uint16_t>(high_);
     header.bits = bits_, header.format = format_;
     pixels_[0] = static_cast<std::uint8_t>(pulse);

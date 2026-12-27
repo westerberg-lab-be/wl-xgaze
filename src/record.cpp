@@ -12,6 +12,7 @@
 #include <mutex>
 #include <random>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -83,7 +84,7 @@ struct Text {
 };
 
 struct NoteWord {
-  enum class Kind : std::uint8_t { event, setting, condense, stop_video, stop_patches } kind = Kind::event;
+  enum class Kind : std::uint8_t { event, incomplete, setting, condense, stop_video, stop_patches } kind = Kind::event;
   Text<64> name;
   Text<Recorder::kMostWords> why;  // in a setting: what it was
   Text<200> is;
@@ -94,6 +95,7 @@ struct NoteWord {
   std::optional<std::uint32_t> number;  // of the settings
   std::optional<std::uint64_t> count;   // of an event that stands for several
   std::optional<std::uint32_t> start;   // the count its pulse is of (`Counting::start`), where the run is to be found from it
+  std::optional<std::uint64_t> after, before;  // of images that came incomplete
   std::int64_t at_ns = 0;
 };
 
@@ -271,6 +273,12 @@ class Rows {
     if (previous_ && start == previous_->first) return previous_->second;
     return std::nullopt;
   }
+  /// The `restarts` of the rows of count `start`, likewise.
+  std::optional<std::uint32_t> restarts_of(std::uint32_t start) const noexcept {
+    if (started_ && start == start_) return restarts_;
+    if (previous_ && start == previous_->first) return restarts_ - 1;
+    return std::nullopt;
+  }
   /// Whether a count is ahead of the rows: none of its images has been told of yet.
   bool ahead_of(std::uint32_t start) const noexcept { return !started_ || start > start_; }
   std::uint32_t restarts() const noexcept { return restarts_; }
@@ -287,7 +295,7 @@ class Rows {
       const char* const why = started_ ? "the pulse count started over" : "the recording began";
       finish();
       if (started_) ++restarts_;
-      if (started_) previous_ = {start_, run_};
+      if (started_) previous_ = {start_, run_};  // whose `restarts` was one less
       started_ = true, wrote_ = false, start_ = counting.start, run_ = counting.run, first_ = told_ = pulse;
       ahead_ = at - static_cast<std::int64_t>(pulse);
       padded_to_ = {};
@@ -629,16 +637,20 @@ double patch_mm(const CameraFacts& camera) { return kPatch * camera.um_per_px / 
 Json or_null(const auto& value) { return value ? Json(*value) : Json(nullptr); }
 Json text_or_null(const std::string& text) { return text.empty() ? Json(nullptr) : Json(text); }
 
-Json program_of(const Program& p) {
+Json back_end_of(const BackEndOf& one) { return {{"name", one.name}, {"commit", one.commit}}; }
+
+Json program_of(const Program& p, const std::vector<BackEndOf>& back_ends) {
+  Json built_in = Json::array();
+  for (const BackEndOf& one : back_ends) built_in.push_back(back_end_of(one));
   Json libraries = Json::object();
   for (const auto& [name, version] : p.libraries) libraries[name] = version;
   return {{"name", p.name}, {"version", p.version}, {"commit", or_null(p.commit)}, {"dirty", or_null(p.dirty)},
           {"build", {{"type", p.build_type}, {"compiler", p.compiler}, {"sanitizers", text_or_null(p.sanitizers)}}},
-          {"libraries", libraries}, {"system", text_or_null(p.system)}};
+          {"libraries", libraries}, {"system", text_or_null(p.system)}, {"back_ends", built_in}};
 }
 
 /// What a camera said of itself, as `docs/contracts/xgaze-files.md` lists it.
-Json camera_read(const CameraReport& r) {
+Json camera_read(const CameraReport& r, const std::optional<BackEndOf>& back_end) {
   Json repaired = nullptr;
   if (r.repaired_pixels) {
     repaired = Json::array();
@@ -646,7 +658,7 @@ Json camera_read(const CameraReport& r) {
   }
   Json features = Json::object();
   for (const auto& [name, value] : r.features) features[name] = value;
-  return {{"read", r.read},
+  return {{"read", r.read}, {"back_end", back_end ? back_end_of(*back_end) : Json(nullptr)},
           {"maker", or_null(r.maker)}, {"model", or_null(r.model)}, {"serial", or_null(r.serial)}, {"firmware", or_null(r.firmware)},
           {"gain_mode", or_null(r.gain_mode)}, {"gain_db", or_null(r.gain_db)}, {"black_level", or_null(r.black_level)},
           {"pixel_format", or_null(r.pixel_format)}, {"bits", or_null(r.bits)},
@@ -946,7 +958,7 @@ struct Recorder::Work final : RowsTell {
   void describe(const Places& places, const Setup& setup, Keep keep) {
     const LabTime now = lab(clock.now());
     const Json where{{"root", places.storage_name}, {"path", (fs::path(places.storage_path) / std::to_string(folder.number)).generic_string()}};
-    const Json program = program_of(xgaze::program());
+    const Json program = program_of(xgaze::program(), hardware.back_ends);
     about = {
         {"format", "xgaze-files"},
         {"version", kFilesVersion},
@@ -1005,7 +1017,7 @@ struct Recorder::Work final : RowsTell {
     for (std::size_t k = 0; k < 2; ++k) {
       Json& eye = about["eyes"][k == 0 ? "left" : "right"];
       eye["side"] = "the animal's own";
-      eye["camera_read"] = camera_read(hardware.cameras[k]);
+      eye["camera_read"] = camera_read(hardware.cameras[k], hardware.read_by[k]);
       eye["optics"] = facts_of(setup.eyes[k].optics);
       eye["patch_mm"] = patch_mm(setup.eyes[k].camera);
     }
@@ -1047,6 +1059,12 @@ struct Recorder::Work final : RowsTell {
     }
     mind_the_heat();
     mind_the_box();
+    for (std::size_t k = 0; k < 2; ++k) {
+      const CameraReport& said = hardware.cameras[k];
+      if (said.gain_db && std::abs(*said.gain_db) < 1e6) made[k].gain_mdb = static_cast<std::int32_t>(std::lround(*said.gain_db * 1000));
+      if (said.black_level && std::isfinite(*said.black_level)) made[k].black_level = said.black_level;
+    }
+    mind_the_black_level();
     for (;;) {
       const bool last = closing.load(std::memory_order_acquire);  // before looking, so nothing is left
       bool busy = take_words();
@@ -1059,8 +1077,12 @@ struct Recorder::Work final : RowsTell {
       if (const std::int64_t its = clock.now(); its - lab_clock_looked_ns >= kTellNs) mind_the_lab_clock();
       if (const std::int64_t its = clock.now(); its - heat_said_ns >= std::max(temperature_every_ns, kTellNs)) mind_the_heat();
       if (const std::int64_t its = clock.now(); its - box_said_ns >= kTellNs) mind_the_box();
+      if (const std::int64_t its = clock.now(); its - black_asked_ns >= kTellNs) mind_the_black_level();
       if (last && !busy) break;
-      if (!busy) std::this_thread::sleep_for(kNap);
+      if (!busy) {  // every image there is has been looked at
+        for (const Eye eye : {Eye::left, Eye::right}) tell_made_by(eye, clock.now());
+        std::this_thread::sleep_for(kNap);
+      }
     }
     finish();
     drives.stop();  // here, so that whoever owns the recorder never waits for a drive
@@ -1103,6 +1125,66 @@ struct Recorder::Work final : RowsTell {
     if (!counts) return;
     tell_event({{"event", "eye_box"}, {"pulses", counts->pulses}, {"left_exposures", counts->exposures[0]},
                 {"right_exposures", counts->exposures[1]}, {"mismatches", counts->mismatches}}, box_said_ns);
+  }
+
+  /// How a camera makes its images, as far as it says: from what it said when it was opened on.
+  struct Made {
+    std::uint32_t exposure_ns = 0;  ///< 0: not said
+    std::int32_t gain_mdb = kGainUnknown;
+    std::optional<double> black_level{};
+    bool operator==(const Made&) const = default;
+  };
+  /// What was said of it. A camera that changes at every image gets a line a second, or it would fill the file and crowd out what else is said.
+  struct MadeSaid {
+    bool first = false;         ///< the line at the eye's first image
+    std::uint64_t changes = 0;  ///< since the last line
+    std::uint64_t pulse = 0;    ///< of the newest of them,
+    std::int64_t at_ns = 0;     ///< and when that was
+    std::int64_t told_ns = 0;   ///< when the last line was told
+  };
+  /// A line at an eye's first image, and at each that was made otherwise than the one before.
+  void mind_how_it_was_made(Eye eye, const ImageHeader& header) {
+    Made& was = made[index(eye)];
+    Made is = was;
+    if (header.exposure_ns != 0) is.exposure_ns = header.exposure_ns;
+    if (header.gain_mdb != kGainUnknown) is.gain_mdb = header.gain_mdb;
+    MadeSaid& said = made_said[index(eye)];
+    const std::int64_t at_ns = header.arrived_ns != 0 ? header.arrived_ns : clock.now();
+    tell_made_by(eye, at_ns);
+    if (said.first && is == was) return;
+    was = is;
+    remade(eye, header.pulse, at_ns);
+  }
+  /// It changed. The first line and a change with none in the second before it are told at once; what else changes in that second waits for its end.
+  void remade(Eye eye, std::uint64_t pulse, std::int64_t at_ns) {
+    MadeSaid& said = made_said[index(eye)];
+    if (said.first) ++said.changes;
+    said.pulse = pulse, said.at_ns = at_ns;
+    if (!said.first) tell_made(eye, at_ns);
+    else tell_made_by(eye, at_ns);
+  }
+  /// What waits, if its second is over by then.
+  void tell_made_by(Eye eye, std::int64_t now) {
+    if (made_said[index(eye)].changes > 0 && now - made_said[index(eye)].told_ns >= kTellNs) tell_made(eye, now);
+  }
+  /// The one thing no image says: asked once a second.
+  void mind_the_black_level() {
+    black_asked_ns = clock.now();
+    for (const Eye eye : {Eye::left, Eye::right}) {
+      const std::optional<double> is = hardware.black_level ? hardware.black_level(eye) : std::nullopt;
+      Made& was = made[index(eye)];
+      if (!is || !std::isfinite(*is) || is == was.black_level) continue;
+      was.black_level = is;
+      if (made_said[index(eye)].first) remade(eye, rows.newest(), black_asked_ns);
+    }
+  }
+  void tell_made(Eye eye, std::int64_t now) {
+    const Made& is = made[index(eye)];
+    MadeSaid& said = made_said[index(eye)];
+    tell_event({{"event", "camera_set"}, {"eye", name_of(eye)}, {"pulse", said.pulse}, {"changes", said.changes},
+                {"exposure_us", is.exposure_ns != 0 ? Json(is.exposure_ns / 1000.0) : Json(nullptr)},
+                {"gain_db", is.gain_mdb != kGainUnknown ? Json(is.gain_mdb / 1000.0) : Json(nullptr)}, {"black_level", or_null(is.black_level)}}, said.at_ns);
+    said.first = true, said.changes = 0, said.told_ns = now;
   }
 
   /// What the room that is left calls for, one step after the other, though they come due together. Each drive by itself: with two, the
@@ -1225,6 +1307,7 @@ struct Recorder::Work final : RowsTell {
     if (rows.came(w.eye, w.header, w.counting, at)) {
       next_image[index(w.eye)] = w.header.pulse + 1;
       keeper.image(w.eye, w.place, at, rows.restarts(), true);
+      mind_how_it_was_made(w.eye, w.header);
       return;
     }
     stray(w.eye, w.header);
@@ -1295,6 +1378,16 @@ struct Recorder::Work final : RowsTell {
     }
     Json line = stamp(note.at_ns, note.pulse);
     if (note.start) line["run"] = rows.run_of(*note.start).value_or(rows.run());
+    if (note.kind == NoteWord::Kind::incomplete) {
+      // Before this eye's first whole image there is no count but the rows', and once they have started over nobody knows how many it had.
+      const bool nobody_knows = note.after ? !note.start : rows.restarts() > 0;
+      const std::optional<std::uint32_t> restarts = nobody_knows ? std::nullopt : note.start ? rows.restarts_of(*note.start) : rows.restarts();
+      line.update({{"event", "image_incomplete"}, {"eye", name_of(note.eye)}, {"count", *note.count},
+                   {"restarts", or_null(restarts)},
+                   {"after", or_null(note.after)}, {"before", or_null(note.before)}, {"why", note.why.text()}});
+      put(events, line);
+      return;
+    }
     line["event"] = note.name.text();
     if (note.eye != Eye::not_stated) line["eye"] = name_of(note.eye);
     if (note.who.size > 0) line["who"] = note.who.text();
@@ -1353,6 +1446,11 @@ struct Recorder::Work final : RowsTell {
     if (hardware.box) {
       const BoxPulse box = hardware.box->at(row.pulse);
       row.box_pulse = box.pulse, row.box_apart_100ns = box.apart_100ns;
+      if (const std::tuple is{box.boot, box.run, row.restarts}; box.pulse != kBoxPulseUnknown && is != box_run) {
+        box_run = is;
+        tell_event({{"event", "box_run"}, {"run", row.run}, {"restarts", row.restarts}, {"pulse", row.pulse}, {"box_boot", box.boot},
+                    {"box_run", box.run}, {"box_pulse", box.pulse}});
+      }
     }
     row.lab.error_ns = lab_error(row);
     row_bytes.resize(bytes_of_row<Row>());
@@ -1437,6 +1535,9 @@ struct Recorder::Work final : RowsTell {
     let_in();
     let_notes_go(true);
     rows.finish();
+    for (const Eye eye : {Eye::left, Eye::right}) {
+      if (made_said[index(eye)].changes > 0) tell_made(eye, clock.now());
+    }
     keeper.end(rows.end());
     patches_writer->finish();
     left.join();
@@ -1498,7 +1599,10 @@ struct Recorder::Work final : RowsTell {
   const Space::Needs needs;
   const std::int64_t lab_clock_every_ns;
   const std::int64_t temperature_every_ns;
-  std::int64_t heat_said_ns = 0, box_said_ns = 0;
+  std::int64_t heat_said_ns = 0, box_said_ns = 0, black_asked_ns = 0;
+  std::array<Made, 2> made{};
+  std::array<MadeSaid, 2> made_said{};
+  std::optional<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> box_run;  // the box's boot and run and the rows' restarts, as last written
   std::optional<std::int64_t> lab_most_ns;
   std::int64_t lab_clock_looked_ns = 0;
   std::optional<std::int64_t> lab_clock_said_ns;
@@ -1567,6 +1671,13 @@ bool Recorder::event(const Note& given) noexcept {
   note.value = given.value, note.eye = given.eye, note.pulse = given.pulse, note.count = given.count, note.at_ns = given.at_ns;
   note.start = given.start;
   return work_->hand_over(note, note.name.set(given.event) && note.why.set(given.why) && note.who.set(given.who));
+}
+
+bool Recorder::incomplete(Eye eye, const IncompleteImages& images) noexcept {
+  NoteWord note;
+  note.kind = NoteWord::Kind::incomplete, note.eye = eye, note.count = images.count, note.at_ns = images.at_ns, note.start = images.start;
+  note.after = images.after, note.before = images.before, note.pulse = images.last;
+  return work_->hand_over(note, note.why.set(images.why.empty() ? "the camera did not say why" : images.why.substr(0, kMostWords)));
 }
 
 bool Recorder::setting(std::string_view name, Eye eye, std::string_view was, std::string_view is, std::string_view who,

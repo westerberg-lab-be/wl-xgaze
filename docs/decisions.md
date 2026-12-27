@@ -113,6 +113,7 @@ These were tried on simulated eyes only. An animal's first hour of video is stil
 | Each recording ends with 30 seconds in full. *Replaces 2 minutes at the end* | 2026-12-25 |
 | The roughly three full-quality sessions an animal also keep every 4th image unchanged, for the whole session: "Yes, keep them". About 0.8 TB an hour beyond the gapless originals, for both eyes, before packing; the 4th files as a whole are 1.03. Chosen before the rig clears the session, or not at all | 2026-12-25 |
 | By calculation that takes an 8 TB drive an eye, instead of 4 TB, and about 26 GB of memory. How long making the copies takes is measured before anything is bought | 2026-12-25 |
+| **wl-xcon's compiled trial engine, which feeds every gaze sample to the detector, the joiner, the holds and the wait after a blink, is built right after its kiosk work, ahead of everything else.** Until then wl-xcon refuses this tracker in a session. *Passed on by wl-xcon from its own dialog with the PI* | 2026-12-27 |
 | The live trace never changes. An improved re-read is a separate, versioned file, and each analysis says which it used | 11 |
 
 ## Settings and the console

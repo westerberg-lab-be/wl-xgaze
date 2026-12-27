@@ -310,10 +310,17 @@ def test_their_images_give_the_samples_the_same_images_give_from_a_file(built, f
     assert of_dummies == of_files and len(set(of_files)) == 24
     assert "xgaze-track: camera back end built in: dummy, " in said and f"xgaze-track: camera back end built in: second, {commit}\n" in said
     [written] = (folder / "one" / "xgaze").glob("*/live.json")
-    eyes = json.loads(written.read_text(encoding="utf-8"))["eyes"]
+    about = json.loads(written.read_text(encoding="utf-8"))
+    [stored] = (folder / "storage" / "one").glob("*/storage.json")
+    assert about["program"]["back_ends"] == json.loads(stored.read_text(encoding="utf-8"))["program"]["back_ends"]
+    assert [one["name"] for one in about["program"]["back_ends"]] == ["dummy", "second", "breaks"]
+    eyes = about["eyes"]
     left, right = eyes["left"]["camera_read"], eyes["right"]["camera_read"]
-    assert re.fullmatch(r"from the dummy \(back end dummy, .+\)", left["read"])
-    assert right["read"] == f"from the second (back end second, {commit})"
+    # In a field of its own, and no longer at the end of `read`.
+    assert (left["read"], right["read"]) == ("from the dummy", "from the second")
+    assert left["back_end"] == about["program"]["back_ends"][0] and left["back_end"]["name"] == "dummy"
+    assert re.fullmatch(r"[0-9a-f]{40}(-dirty)?|not a checkout", left["back_end"]["commit"])
+    assert right["back_end"] == {"name": "second", "commit": commit}
     assert (left["serial"], right["serial"], left["gain_db"]) == ("17", "SN-18", 3)
 
 

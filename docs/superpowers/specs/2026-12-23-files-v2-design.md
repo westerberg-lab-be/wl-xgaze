@@ -1008,7 +1008,7 @@ After such a time the end is shorter until the memory has filled again.
 |---|---|---|---|
 | `eye` | text | `left` or `right` | Never |
 | `count` | whole number | How many came incomplete | Never |
-| `restarts` | whole number | The count they came in | Never |
+| `restarts` | whole number | The count they came in | **[new 2026-12-27]** No row has that count |
 | `after`, `before` | whole number | The pulses of the last whole image before them and the first one after | None came, or it is of another count |
 | `why` | text | What the camera's software said | Never |
 
@@ -1091,7 +1091,7 @@ This fits the eye box plan's Task 21: its mark is `in_doubt`, its "whether it wa
 | `eye_pulses` | `eye`, `state` (`started` or `held`), `box_pulse` | One eye's triggers are held or let go |
 | `box_check` | `eye`, `sent`, `box_exposures`, `camera_triggers`, `camera_exposures`, `images`, `agree` | At each check of the five numbers. `images` is those received and those known to be lost |
 | `head_state` | `state`, as the box's own contract names it | At the start, and when it changes |
-| `camera_set` | `eye`, `exposure_us`, `gain_db`, `black_level`; null where the camera does not say | At the start, and when any changes |
+| `camera_set` | `eye`, `changes`, `exposure_us`, `gain_db`, `black_level`; null where the camera does not say | At the start, and when any changes, at most once a second: `changes` counts those the line stands for |
 
 **Which back end read each camera (XY-143).** `program.back_ends` in `live.json` lists the camera back ends that the program was built with, each `{name, commit}`; an empty list if none. Each eye's `camera_read.back_end` is the one that read it, in the same form, or null for a built-in camera. The words that stood at the end of `camera_read.read` go.
 

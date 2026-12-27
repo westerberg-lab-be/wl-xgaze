@@ -8,13 +8,17 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -322,12 +326,130 @@ int path(const std::vector<std::string>& given) {
   return ended(recorder);
 }
 
+/// How far each eye's camera has got, in pulses from the first: neither gets more than two ahead of the other, as on one trigger.
+class Abreast {
+ public:
+  void got_to(std::size_t eye, std::int64_t place) {
+    const std::lock_guard hold(mutex_);
+    at_[eye] = place;
+    moved_.notify_all();
+  }
+  /// Whether the other came near enough in a while.
+  bool wait(std::size_t eye, std::int64_t place) {
+    std::unique_lock hold(mutex_);
+    return moved_.wait_for(hold, 5ms, [&] { return place <= at_[1 - eye] + 2; });
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable moved_;
+  std::array<std::int64_t, 2> at_{-1, -1};
+};
+
+/// A camera that plays a script (`script`, below): what becomes of the image of each pulse. Where none comes it says that it waited.
+class Scripted final : public Camera {
+ public:
+  struct Pulse {
+    char letter = 'w';
+    std::uint64_t pulse = 0;
+    std::int64_t place = 0;  ///< in periods from the first
+  };
+  Scripted(CameraFacts facts, std::size_t eye, std::vector<Pulse> pulses, Abreast& abreast, Clock& clock,
+           std::function<void(std::int64_t place)> before)
+      : Camera(std::move(facts)), eye_(eye), pulses_(std::move(pulses)), abreast_(abreast), clock_(clock), before_(std::move(before)) {}
+
+ private:
+  void do_open() override {}
+  void do_arm() override {}
+  void do_stop() noexcept override {}
+  Next do_next(std::chrono::nanoseconds) noexcept override {
+    if (next_ == pulses_.size()) {
+      abreast_.got_to(eye_, std::numeric_limits<std::int64_t>::max() - 2);
+      return Ended{"end of the script"};
+    }
+    const Pulse& one = pulses_[next_];
+    const std::int64_t at = std::llround(static_cast<double>(one.place) * 1e9 / facts().rate_hz);
+    abreast_.got_to(eye_, one.place);
+    if (!abreast_.wait(eye_, one.place)) {  // in step the other may be waiting to hear that this one has no image yet
+      clock_.wait_until(5'000'000'000 + at - 1);
+      return Waited{};
+    }
+    ++next_;
+    before_(one.place);
+    ImageHeader header;
+    header.pulse = header.frame = one.pulse, header.camera_ns = at + 1, header.exposure_ns = 950'000;
+    header.arrived_ns = 5'000'000'000 + at;
+    if (one.letter == 'n') {
+      clock_.wait_until(header.arrived_ns);
+      return Waited{};
+    }
+    header.width = static_cast<std::uint16_t>(facts().width), header.height = static_cast<std::uint16_t>(facts().height);
+    if (one.letter == 'w') return Image{pixels_, header};
+    header.pulse = header.frame = 123456789, header.camera_ns = kCameraTimeUnknown;  // nonsense, as nobody may rely on it
+    return Broken{header, "incomplete, as asked"};
+  }
+
+  const std::size_t eye_;
+  const std::vector<Pulse> pulses_;
+  Abreast& abreast_;
+  Clock& clock_;
+  const std::function<void(std::int64_t)> before_;
+  const std::vector<std::uint8_t> pixels_ = std::vector<std::uint8_t>(64 * 64);
+  std::size_t next_ = 0;
+};
+
+/// script SESSION NAME ROOT UNDER RATE KILL: a line of input is one count of pulses from 0, "LEFT RIGHT", with a letter for each pulse: its
+/// image came whole (w) or broken (b), or never (n). The next count begins 20 periods after the last pulse of the one before. KILL periods
+/// after the first pulse this program is killed, once the files stand still; or never, if that is 0.
+int script(const std::vector<std::string>& a) {
+  const double rate = std::stod(a[4]);
+  const std::int64_t kill_at = std::stoll(a[5]);
+  std::array<std::vector<Scripted::Pulse>, 2> pulses;
+  std::int64_t place = 0;
+  for (std::array<std::string, 2> eyes; std::cin >> eyes[0] >> eyes[1]; place += static_cast<std::int64_t>(eyes[0].size())) {
+    for (std::size_t k = 0; k < 2; ++k) {
+      eyes[k].append(20, 'n');  // the cameras go on waiting, or the other eye would wait for this one
+      for (std::size_t n = 0; n < eyes[k].size(); ++n) pulses[k].push_back({eyes[k][n], n, place + static_cast<std::int64_t>(n)});
+    }
+  }
+  const Setup setup = plain_setup(rate, 64, 64);
+  SteppedClock clock(5'000'000'000);
+  Listener listener("/dev/null");
+  Recorder recorder({a[0], a[1], a[2], a[3], "example-" + a[3], "simulated", "both"}, setup, Keep::full, roomy(), clock);
+  const std::string files = own(a[0], recorder);
+  const auto before = [&](std::int64_t at) {
+    if (kill_at == 0 || at < kill_at) return;
+    std::uintmax_t was = 0;
+    for (int still = 0; still < 5;) {
+      std::this_thread::sleep_for(10ms);
+      const std::uintmax_t is = std::filesystem::file_size(files + "/live.bin") + std::filesystem::file_size(files + "/events.jsonl");
+      still = is == was ? still + 1 : 0;
+      was = is;
+    }
+    std::raise(SIGKILL);
+  };
+  Abreast abreast;
+  std::array<TrackedEye, 2> eyes;
+  for (std::size_t k = 0; k < 2; ++k) {
+    eyes[k] = {std::make_unique<Scripted>(setup.eyes[k].camera, k, std::move(pulses[k]), abreast, clock, before), {}, {}};
+  }
+  live::Message header;
+  header.setup = setup.setup, header.settings = setup.number;
+  Tracker tracker(std::move(eyes[0]), std::move(eyes[1]), std::make_unique<Sender>(listener.give(), header), recorder.number(),
+                  {.in_step = true, .clock = clock, .recorder = &recorder});
+  tracker.start();
+  while (!tracker.wait(1s)) {
+  }
+  return ended(recorder);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   const std::vector<std::string> args(argv + 1, argv + argc);
   try {
     if (args.size() >= 9 && args[0] == "feed") return feed({args.begin() + 1, args.end()});
+    if (args.size() == 7 && args[0] == "script") return script({args.begin() + 1, args.end()});
     if ((args.size() == 5 || args.size() == 6) && args[0] == "fill") return fill({args.begin() + 1, args.end()});
     if (args.size() >= 16 && args[0] == "path") return path({args.begin() + 1, args.end()});
   } catch (const std::exception& e) {

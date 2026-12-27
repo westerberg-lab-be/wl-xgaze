@@ -40,6 +40,9 @@ FORMAT_VERSION = 2
 TOGETHER_NS, FASTEST = 20_000, 520e-6
 #: How long before the trust in the rig's clock ended no sample counts as promised (`docs/contracts/time-messages.md`).
 DOUBTED_NS = 1_000_000_000
+#: How long before the end of a recording that nobody closed the line of an incomplete image (`image_incomplete`) may not be written yet:
+#: it is due a second after the image, and may wait 2 s more in the recorder.
+OWED_S = 3
 
 _IMAGE_HEADER_V1 = [
     ("magic", "S4"), ("version", "<u2"), ("eye", "u1"), ("barcode", "u1"), ("frame", "<u8"), ("pulse", "<u8"),
@@ -468,6 +471,70 @@ class Session:
             return None if x < 0 else Patch((x, y), np.array(one[name]))
 
         return {eye: EyePatches(patch(f"{eye}_p1"), patch(f"{eye}_p4")) for eye in ("left", "right")}
+
+    def why_not_whole(self, eye: Eye | str, row: int) -> str | None:
+        """Why that row of `rows` has no whole image of that eye (`Eye.LEFT` or "left"): `"incomplete"`, one came and was not whole; `"never came"`;
+        or `"one of them"`, where the files cannot say which. None if a whole one came.
+
+        A camera does not say which pulse an incomplete image was of, so a line counts those between two whole images. Where that is as many as there
+        are pulses without one in between, each of them was incomplete; where it is not, there were both kinds, and nobody knows which was where."""
+        side = eye if isinstance(eye, str) else Eye(eye).name.lower()
+        if side not in ("left", "right"):
+            raise ValueError(f"no eye: {eye!r}")
+        return (None, "never came", "incomplete", "one of them")[self._not_whole[side][range(len(self.rows))[row]]]
+
+    @cached_property
+    def _not_whole(self) -> dict[str, np.ndarray]:
+        return {side: self._not_whole_of(side) for side in ("left", "right")}
+
+    def _not_whole_of(self, side: str) -> np.ndarray:
+        """For each row 0 where that eye's image came whole, else the place of `why_not_whole`'s answer among its four."""
+        came, pulses, restarts = self.rows[f"{side}_came"] == 1, self.rows["pulse"].astype(np.int64), self.rows["restarts"]
+        lines = [e for e in self.events if e["event"] == "image_incomplete" and e["eye"] == side]
+        out = np.where(came, 0, 1).astype(np.uint8)
+        damaged = any("damaged" in wrong for wrong in _lines(self.folder / "events.jsonl")[1])
+        closed = self.about.get("closed") is not None
+        if (damaged or any(e["event"] == "notes_lost" for e in self.events) or any(e["restarts"] is None for e in lines)
+                or closed and (not self.events or self.events[-1]["event"] != "closed")):
+            out[~came] = 3  # a line that is not there, or does not say of which count it is, may be about any of them
+        elif not closed:
+            # By the rows, and by when the images came: an image put too far on makes rows of pulses that never were.
+            arrived = np.maximum(self.rows["left_arrived_ns"], self.rows["right_arrived_ns"])
+            late = np.flatnonzero(arrived > arrived.max(initial=0) - OWED_S * 1e9)
+            owed = min(max(0, len(out) - math.ceil(OWED_S * self.about["rate_hz"])), late[0] if len(late) else len(out))
+            out[owed:][~came[owed:]] = 3
+        for count in np.unique(restarts):
+            first, end = np.searchsorted(restarts, count), np.searchsorted(restarts, count, side="right")
+            its, whole = pulses[first:end], pulses[first:end][came[first:end]]
+            # Up to this eye's first whole image here, its camera need not have seen yet that the count started over: a line that tells of
+            # these may name an earlier count.
+            here, gone = out[first:end], ~came[first:end]
+            here[its < (whole[0] if len(whole) else math.inf)] = 3
+
+            def before(line: dict, whole=whole) -> float:
+                if line["before"] is not None:
+                    return line["before"]
+                # The line was written before the next whole image came, if one did; `pulse` is the last whole one's before that, or 0.
+                at = np.searchsorted(whole, line["pulse"], side="right")
+                return int(whole[at]) if at < len(whole) else math.inf
+
+            # Between which two whole images, neither of them in it, and how many; those that share a gap are one.
+            stretches: list[list] = []
+            for low, high, many in sorted((-1 if e["after"] is None else e["after"], before(e), e["count"]) for e in lines if e["restarts"] == count):
+                if stretches and low < stretches[-1][1]:
+                    stretches[-1][1:] = max(high, stretches[-1][1]), stretches[-1][2] + many
+                else:
+                    stretches.append([low, high, many])
+            for low, high, many in stretches:
+                places = high - low - 1 - np.count_nonzero((whole > low) & (whole < high))
+                # More than there are places, or no row where it ends: that whole image was of a later count, which this eye had not seen begin.
+                if high in whole and many <= places:
+                    # Where it begins there is a row, or the recording began within it; else it may be of another count too.
+                    here[gone & (its > low) & (its < high)] = 2 if many == places and (low in whole or first == 0) else 3
+                    continue
+                # Nobody knows how many places there are. They may have been the next count's too: up to its first whole one, which is said above.
+                here[gone & (its > low)] = 3
+        return out
 
     def video_files(self, eye: Eye, every: bool = False) -> list[VideoFile]:
         """That eye's files, in order. With `every`, instead those of the images condensed video keeps so often whatever the

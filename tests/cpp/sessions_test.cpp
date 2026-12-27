@@ -61,11 +61,14 @@ struct Program {
 
   /// `drive_gone`: from the start, as after a restart whose drive does not answer. `window_s`: what `--lost-over` says. `audits`: whether
   /// condensed video keeps its audit stretches, which fall where the calendar's minute does, so a test of the events cannot know.
+  /// `back_ends`: those the program was built with; the first of them reads the left eye's camera.
   explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr, bool drive_gone = false,
-                   double window_s = 10, bool audits = true, bool two_drives = false) {
+                   double window_s = 10, bool audits = true, bool two_drives = false, std::vector<BackEndOf> back_ends = {}) {
     gone = drive_gone, two = two_drives;
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
     parts.window_s = window_s;
+    if (!back_ends.empty()) parts.read_by[0] = back_ends[0];
+    parts.back_ends = std::move(back_ends);
     parts.setup.space.look_s = 0.001;
     if (!audits) parts.setup.condensed.audit_every_s = 0;
     parts.make = [this](const Setup&, Tracker::Options options) {
@@ -257,7 +260,8 @@ TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
     EXPECT_EQ(at(root), Held::nobody) << name;
     EXPECT_EQ(at(root / name / "1"), Held::nobody) << name;
     EXPECT_EQ(last["video"], name == "c" ? "full" : "condensed") << name;
-    const std::vector<std::string> roomy{"closed", "closed_by", "lab_clock", "opened", "opened_by", "run"}, filled{"closed", "closed_by", "condensed", "lab_clock", "opened", "opened_by", "run", "space_low"};
+    const std::vector<std::string> roomy{"camera_set", "camera_set", "closed", "closed_by", "lab_clock", "opened", "opened_by", "run"},
+        filled{"camera_set", "camera_set", "closed", "closed_by", "condensed", "lab_clock", "opened", "opened_by", "run", "space_low"};
     EXPECT_EQ(program.named(name), name == "c" ? roomy : filled) << name;
     const CopyCounts counts = copy(name);
     EXPECT_EQ(counts.stopped, "");
@@ -570,7 +574,57 @@ TEST(Sessions, a_refused_open_leaves_nothing_behind_and_the_next_one_works) {
   ASSERT_TRUE(opened["ok"]) << opened;
   program.images(5);
   EXPECT_TRUE(program.close()["whole"]);
-  EXPECT_EQ(program.named("a"), (std::vector<std::string>{"closed", "closed_by", "lab_clock", "opened", "opened_by", "run"}));
+  EXPECT_EQ(program.named("a"), (std::vector<std::string>{"camera_set", "camera_set", "closed", "closed_by", "lab_clock", "opened", "opened_by", "run"}));
+}
+
+/// Which back ends the program has, and which read each camera, in fields of their own and not among the words of `read`.
+TEST(Sessions, the_back_ends_and_their_commits_are_in_the_files) {
+  const auto recorded = [](std::vector<BackEndOf> back_ends) {
+    Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, false, std::move(back_ends));
+    program.images(2);
+    EXPECT_TRUE(program.open("a")["ok"]);
+    program.images(3);
+    program.close();
+    Json out{{"live", Json::parse(text(program.places("a").session + "/1/live.json"))}};
+    out["stored"] = Json::parse(text(program.folder.at / "storage/a/1/storage.json"));
+    return out;
+  };
+  const Json with = recorded({{"dummy", "0123abc"}, {"second", "not a checkout"}});
+  const Json both = Json::array({{{"name", "dummy"}, {"commit", "0123abc"}}, {{"name", "second"}, {"commit", "not a checkout"}}});
+  EXPECT_EQ(with["live"]["program"]["back_ends"], both);
+  EXPECT_EQ(with["stored"]["program"]["back_ends"], both);
+  const Json& eyes = with["live"]["eyes"];
+  EXPECT_EQ(eyes["left"]["camera_read"]["back_end"], both[0]);
+  EXPECT_TRUE(eyes["right"]["camera_read"].at("back_end").is_null()) << "a built-in camera";
+  for (const char* const eye : {"left", "right"}) EXPECT_EQ(eyes[eye]["camera_read"]["read"], "this kind of camera says nothing of itself");
+  const Json none = recorded({});
+  EXPECT_EQ(none["live"]["program"]["back_ends"], Json::array());
+  EXPECT_EQ(none["stored"]["program"]["back_ends"], Json::array());
+  EXPECT_TRUE(none["live"]["eyes"]["left"]["camera_read"].at("back_end").is_null());
+}
+
+/// Asked of the camera itself while it runs, through the tracker.
+TEST(Sessions, a_black_level_that_changes_has_its_line) {
+  Program program;
+  program.left->black(12);
+  program.images(2);
+  ASSERT_TRUE(program.open("a")["ok"]);
+  program.images(10);
+  const auto both_said = [&] {
+    const std::string there = text(program.places("a").session + "/1/events.jsonl");
+    const std::size_t first = there.find("\"camera_set\"");
+    return first != std::string::npos && there.find("\"camera_set\"", first + 1) != std::string::npos;
+  };
+  ASSERT_TRUE(comes(both_said));
+  program.left->black(13);
+  program.images(2200);
+  program.close();
+  std::vector<Json> left, right;
+  for (const Json& one : program.events("a")) {
+    if (one["event"] == "camera_set") (one["eye"] == "left" ? left : right).push_back(one["black_level"]);
+  }
+  EXPECT_EQ(left, (std::vector<Json>{12.0, 13.0}));
+  EXPECT_EQ(right, (std::vector<Json>{nullptr})) << "it does not say";
 }
 
 struct AnyMotors final : Motors {
