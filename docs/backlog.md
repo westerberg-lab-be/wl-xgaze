@@ -13,7 +13,7 @@ Every open idea and to-do for wl-xgaze, one line each. It holds only what is ope
 `- **XY-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
 No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
 
-**Next free ID: XY-154.** (XY-126 to XY-130 were set aside and not used.)
+**Next free ID: XY-182.** (XY-126 to XY-130 were set aside and not used; XY-154 to XY-179 are left to the branches open on 2026-12-27.)
 
 ## Brainstorms queued for the PI
 
@@ -125,6 +125,8 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Needs the rig
 
+- **XY-180** Measure on the first eye box adapter how long its USB chip holds a message back before the PC has it, which the data sheet does not say, and change the chip if it is more than the box's protocol allows. — 2026-12-27, [the bring-up list](hardware/adapter-bring-up.md) — waits on: the first unit
+- **XY-181** Have the eye box adapter's case plates made, one hole for the USB-C plug and three for the lights at one end and two holes at the other, and try the board in the case. — 2026-12-27, [the case](hardware/adapter-parts.md#7-the-case) — waits on: the lab's choice of who makes the holes
 - **XY-147** Bring the PI the behavior lamps' light at the nearest place the eyes can reach, computed from the chosen lamp and then measured in the booth; until the PI has seen it and released them, a setting compiled into the eye box keeps them dark in every session (welfare item 2). — 2026-12-25, [the plan's gate, Task 33](superpowers/plans/2026-12-25-eye-box.md#task-33-gate-hardware-welfare-item-2-the-behavior-lamps-light-where-the-eyes-can-come-nearest-and-their-release) — waits on: the lamp's choice, its place in the booth and the light meter
 - **XY-021** Find how near P1 a P4 can still be trusted: 0.30 mm does no harm on simulated eyes, 0.40 is the limit now, and a real P1 has a skirt. — 2026-12-12, [pitfall P20](pitfalls.md#in-the-images) — waits on: a bench camera, the lamp and the model eye
 
