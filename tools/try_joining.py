@@ -418,6 +418,160 @@ def _pupil_and_settling() -> list[list]:
     return steps
 
 
+NOT_SEEN = (4.0, 1.0)  # fine as a saccade begins that nobody reported
+
+
+def _paused(*parts) -> list[list]:
+    """Steps `[t, fine, coarse, pupil_mm, settling, pause]` at 1000/s of a still eye, without noise: `(samples, fine, coarse, told)` one part after the
+    other, as in `_in_turn`. A part that is a number is a pause: that many ms from the step before it to the step after it;
+    below 0, as long without steps, but `pause` was not called."""
+    steps, n, pause = [], 0, None
+    for part in parts:
+        if isinstance(part, int):
+            n, pause = n + abs(part) - 1, True if part > 0 else None
+            continue
+        many, fine, coarse, told = part
+        for _ in range(many):
+            steps.append([n / 1000, (3.0, 2.0) if fine is True else fine, (1.5, 2.8) if coarse else None, None, told, pause])
+            n, pause = n + 1, None
+    return steps
+
+
+def _pause_fine_good() -> list[list]:
+    steps = _paused(
+        (3, None, False, False), 1000, (60, None, False, False),  # nothing was given yet: the very first fine sample is given at once, blink or not
+        (300, True, True, False), (10, NOT_SEEN, True, False), 300, (60, True, True, False), (30, None, True, False),  # what waited is in no shift
+        300, (30, FALSE_P4, True, False), -60, (80, True, True, False), (30, None, True, False),  # nor a false P4 before a gap that is no pause
+        (60, True, True, False), (10, NOT_SEEN, True, False), 1000, (80, True, True, False), (10, None, True, False),  # P4 lost as the pause begins
+        50, (20, True, True, False), 700, (20, FALSE_P4, True, False), (10, None, True, False),  # a false P4 at once, and lost
+        (60, True, True, False), 300, (30, FALSE_P4, True, False), (10, FALSE_P4, True, True), (60, True, True, False),  # and one until settling
+        600, (30, None, False, False), (5, True, True, False), (3, None, False, False), (60, True, True, False),  # an image lost whole says nothing
+        600, (51, None, False, False), (60, True, True, False),  # a blink does
+        600, (1, True, True, False), (1, True, True, False), (30, None, True, False))
+    # The last pause: a refused sample comes before its first step, and `pause` was called before that one.
+    last = max(n for n, step in enumerate(steps) if step[5])
+    steps.insert(last, [steps[last - 1][0] - 0.1, FALSE_P4, (1.5, 2.8), None, True, True])
+    steps[last + 1][5] = None
+    # The clock set anew in a pause: everything is forgotten, the pause too.
+    anew = _paused((5, None, True, False), (5, True, True, False))
+    anew[0][5] = True
+    return steps + anew
+
+
+def _pause_coarse_first() -> list[list]:
+    return _paused(
+        (300, True, True, False), (10, NOT_SEEN, True, False), 1000, (20, None, True, False), (60, True, True, False),
+        (10, NOT_SEEN, True, False), (25, None, True, False), 200, (20, None, True, False),  # begun on coarse: the shift stands still
+        200, (5, None, False, False), (20, None, True, False),  # with a lost image first too
+        (30, FALSE_P4, True, False), 60, (10, None, True, False), (60, True, True, False), (10, None, True, False))  # a run that was not over
+
+
+def _pause_short() -> list[list]:
+    lost = (1, None, True, False)
+    return _paused(
+        (100, True, True, False), (10, NOT_SEEN, True, False), 5, (30, True, True, False), (5, None, True, False),  # what waited counts
+        49, (10, True, True, False), (5, None, True, False),
+        30, lost, 30, lost, 30, (1, True, True, False), 30, (1, True, True, False), 19, (1, True, True, False), (30, True, True, False),
+        (10, True, True, True), 40, (5, True, True, None), (5, True, True, False),  # settling still
+        49, (5, True, True, False), (5, None, True, False), 30, (1, None, True, False), 30, (20, True, True, False))
+
+
+def _pause_settling() -> list[list]:
+    return _paused(
+        (100, True, True, False), (20, NOT_SEEN, True, True), 500, (30, NOT_SEEN, True, True), (40, True, True, False),  # told again
+        (20, NOT_SEEN, True, True), 500, (5, True, True, None), (60, True, True, False),  # not told
+        (20, NOT_SEEN, True, True), 500, (5, NOT_SEEN, True, None), (30, True, True, True), (40, True, True, False),  # told late
+        (20, NOT_SEEN, True, True), 500, (60, True, True, None), (10, NOT_SEEN, True, None), (5, None, True, None))  # what comes after waits its 20 ms
+
+
+def _pause_pupil() -> list[list]:
+    """The pupil and coarse of `_pupil_and_settling`. 9 s in steps of 50 ms, 10 s of pause that count as 50 ms, and on until 10 s were learned from."""
+    def pupil(t: float) -> float:
+        return 3.0 + 0.4 * math.sin(2 * math.pi * t / 3.3)
+
+    given = [(n / 20, True, None) for n in range(181)]
+    given += [(19.0 + n / 1000, FALSE_P4, True if n == 0 else None) for n in range(30)]  # false: it must teach nothing
+    given += [(19.03 + n / 1000, None, None) for n in range(20)]
+    given += [(19.05 + n / 20, True, None) for n in range(18)]  # 9.85 s learned from: no slope yet
+    given += [(19.95, None, None)] + [(20.0 + n / 20, True, None) for n in range(8)]
+    given += [(25.0 + n / 20, None, True if n == 0 else None) for n in range(20)]  # coarse alone after a pause
+    given += [(27.0 + n / 1000, FALSE_P4, True if n == 0 else None) for n in range(20)] + [(27.02 + n / 20, None, None) for n in range(20)]
+    steps = []
+    for n, (t, fine, pause) in enumerate(given):
+        mm = pupil(t)
+        coarse = 3.0 + COARSE_OFF[0] + 0.6 * (mm - 3), 2.0 + COARSE_OFF[1] - 0.2 * (mm - 3)
+        # No size in the first coarse sample after the pause: the last one's, from before it, stands.
+        steps.append([t, (3.0, 2.0) if fine is True else fine, coarse, None if t == 25.0 else mm, None, pause])
+    return steps
+
+
+def _pause_fast_rules() -> list[list]:
+    """Gaze across, 0.2° a sample where it is fast, 200°/s; the line is at 5°. Pauses are given as `(ms, None)`."""
+    steps, n, x, pause = [], 0, 4.0, None
+    for many, by in ((3, 0.0), (2, 0.2), (5, None), (3, 0.2), (3, 0.2), (30, None), (6, 0.2), (300, None), (5, 0.0), (6, 0.2), (3, 0.0), (1, -4.4),
+                     (3, 0.0), (1, 4.0), (5, None), (1, 0.0), (3, 0.0), (200, None), (6, 0.2)):
+        if by is None:
+            n, pause = n + many - 1, True
+            continue
+        for _ in range(many):
+            x = round(x + by, 6)
+            steps.append([n / 1000, (x, 0.0), (x + COARSE_OFF[0], COARSE_OFF[1]), None, None, pause])
+            n, pause = n + 1, None
+    return steps
+
+
+MOVED = (5.0, 2.0)  # fine as it reads after a pause, 2° further across
+
+
+def _pause_unproven_settling() -> list[list]:
+    return _paused(
+        (100, True, True, False), 900, (40, MOVED, True, False), (60, MOVED, True, True), (2, MOVED, True, False), (10, None, True, False),  # stays good
+        (60, True, True, False), 900, (40, FALSE_P4, True, False), (5, FALSE_P4, True, True), (10, None, True, True),  # breaks after 45 ms
+        (60, True, True, False), (10, None, True, False))
+
+
+def _pause_unproven_lost_image() -> list[list]:
+    lost = (1, None, False, False)
+    return _paused(
+        (100, True, True, False), 900, (40, FALSE_P4, True, False), lost, (60, True, True, False), (10, None, True, False),
+        (60, True, True, False), 900, (30, FALSE_P4, True, False), lost, (30, FALSE_P4, True, False), (10, None, True, False),  # good for 60 ms, but broken
+        (60, True, True, False), 900, (50, None, False, False), (5, True, True, False), (10, None, True, False))  # fine 50 ms after the first step
+
+
+def _pause_differences_stay() -> list[list]:
+    return _paused(
+        (200, True, True, False), (100, NOT_SEEN, True, False), 100, (60, True, True, False), (10, None, True, False),
+        (60, True, True, False), 100, (20, FALSE_P4, True, False), (10, None, True, False),
+        (60, True, True, False), 30, (1, True, True, False), -60, (60, True, True, False))  # the short pause is over: the gap after it is fine lost
+
+
+def _pause_settling_first() -> list[list]:
+    first = (5, None, False, True), 500
+    return [*_paused(*first, (51, None, False, None), (60, True, True, None), (10, True, True, None)),
+            *_paused(*first, (50, None, False, None), (5, True, True, None))]  # the clock set anew
+
+
+def _pause_pupil_sizes() -> list[list]:
+    """Coarse as in `_pupil_and_settling`. 9 s in steps of 50 ms, a pause that counts as 50 ms, and just enough after it for the 10 s."""
+    def pupil(t: float) -> float:
+        return 3.0 + 0.4 * math.sin(2 * math.pi * t / 3.3)
+
+    given = [(n / 20, True, True, pupil(n / 20), None) for n in range(181)]
+    given += [(19.0 + n / 20, True, True, pupil(19.0 + n / 20), True if n == 0 else None) for n in range(21)] + [(20.025, True, True, pupil(20.025), None)]
+    given += [(20.05 + n / 20, None, True, 3.0 + n / 10, None) for n in range(5)]
+    # Fine is back. Of its last ten steps five have no size, and the pupil is another there.
+    given += [(20.3 + n / 20, True, True, 2.8 + n / 20, None) for n in range(12)]
+    given += [(20.9 + n / 20, True, True, 3.4 + n / 20, None) for n in range(5)] + [(21.15 + n / 20, True, True, 4.4, "no size") for n in range(5)]
+    given += [(21.4, None, True, 3.2, None), (21.45, None, False, 5.0, None), (21.5, None, True, 3.2, "no size"), (21.55, None, True, 3.5, None)]
+    # The same with fine there: a size told without coarse is not used.
+    given += [(21.6 + n / 20, True, True, 3.5, None) for n in range(3)] + [(21.75, True, False, 5.0, None), (21.8, None, True, 3.5, "no size")]
+    steps = []
+    for t, fine, coarse, mm, says in given:
+        at = 3.0 + COARSE_OFF[0] + 0.6 * (mm - 3), 2.0 + COARSE_OFF[1] - 0.2 * (mm - 3)
+        steps.append([t, (3.0, 2.0) if fine else None, at if coarse else None, None if says == "no size" else mm, None, True if says is True else None])
+    return steps
+
+
 TRACES = {
     "p4_lost_and_back": (1000, "P4 goes at 0.6 s, flickers for 20 ms, and is back for good at 0.73 s",
                          lambda: _p4_lost_and_back(1000)),
@@ -447,6 +601,28 @@ TRACES = {
                                 "with a sample that is refused", _clock_set_back),
     "settling_pupil": (1000, "the pupil's size told; 50 ms apart until 12 s, then 1000/s; settling not told, then told; P4 lost before and after 10 s were "
                        "learned from; a false P4 before and in settling, and one that waits. No noise", _pupil_and_settling),
+    "pause_fine_good": (1000, "a pause before any signal; then long ones with fine in the first sample: fine at once, the pause of just 50 ms too; a "
+                        "false P4 then, lost, gone in a gap, or there as settling is told; images lost whole first, for 30 and for 51 ms; a refused "
+                        "sample first; the clock set anew. No noise", _pause_fine_good),
+    "pause_coarse_first": (1000, "long pauses with coarse alone in the first sample: begun with fine in use, with P4 lost, and in a run of 30 ms of a "
+                           "false P4; and one with an image lost whole before it. No noise", _pause_coarse_first),
+    "pause_short": (1000, "pauses of under 50 ms, one and several running, change nothing: just after fine was lost, while differences wait, while "
+                    "settling. No noise", _pause_short),
+    "pause_settling": (1000, "long pauses while settling: told again with the first sample, not told again, and told 5 ms late. No noise", _pause_settling),
+    "pause_pupil": (1000, "the pupil's size told; a pause of 10 s before 10 s were learned from, which counts as 50 ms; a false P4 after it; coarse alone "
+                    "after a pause, its first sample without a size. No noise", _pause_pupil),
+    "pause_fast_rules": (1000, "both fast rules over short and long pauses: in the middle of their counts, and after they fired. No noise", _pause_fast_rules),
+    "pause_unproven_settling": (1000, "settling told 40 ms after a long pause, with fine 2° further across: it stays good for 50 ms inside "
+                                "settling and is in the next shift; a false P4 that goes after 45 ms is not. No noise", _pause_unproven_settling),
+    "pause_unproven_lost_image": (1000, "after a long pause: an image lost whole after 40 ms of a false P4, and one amid 60 ms of it; fine for the "
+                                  "first time 50 ms after a first step with neither signal. No noise", _pause_unproven_lost_image),
+    "pause_differences_stay": (1000, "pauses of 100 ms: the differences from before them, not all the same, are in the next shift. Then a "
+                               "short pause, and after it a gap that is none. No noise",
+                               _pause_differences_stay),
+    "pause_settling_first": (1000, "settling told before any signal, then a long pause: fine 51 ms after its first step waits, and on a clock set anew fine "
+                             "after 50 ms does not. No noise", _pause_settling_first),
+    "pause_pupil_sizes": (1000, "the pupil's size told; 10 s learned from only if a pause counts as 50 ms; steps without a size while fine is in use; "
+                          "sizes told without coarse. No noise", _pause_pupil_sizes),
 }
 
 
@@ -468,7 +644,7 @@ def golden() -> dict[str, bytes]:
     for name, (rate, says, make) in TRACES.items():
         steps = make()
         # What a step holds: the traces from before settling was told stay as they are, byte for byte.
-        more = {3: [], 4: ["settling"], 5: ["pupil_mm", "settling"]}[len(steps[0])]
+        more = {3: [], 4: ["settling"], 5: ["pupil_mm", "settling"], 6: ["pupil_mm", "settling", "pause"]}[len(steps[0])]
         joiner = join.Joiner(**({"settle_wait_s": WAITS_S[name]} if name in WAITS_S else {}))
         fast, crossed = join.Fast(), join.Crossed(join.Line(*LINE))
         head = {
@@ -481,7 +657,11 @@ def golden() -> dict[str, bytes]:
         for step in steps:
             t, fine, coarse, *rest = given = [_plain(v) for v in step]
             pairs = [None if p is None else tuple(map(float, p)) for p in (fine, coarse)]
-            x, y, signal = joiner.step(float(t), *pairs, **dict(zip(more, rest)))
+            told = dict(zip(more, rest))
+            if told.pop("pause", None):
+                for each in (joiner, fast, crossed):
+                    each.pause()
+            x, y, signal = joiner.step(float(t), *pairs, **told)
             at = [None if math.isnan(v) else round(v, 9) for v in (x, y)]
             rows.append(json.dumps([*given, *at, signal, fast.step(float(t), x, y), crossed.step(float(t), x, y)],
                                    allow_nan=False))
