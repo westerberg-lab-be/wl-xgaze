@@ -255,7 +255,7 @@ struct Control::Work {
   /// The session of before is being recorded again.
   void went_on() {
     const Kept::Start start = parts.kept->start();
-    recording->recorder->event({.event = "restarted", .why = std::string_view(start.why).substr(0, 400), .value = static_cast<double>(start.restarts), .who = start.who});
+    recording->recorder->event({.event = "restarted", .why = std::string_view(start.why).substr(0, Recorder::kMostWords), .value = static_cast<double>(start.restarts), .who = start.who});
     // The `warn`s while the session was not recorded come now, after `restarted`, as their last; without room, beside the recordings.
     if (owed_warn.is_object()) {
       const std::string why = "asked while the session was not recorded since a restart: the last of " + owed_warn["asks"].dump() +
@@ -544,8 +544,8 @@ struct Control::Work {
     if (lamp.level()) made.recorder->event({.event = "lamp_level", .value = static_cast<double>(*lamp.level())});
     // What the console goes on showing from before this recording, the recording has from its start: every warning shown is recorded
     // (PI, 2026-12-13). The faults of `all_wrong` it gets at the next look or `state`.
-    for (const std::string& one : not_taken_up) made.recorder->event({.event = "not_taken_up", .why = std::string_view(one).substr(0, 400)});
-    if (newest_look && newest_look->back) made.recorder->event({.event = "worse_since_change", .why = std::string_view(newest_look->why).substr(0, 400)});
+    for (const std::string& one : not_taken_up) made.recorder->event({.event = "not_taken_up", .why = std::string_view(one).substr(0, Recorder::kMostWords)});
+    if (newest_look && newest_look->back) made.recorder->event({.event = "worse_since_change", .why = std::string_view(newest_look->why).substr(0, Recorder::kMostWords)});
     return made;
   }
 
@@ -899,7 +899,7 @@ struct Control::Work {
     // A look that is under way was at eyes measured with the worse settings. It must not take the offer's place.
     if (look) preview->collect_no_more(), look.reset();
     in_vain = thinking.joinable();
-    if (recording) recording->recorder->event({.event = "worse_since_change", .why = std::string_view(newest_look->why).substr(0, 400)});
+    if (recording) recording->recorder->event({.event = "worse_since_change", .why = std::string_view(newest_look->why).substr(0, Recorder::kMostWords)});
   }
 
   // Now and then -----------------------------------------------------------------------------------------------------

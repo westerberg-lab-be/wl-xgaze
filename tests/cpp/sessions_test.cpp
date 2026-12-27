@@ -836,12 +836,15 @@ void side_by_side(const std::vector<Warned>& all, const Test& test) {
   }
   for (std::thread& thread : threads) thread.join();
 }
-/// The left eye is shown it, the right one the usual picture. With no look between, only the `state` after it tells.
-void shown_left(Hovering& hover, const Warned& one) {
-  Program& program = hover.program;
-  program.images(50);
+void usual_learned(Hovering& hover) {
+  hover.program.images(50);
   hover.look();  // how wide the spots are and where the eye is, since the session was opened
   hover.look();  // and no image of those is in the window any more
+}
+/// The left eye is shown it, the right one the usual picture. With no look between, only the `state` or the `close` after it tells.
+void shown_left(Hovering& hover, const Warned& one) {
+  Program& program = hover.program;
+  usual_learned(hover);
   for (const Picture& picture : one.shown) program.images(20, picture, program.picture);
   program.images(300, one.shown.back(), program.picture);
 }
@@ -881,6 +884,77 @@ TEST(Sessions, each_warning_begins_and_ends_with_its_line) {
     EXPECT_EQ(lines[0]["event"], one.event);
     EXPECT_EQ(lines[1]["event"], "fault_over");
     for (const Json& line : lines) EXPECT_EQ(line.value("eye", ""), "left") << line;
+  });
+}
+
+/// **Each eye has its own lines**, also while the other eye's warning stands: left begins, right begins, left ends. Nobody asks `state`, so the
+/// looks alone write them.
+TEST(Sessions, each_eye_has_its_own_lines_of_a_warning) {
+  side_by_side(five(), [](const Warned& one) {
+    Hovering hover("eyes");
+    Program& program = hover.program;
+    shown_left(hover, one);
+    hover.look();
+    for (const Picture& picture : one.shown) program.images(20, one.shown.back(), picture);
+    program.images(300, one.shown.back());
+    hover.look();
+    program.images(100, program.picture, one.shown.back());
+    hover.look();
+    program.close();
+    std::vector<Line> lines;
+    for (const Json& line : lines_of(program.events("eyes"), one.event)) {
+      lines.emplace_back(line["event"], line.value("eye", ""));
+      if (line["event"] == one.event) {
+        EXPECT_TRUE(line["why"].get<std::string>().starts_with("the " + line.value("eye", "") + " eye's ")) << line;
+      }
+    }
+    EXPECT_EQ(lines, (std::vector<Line>{{one.event, "left"}, {one.event, "right"}, {"fault_over", "left"}}));
+  });
+}
+
+/// The once-a-second look writes a warning that comes and goes while the program is only served: it is long over at `close`, and nobody asked.
+TEST(Sessions, a_warning_that_nobody_asked_about_is_recorded) {
+  side_by_side(five(), [](const Warned& one) {
+    Hovering hover("served");
+    Program& program = hover.program;
+    shown_left(hover, one);
+    hover.look();
+    for (int k = 0; k < 2; ++k) program.images(100), hover.look();
+    program.close();
+    const std::vector<Json> lines = lines_of(program.events("served"), one.event);
+    ASSERT_EQ(lines.size(), 2U) << Json(lines);
+    EXPECT_EQ(lines[0]["event"], one.event);
+    EXPECT_EQ(lines[1]["event"], "fault_over");
+  });
+}
+
+/// One that comes after the last look, with nobody asking: `close` looks once more, and writes it.
+TEST(Sessions, a_warning_that_comes_just_before_close_is_recorded) {
+  side_by_side(five(), [](const Warned& one) {
+    Hovering hover("last");
+    shown_left(hover, one);
+    hover.program.close();
+    const std::vector<Json> lines = lines_of(hover.program.events("last"), one.event);
+    ASSERT_EQ(lines.size(), 1U) << Json(lines);
+    EXPECT_EQ(lines[0]["event"], one.event);
+  });
+}
+
+/// **`fault_over` does not say that it was put right**: with nothing left to judge by, the console says the warning no more, and the files say so.
+TEST(Sessions, a_warning_ends_too_when_it_can_no_more_be_judged) {
+  side_by_side({five()[0], five()[3], five()[4]}, [](const Warned& one) {
+    Hovering hover("worse");
+    Program& program = hover.program;
+    shown_left(hover, one);
+    ASSERT_NE(sentence(program.state(), one.says), "");
+    hover.look();
+    program.images(100, eye(200, 170, 0, 0), program.picture);  // neither reflection
+    hover.look();
+    EXPECT_EQ(sentence(program.state(), one.says), "");
+    program.close();
+    const std::vector<Json> lines = lines_of(program.events("worse"), one.event);
+    ASSERT_EQ(lines.size(), 2U) << Json(lines);
+    EXPECT_EQ(lines[1]["event"], "fault_over");
   });
 }
 

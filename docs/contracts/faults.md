@@ -83,9 +83,9 @@ tracker's console answers again, its recording has `console_silent`: how long, a
 |---|---|
 | A camera gone, images dropped, the lamp dim or off, the cameras out of step | `camera_lost`, `images_dropped`, `lamp_dim`, `cameras_apart`, and `fault_over`: at each look and each `state` |
 | What a restart could not take up: the settings, the lamp's level, the lamp warning's band; a band of the settings' file that was narrowed | `not_taken_up`, at the start of every recording while it is shown |
-| An eye's P1 no longer fills the camera's range, and is still measured | `p1_dim`, and `fault_over`. The rows have what it is judged from: `found_p1_height` |
-| The image is getting softer: P1 or P4 has gone half of the way from its width in the session's first seconds to its limit | `image_soft`, and `fault_over`. The rows have the widths: `found_p1_sigma_px`, `found_p4_sigma_px` |
-| The eye has moved 0.5 mm or more in the image, gaze taken out: the head slipped or the camera moved | `eye_moved`, and `fault_over`. The rows have the positions of P1 and the pupil |
+| An eye's P1 no longer fills the camera's range, and is still measured | `p1_dim`, and `fault_over`. The rows have what it is judged from: `found_p1_height`. Over also when no image shows P1 any more: look at the marks |
+| The image is getting softer: P1 or P4 has gone half of the way from its width in the session's first seconds to its limit | `image_soft`, and `fault_over`. The rows have the widths: `found_p1_sigma_px`, `found_p4_sigma_px`. Over also when the one that had become wider is found in too few images to judge, so perhaps worse: look at the marks |
+| The eye has moved 0.5 mm or more in the image, gaze taken out: the head slipped or the camera moved | `eye_moved`, and `fault_over`. The rows have the positions of P1 and the pupil. Over also when the place is found in too few images to judge, so perhaps worse: look at the marks |
 | Two spots look alike and nothing tells which is P1: there is no signal until one is gone | `p1_two`, and `fault_over`. The rows say it of each image: `found_flags`, bit 0 |
 | The one reflection in view is less than half as bright as P1 was when last followed: there is no signal until it is brighter or the tracker is restarted (XY-124) | `p1_too_dim`, and `fault_over`. The rows say it of each image: `found_flags`, bit 1 |
 | Lost samples doubled since a change; the settings from before are offered | `worse_since_change`, when it comes and at the start of every recording while it stands |
