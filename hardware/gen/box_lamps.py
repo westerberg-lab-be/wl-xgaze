@@ -32,13 +32,15 @@ Then the line passes the lamp's enable: way A's guard AND "this lamp has its 24 
 
 **The current:** TPS26600, 12 / 13k = 0.92 A (0.87 to 0.98), a PLACEHOLDER in one resistor, large enough to change by hand: 40.2k is
 0.30 A, 8.06k is 1.49 A, and everything on the way is good for 1.5 A. It holds and does not trip. If "held on" fails on, this limit and
-the lamp's own hold the lamp at its steady level. Ahead of it stands the switch of way B, another type. A start into the lamp's 1000 uF takes
-8e3 x 24 V x 1 uF = 0.19 s at 0.13 A.
+the lamp's own hold the lamp at its steady level. Ahead of it stands the switch of way B, another type. Its slope at the start
+is I(dVdT) x gain / C, whatever the lamp's capacitor is: 4 to 5.5 uA x 23.75 to 25.5 / 1 uF (+-10 %, X7R +-15 % over temperature) = 75 to 183
+V/s, typically 116. So 24 V +-5 % take 0.13 to 0.34 s, typically 0.21, and a lamp's 1470 uF draw 0.11 to 0.27 A. The program holds the trigger
+low for 0.5 s after switching on.
 """
 
 from __future__ import annotations
 
-from box_lib import C0603, C0805, C1206, LAMPS, M12B, SOT23, BoxSheet
+from box_lib import C0603, C0805, C1206, LAMPS, M12B, SOT23, R2512, BoxSheet
 from box_cameras import line
 from box_power import header
 
@@ -136,12 +138,17 @@ def behavior(s: BoxSheet, b: str) -> None:
     s.c24("1u 50V soft", f"{p}_SW24V", "GND", C0805)  # the limiter asks for 0.1 uF at each side
     s.bought("Power_Management", "TPS26600RHF", "TPS26600RHF",
              {**{str(n): None for n in (*range(1, 8), 11, 16, 21)}, "8": f"{p}_SW24V", "9": f"{p}_SW24V", "10": "GND", "12": "GND", "13": "GND", "14": None,
-              "15": "GND", "17": "GND", "18": f"I_{p}", "19": f"{p}_ILIM", "20": f"{p}_DVDT", "22": f"{p}_FLT_N", "23": f"{p}_24V", "24": f"{p}_24V", "25": "GND"},
+              "15": "GND", "17": "GND", "18": f"I_{p}", "19": f"{p}_ILIM", "20": f"{p}_DVDT", "22": f"{p}_FLT_N", "23": f"{p}_OUT24V", "24": f"{p}_OUT24V", "25": "GND"},
              "Package_DFN_QFN:Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm_ThermalVias", "U", "TPS26600RHFR", "Texas Instruments",
-             note="MODE at 0 V: holds the limit; UVLO and OVP at 0 V: its own 15 V and 33 V")
-    s.c24("1u 50V soft", f"{p}_24V", "GND", C0805)
+             note="MODE at 0 V: holds the limit; UVLO and OVP at 0 V: its own 15 V and 33 V. The 1 uF at dVdT sets the start: X7R, 10 % or better")
+    s.c24("1u 50V soft", f"{p}_OUT24V", "GND", C0805)
+    # A short in the lead swings it under 0 V, and the limiter's output bears -0.3 V: a Schottky at the plug, 1 Ohm, and one at the chip.
+    s.r("1", f"{p}_OUT24V", f"{p}_24V", R2512)
+    s.below(f"{p}_OUT24V")
+    s.below(f"{p}_24V")
+    s.flag(f"{p}_24V")
     s.r("13k", f"{p}_ILIM", "GND", "Resistor_SMD:R_1206_3216Metric")
-    s.c("1u", f"{p}_DVDT", "GND")
+    s.c("1u", f"{p}_DVDT", "GND")  # sets the slope of the start: X7R, 10 % or better
     s.r("23.2k", f"I_{p}", "GND")  # 78.3 uA/A: 1.7 V at 0.92 A, 2.7 V at 1.5 A
     s.r("10k", "+3V3", f"{p}_FLT_N")
     s.tvs("D_Zener", f"{p}_24V", "GND", "SMAJ26A-E3/61")

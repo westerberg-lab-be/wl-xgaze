@@ -123,8 +123,9 @@ def build(s: BoxSheet) -> None:
     s.c("100n", "V24_LM_SENSE", "GND")
     s.r("10k", "+24V_LM", "GND")  # empties the branch once the switch is off
     # The wires to the hand switch and back: closing it, or a short that a chip ends, would swing the branch over the 42 V its chips stand.
-    s.c24("4.7u 50V soft", "+24V_LM", "GND", C1206)
-    s.damper("+24V_LM", "24V_LM_DAMP", "1")
+    for _ in range(2):
+        s.c24("4.7u 50V soft", "+24V_LM", "GND", C1206)
+    s.damper("+24V_LM", "24V_LM_DAMP", "0.51", 4)
     s.flag("+24V_LM")
     s.newline()
 

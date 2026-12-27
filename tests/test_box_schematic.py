@@ -179,7 +179,7 @@ def test_every_supply_output_has_its_own_fuse_and_flag(box) -> None:
         switch = [r for r in box.on(f"CAM{i}_SW24V") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1"]
         assert len(switch) == 1, i
         r = switch[0]
-        assert box.pin(r, "OUT") == f"CAM{i}_SW24V" and box.pin(r, "VS") == "+24V"
+        assert box.pin(r, "OUT") == f"CAM{i}_SW24V" and box.pin(r, "VS") == f"CAM{i}_F24V"
         assert box.pin(r, "IN") == box.pin(r, "DIAG_EN") == "+5V"  # no program and no reset takes a camera's supply away
         assert box.pin(r, "FAULT") == f"CAM{i}_FLT_N" and box.on(f"CAM{i}_FLT_N", sym="74HC165")
         flags.add(box.pin(r, "FAULT"))
@@ -272,7 +272,7 @@ def test_every_port_has_surge_protection_at_its_connector(box) -> None:
     assert {box.net[(motors, str(n))] for n in range(1, 26) if box.net[(motors, str(n))].startswith(("SW", "LOOP"))} <= case_clamped
     assert {"LAMP_B1_LINE", "LAMP_B2_LINE"} <= case_clamped
     for net in ("LAMP_B1_24V", "LAMP_B2_24V", "MOTOR_M24V", "BRAKE1", "BRAKE2"):  # a motor's wires are held by its controller to its 24 V
-        assert [box.parts[d]["mpn"] for d in box.between(net, "GND", "D")] == ["SMAJ26A-E3/61"]
+        assert [box.parts[d]["mpn"] for d in box.between(net, "GND", "D") if box.parts[d]["mpn"] != "PMEG6030EP"] == ["SMAJ26A-E3/61"]
     lines = {box.net[(plate, str(n))] for n in range(1, 27) if not box.is_nothing(plate, str(n))} - {"GND", "CHASSIS", "LED_A", "LED_K"}
     assert lines <= case_clamped, lines - case_clamped
     assert [box.parts[d]["mpn"] for d in in_series(box, "24V_IN", "GND", "D")] == ["5.0SMDJ24CA"] * 2
@@ -595,7 +595,7 @@ def test_level_cannot_exceed_the_5v_rail(box) -> None:
 def test_every_lamps_power_comes_from_the_one_dc_input_through_the_hand_switch(box) -> None:
     for b in "12":
         sw = next(r for r in box.on(f"LAMP_B{b}_SW24V") if box.parts[r]["mpn"] == "TPS1H200AQDGNRQ1")
-        limit = box.on(f"LAMP_B{b}_24V", mpn="TPS26600RHFR")
+        limit = box.on(f"LAMP_B{b}_OUT24V", mpn="TPS26600RHFR")
         assert box.pin(sw, "VS") == "+24V_LM" and box.pin(sw, "IN") == f"LAMP_B{b}_SW_ON"
         assert len(limit) == 1 and box.net[(limit[0], "8")] == f"LAMP_B{b}_SW24V"  # a current limit apart from its switch, another type
         amps = 12 / (ohms(box.parts[box.between(f"LAMP_B{b}_ILIM", "GND", "R")[0]]["value"]) / 1e3)
@@ -683,7 +683,7 @@ def test_the_input_carries_everything_at_once_and_lets_go_before_the_brick(box) 
 def test_no_4_pin_m8_anywhere_and_24_v_leaves_on_four_kinds_of_plug_only(box) -> None:
     """The lamps' bare LED units end in a male 4-pin M8 without any limit of their own: 24 V must never be on one."""
     allowed = {"M8AS-06PFFR-SF8001", "54-00354", "859-LP5-103R004", "S6A"}
-    live = {"+24V", "+24V_LM", "24V_RAW", "24V_IN"} | {f"CAM{i}_{n}" for i in CAMERAS for n in ("24V", "SW24V")} | {f"LAMP_B{b}_{n}" for b in "12" for n in ("24V", "SW24V")}
+    live = {"+24V", "+24V_LM", "24V_RAW", "24V_IN"} | {f"CAM{i}_{n}" for i in CAMERAS for n in ("24V", "SW24V")} | {f"LAMP_B{b}_{n}" for b in "12" for n in ("24V", "OUT24V", "SW24V")}
     for r, p in box.parts.items():
         assert not re.search(r"M8\w*-0?4", p["mpn"] + p["value"] + p["fp"]), r
         if r.startswith("J") and box.ends(r) & live:
@@ -696,7 +696,8 @@ def test_a_camera_may_be_plugged_in_live(box) -> None:
 
     for i in CAMERAS:
         both = [ohms(box.parts[r]["value"]) for r in box.between(f"CAM{i}_SW24V", f"CAM{i}_24V", "R")]
-        assert both == [24, 24]
+        assert both == [22, 22]
+        assert [ohms(box.parts[r]["value"]) for r in box.between("+24V", f"CAM{i}_F24V", "R")] == [1]
         assert box.parts[box.between(f"CAM{i}_SW24V_CL", "GND", "R")[0]]["value"] == "4.02k"
     ohm = 12 * 0.99
     brick, failing = 25.2, 27.9
@@ -733,7 +734,7 @@ def test_capacitors_keep_what_their_chips_ask_for(box) -> None:
         assert left(net) > 4.7e-6 + 2 * 0.22e-6  # LMR36015: 4.7 uF, and 0.22 at each side
         assert len([r for r in in_series(box, net, "GND", "C") if box.parts[r]["mpn"] == "CGA4J3X7R1H105K125AE"]) == 4
     for b in "12":
-        assert left(f"LAMP_B{b}_SW24V") > 0.1e-6 and left(f"LAMP_B{b}_24V") > 0.1e-6  # TPS26600: 0.1 uF at IN and at OUT
+        assert left(f"LAMP_B{b}_SW24V") > 0.1e-6 and left(f"LAMP_B{b}_OUT24V") > 0.1e-6  # TPS26600: 0.1 uF at IN and at OUT
     assert left("24V_IN") > 0.1e-6 and left("+24V") > 0.1e-6  # TPS26631
     for rail in ("+3V3", "+5V"):  # TLV803E: 0.1 uF at least, and a 100 nF part may have 0.09
         assert [r for r in box.between(rail, "GND", "C") if box.parts[r]["sheet"] == "reset" and farads(box.parts[r]["value"]) == 1e-6]
@@ -747,7 +748,7 @@ def test_the_programs_cut_of_the_input_is_not_fitted_and_would_be_on_without_a_p
 
 def test_no_single_part_that_half_shorts_heats_with_the_whole_inputs_power(box) -> None:
     """Across 24 V, up to the branches' own limits, capacitors and clamps are two in series. What is left there: chips, each behind or being a limit."""
-    whole = {"24V_RAW", "24V_F", "24V_IN", "24V_DAMP", "24V_FET", "+24V", "+24V_LM", "24V_LM_DAMP", "MOTOR_24V"}
+    whole = {"24V_RAW", "24V_F", "24V_IN", "24V_DAMP", "24V_FET", "+24V", "+24V_LM", "24V_LM_DAMP", "MOTOR_24V", *(f"CAM{i}_F24V" for i in CAMERAS)}
     alone = {r for n in whole for r in box.on(n) if not r.startswith("J") and len(box.ends(r)) == 2 and box.ends(r) & {"GND", "0V_RAW"} and r[0] in "CDL"}
     assert alone == set(), alone
     assert {box.parts[r]["mpn"] for n in ("+24V", "+24V_LM") for r in box.on(n) if r.startswith("U")} == {"TPS26631RGER", "TPS1H200AQDGNRQ1"}
@@ -921,30 +922,70 @@ def test_the_inputs_chip_stands_a_plug_pushed_in_live_and_a_short_it_ends(box) -
 
 @pytest.mark.ngspice
 def test_no_switch_chip_sees_more_than_it_stands_when_it_ends_a_short_or_a_contact_closes(box) -> None:
-    """SIMULATED with what is left of each pair; TPS1H200A stands 42 V at its supply. Up to 50 A for 1 us, which its sheet doesn't state."""
+    """SIMULATED with what is left of each pair; TPS1H200A stands 42 V at its supply. Its sheet doesn't state the current it lets through before it
+    opens, so this must hold up to 100 A for 1 us, and with twice the inductance that is expected."""
     import pairs
 
     def left(net: str) -> float:
         return sum(LEFT_12V.get(box.parts[r]["mpn"], 0) for r in in_series(box, net, "GND", "C")) / 4
 
     fed = {box.net[(r, "8")] for r in box.refs(mpn="TPS1H200AQDGNRQ1")}
-    assert fed == {"+24V", "+24V_LM", "MOTOR_24V", "+15V"}  # a chip on another net needs its own case here
-    assert pairs.after_a_short(70e-9, 10e-6, 50) < 42  # +15V: 66 uF, 10 if 85 % were lost; taken here at 27.4 V, so far too harsh
-    ones = [r for r in in_series(box, "+24V", "GND", "C") if box.parts[r]["sheet"] == "cameras"]
-    assert len(ones) == 16
-    for henry in (20e-9, 70e-9):  # the board's copper from the bulk to a camera's chip; Task 26 holds 70 nH
-        assert all(pairs.after_a_short(henry, LEFT_12V[box.parts[r]["mpn"]] / 2, 50) < 42 for r in ones[:1])
-    assert len({box.parts[r]["mpn"] for r in ones}) == 1
+    cams = {f"CAM{i}_F24V" for i in CAMERAS}
+    assert fed == {"+24V", "+24V_LM", "MOTOR_24V", "+15V"} | cams  # a chip on another net needs its own case here
+    assert {left(n) for n in cams} == {left("CAM1_F24V")}
+    ahead, = {ohms(box.parts[r]["value"]) for i in CAMERAS for r in box.between("+24V", f"CAM{i}_F24V", "R")}
     film = [r for r in in_series(box, "24V_LM_DAMP", "GND", "C") if box.parts[r]["mpn"] == "MKS2C044701O00KSSD"]
     ohm, = (ohms(box.parts[r]["value"]) for r in box.between("+24V_LM", "24V_LM_DAMP", "R"))
     damper = (ohm, len(film) / 4 * 4.7e-6 * 0.9)
-    for henry in (0.2e-6, 0.5e-6, 1e-6):  # the wires to the hand switch and back
-        assert pairs.closing(henry, left("+24V_LM"), damper) < 42 and pairs.after_a_short(henry, left("+24V_LM"), 50, damper) < 42
-    for henry in (50e-9, 100e-9, 200e-9):
-        assert pairs.at_the_motors(henry, left("MOTOR_24V")) < 42 and pairs.at_the_motors(henry, left("MOTOR_24V"), 50) < 42
+    for amps in (20, 50, 100):
+        for henry in (20e-9, 70e-9, 140e-9, 280e-9):  # the copper to a camera's chip
+            assert pairs.after_a_short(henry, left("CAM1_F24V"), amps, ahead=ahead) < 42, (amps, henry)
+        for henry in (20e-9, 40e-9):  # the 5 V converter's switch, beside the bulk capacitors
+            assert pairs.after_a_short(henry, left("+24V"), amps) < 42, (amps, henry)
+        for henry in (0.2e-6, 0.5e-6, 1e-6, 2e-6):  # the wires to the hand switch and back
+            assert pairs.after_a_short(henry, left("+24V_LM"), amps, damper) < 36, (amps, henry)
+        for henry in (50e-9, 100e-9, 200e-9, 400e-9):
+            assert pairs.at_the_motors(henry, left("MOTOR_24V"), amps) < 36, (amps, henry)
+        assert pairs.after_a_short(20e-9, 10e-6, amps) < 42  # +15V: 66 uF, 10 if 85 % were lost; taken at 27.4 V, so far too harsh
+    for henry in (0.2e-6, 0.5e-6, 1e-6, 2e-6):
+        assert pairs.closing(henry, left("+24V_LM"), damper) < (36 if henry < 2e-6 else 39), henry
+    for henry in (50e-9, 100e-9, 200e-9, 400e-9):
+        assert pairs.at_the_motors(henry, left("MOTOR_24V")) < 36.5, henry
     # what was there until 27 December
     small = 0.1 * LEFT_12V["CGA4J3X7R1H105K125AE"] / 2
     assert pairs.after_a_short(70e-9, small, 50) > 60 and pairs.at_the_motors(1e-7, small) > 50
+
+
+def test_a_behavior_lamps_supply_rises_slowly_whatever_its_capacitor_is(box) -> None:
+    """COMPUTED from TI SLVSDG2: slope = I(dVdT) x gain / C. The program waits 0.5 s, and the start draws far less than the limit."""
+    for b in "12":
+        c, = box.between(f"LAMP_B{b}_DVDT", "GND", "C")
+        assert box.parts[c]["mpn"] == "GCM188R71E105KA64D"  # X7R, 10 %
+        nominal = farads(box.parts[c]["value"])
+        slow, fast = 4e-6 * 23.75 / (nominal * 1.1 * 1.15), 5.5e-6 * 25.5 / (nominal * 0.9 * 0.85)
+        assert 25.2 / slow < 0.35 and 1470e-6 * fast < 0.28
+
+
+def test_a_short_in_a_lamps_lead_never_pulls_the_limiters_output_far_under_0_v(box) -> None:
+    """SIMULATED: a short at the socket or at the end of 1 to 5 m, let go at any moment or never. TPS26600's OUT bears -0.3 to 62 V. A diode can't hold
+    -0.3 V at amperes, so a second one stands behind 1 Ohm and carries only what is left; TI's own remedy is one Schottky (SLVSDG2, 11.1)."""
+    import outputs
+
+    for b in "12":
+        out, plug = f"LAMP_B{b}_OUT24V", f"LAMP_B{b}_24V"
+        ohm, = (ohms(box.parts[r]["value"]) for r in box.between(out, plug, "R"))
+        for net in (out, plug):
+            assert [box.net[(d, "1")] for d in box.between(net, "GND", "D") if box.parts[d]["mpn"] == "PMEG6030EP"] == [net]  # cathode up
+    near = sum(LEFT_12V.get(box.parts[r]["mpn"], 0) for r in in_series(box, "LAMP_B1_OUT24V", "GND", "C")) / 4
+    for henry in (5e-8, 0.7e-6, 2e-6, 5e-6):
+        for opens in (True, False):
+            for let_go in (None, 7e-7, 3e-6, 2.5e-5):
+                top, low = outputs.swing(henry=henry, near=near, ohm=ohm, schottky=2, short=1, let_go=let_go, opens=opens)
+                assert top < 0.85 * 62 and low > -0.35, (henry, opens, let_go, top, low)
+        for moved in ("plugged", "pulled"):
+            top, low = outputs.swing(henry=henry, near=near, ohm=ohm, schottky=2, stop=2e-4, **{moved: 1e-6})
+            assert top < 0.85 * 62 and low > -0.35, (henry, moved)
+    assert outputs.swing(henry=5e-8, near=near, short=1, let_go=3e-7)[1] < -2.5  # as it was drawn until 27 December
 
 
 def test_the_two_bulk_capacitors_share_the_voltage(box) -> None:

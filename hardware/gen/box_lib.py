@@ -24,13 +24,14 @@ LIBDIR = Path(__file__).resolve().parent.parent / "lib"
 #: Every net that can carry the 24 V supply. The eight camera outputs are added below.
 V24 = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM", "24V_S5", "24V_S15", "24V_B5", "24V_B15", "24V_DAMP", "24V_LM_DAMP"}
 CAMERAS = range(1, 9)
-V24 |= {f"CAM{i}_24V" for i in CAMERAS}
+V24 |= {f"CAM{i}_{n}" for i in CAMERAS for n in ("24V", "F24V")}
 LAMPS = ("B1", "B2")
-V24 |= {f"LAMP_{b}_{n}" for b in LAMPS for n in ("SW24V", "24V")} | {f"CAM{i}_SW24V" for i in CAMERAS} | {"MOTOR_24V", "MOTOR_M24V", "BRAKE1", "BRAKE2"}
+V24 |= {f"LAMP_{b}_{n}" for b in LAMPS for n in ("SW24V", "OUT24V", "24V")} | {f"CAM{i}_SW24V" for i in CAMERAS} | {"MOTOR_24V", "MOTOR_M24V", "BRAKE1", "BRAKE2"}
 
 R0603 = "Resistor_SMD:R_0603_1608Metric"
 R0402 = "Resistor_SMD:R_0402_1005Metric"
 R2010 = "Resistor_SMD:R_2010_5025Metric"
+R2512 = "Resistor_SMD:R_2512_6332Metric"
 C0402 = "Capacitor_SMD:C_0402_1005Metric"
 C0603 = "Capacitor_SMD:C_0603_1608Metric"
 C0805 = "Capacitor_SMD:C_0805_2012Metric"
@@ -231,7 +232,7 @@ def resistor_mpn(value: str, footprint: str, tolerance: str = "1%") -> str:
     code = hub_common._r_code(value)
     if tolerance == "0.1%":
         return {R0603: "RT0603BRD07{}L"}[footprint].format(code)
-    return {R0603: "RC0603FR-07{}L", R0402: "RC0402FR-07{}L", "Resistor_SMD:R_1206_3216Metric": "RC1206FR-07{}L", R2010: "RC2010FK-07{}L", "Resistor_SMD:R_2512_6332Metric": "CRM2512-FX-{}0ELF"}[footprint].format(code)
+    return {R0603: "RC0603FR-07{}L", R0402: "RC0402FR-07{}L", "Resistor_SMD:R_1206_3216Metric": "RC1206FR-07{}L", R2010: "RC2010FK-07{}L", R2512: "CRM2512-FX-{}ELF"}[footprint].format(code.ljust(4, "0") if footprint == R2512 else code)  # Bourns writes four signs
 
 
 class BoxSheet(hub_common.Sheet):
@@ -290,6 +291,10 @@ class BoxSheet(hub_common.Sheet):
         # one-way types are drawn as a Zener diode: pin 1 the cathode, at the line `a`
         return self.bought("Device", sym, mpn, {"1": a, "2": b}, fp, "D", mpn, maker)
 
+    def below(self, net: str) -> str:
+        """A Schottky that catches a lead's swing under 0 V."""
+        return self.bought("Device", "D_Schottky", "PMEG6030EP", {"1": net, "2": "GND"}, "Diode_SMD:D_SOD-128", "D", "PMEG6030EP", "Nexperia USA Inc.")
+
     def esd(self, a: str, b: str, to: str) -> str:
         """TI's two 24 V static clamps in one SOT-23, right at a connector: 3 pF, so no edge notices them."""
         return self.own(hub_lib.ESD2CAN24, {"1": a, "2": b, "3": to}, "ESD2CAN24DBZRQ1", "Texas Instruments")
@@ -343,10 +348,10 @@ class BoxSheet(hub_common.Sheet):
         self.r("10k", "+3V3", flag_n)
         return ref
 
-    def damper(self, net: str, name: str, ohms: str) -> None:
-        """What keeps a lead's swing down: 4.7 uF of film, two strands of two in series, behind a resistor."""
+    def damper(self, net: str, name: str, ohms: str, strands: int = 2) -> None:
+        """What keeps a lead's swing down: film behind a resistor, 2.35 uF a strand of two in series."""
         self.r(ohms, net, name, R2010)
-        for _ in range(2):
+        for _ in range(strands):
             mid = self.middle(name)
             for a, b in ((name, mid), (mid, "GND")):
                 self.bought("Device", "C", FILM[0], {"1": a, "2": b}, FILM[1], "C", FILM[2], FILM[3])
