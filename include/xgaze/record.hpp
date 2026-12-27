@@ -196,7 +196,9 @@ class Recorder {
     /// them: its `run` is that count's. None: the rows' run when it is written.
     std::optional<std::uint32_t> start = std::nullopt;
   };
-  /// Whether there was room for it: 64 bytes of name, 400 of words.
+  /// The most bytes of words that an event takes: room for the longest sentence of `src/watch.hpp`, whole.
+  static constexpr std::size_t kMostWords = 800;
+  /// Whether there was room for it: 64 bytes of name, `kMostWords` of words.
   bool event(const Note& note) noexcept;
   /// A setting's change, `was` and `is` as JSON. `who` is a person or "automatic". `pulse` is the first it holds for,
   /// `number` what the rows call the settings from there on.

@@ -12,10 +12,13 @@
 
 namespace xgaze {
 
+/// Added to the name of the folders that this thread makes: for a test with several threads, each with a folder.
+inline thread_local std::string folder_of_thread;
+
 /// A folder of its own for each test, gone afterward.
 struct Folder {
   std::filesystem::path at = std::filesystem::temp_directory_path() / ("xgaze-record-" + std::to_string(getpid()) + "-" +
-                                             ::testing::UnitTest::GetInstance()->current_test_info()->name());
+                                             ::testing::UnitTest::GetInstance()->current_test_info()->name() + folder_of_thread);
   Folder() {
     std::filesystem::remove_all(at);
     std::filesystem::create_directories(at / "storage");
