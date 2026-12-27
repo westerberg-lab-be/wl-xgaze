@@ -67,7 +67,7 @@ constexpr const char* kUsage =
     "\n"
     "--record     the session's xgaze/ folder: measurements, changes and events (docs/contracts/xgaze-files.md).\n"
     "             This recording gets a folder of its own in it, 1/, or the next number. Left out, nothing is written\n"
-    "--storage    where video and patches go: ROOT is a folder that is there, NAME is what the files call it\n"
+    "--storage    where video goes: ROOT is a folder that is there, NAME is what the files call it\n"
     "--under      this session's own folder in ROOT, outside the session's folder\n"
     "--session    whose files these are: the session's id as wl-xcon has it, and the animal's. Left out, the files say null\n"
     "--animal\n"
@@ -246,12 +246,23 @@ void say(const xgaze::Recorder& recorder) {
   if (!trouble.empty()) std::fprintf(stderr, "xgaze-track: cannot write %s\n", trouble.c_str());
 }
 
-/// How long the drives last, and what that calls for.
+/// How long the drives last, and what that called for: one line, or one for each drive.
 void say(const xgaze::Space& space) {
-  constexpr std::array kMeans{"", "WARNING: the drive is nearly full. ", "WARNING: the drive is nearly full: only condensed video is kept. ",
-                              "WARNING: the drive is nearly full: no video is kept. ", "WARNING: the drive is full: only measurements are kept. "};
-  std::fprintf(stderr, "xgaze-track: %sRoom for %.1f h of full video, or %.1f h of condensed\n", kMeans[static_cast<std::size_t>(space.state)],
-               space.hours_left(xgaze::Keep::full), space.hours_left(xgaze::Keep::condensed));
+  const bool one = space.needs.one_drive;
+  const xgaze::StillKept& left = space.room_left;
+  const double measurements = space.session_hours();
+  const char* const video = one && !left.patches                      ? "WARNING: the drive is full: only measurements are kept. "
+                            : !left.video                             ? "WARNING: the drive is nearly full: no video is kept. "
+                            : left.how == xgaze::Keep::condensed ? "WARNING: the drive is nearly full: only condensed video is kept. "
+                            : space.video_low()                       ? "WARNING: the drive is nearly full. "
+                                                                      : "";
+  std::fprintf(stderr, "xgaze-track: %s%sRoom for %.1f h of full video, or %.1f h of condensed\n", one ? "" : "The drive that video goes to: ", video,
+               space.video_hours(xgaze::Keep::full), space.video_hours(xgaze::Keep::condensed));
+  if (!one) {
+    std::fprintf(stderr, "xgaze-track: The measurements' drive: %sRoom for %.1f h of measurements\n",
+                 left.patches ? "" : "WARNING: the drive is nearly full: no patches are kept. ", measurements);
+  }
+  if (space.session_low()) std::fprintf(stderr, "xgaze-track: WARNING: room for only %.1f h more of measurements. After that rows are lost\n", measurements);
 }
 
 std::uint64_t troubles(const xgaze::Recorder* recorder) {
@@ -443,13 +454,15 @@ int run(std::span<char*> args) {
   if (given.contains("--control") && !kept) std::fprintf(stderr, "xgaze-track: answers at %s\n", control->address().c_str());
   if (!rig) std::fprintf(stderr, "xgaze-track: no --time: every sample says when its image came, on this PC's clock\n");
   std::uint64_t said = 0, untrusted = 0, sent = 0, recordings = 0;
-  xgaze::SpaceState room = xgaze::SpaceState::enough;
+  xgaze::StillKept room;
+  bool low = false, rows_low = false;
   const auto say_room = [&] {  // of each recording as it begins, and again when it gives something up
     const xgaze::Recorder* const written = control->recorder();
     if (!written) return;
     const xgaze::Space space = written->space();
-    if (control->recordings() == recordings && space.state <= room) return;
-    recordings = control->recordings(), room = space.state;
+    const bool rows_are = space.session_low();
+    if (control->recordings() == recordings && space.room_left == room && (low || !space.was_low) && (rows_low || !rows_are)) return;
+    recordings = control->recordings(), room = space.room_left, low = space.was_low, rows_low = rows_are;
     say(space);
   };
   say_room();

@@ -924,13 +924,13 @@ RetrackCounts read_all(const RetrackOptions& options) {
   not_moved(storage);
 
   // The measurements and the patches, every byte compared.
-  const Json &closed = about.at("closed"), &stored_closed = stored.at("closed");
+  const Json& closed = about.at("closed");
   const Table live(session / "live.bin", about.at("rows"), closed.is_null() ? std::nullopt : sum_in(closed.at("live.bin")));
   if (live.rows() == 0) no("live.bin: no rows");
-  std::optional<Sum> patches_said = stored_closed.is_null() ? std::nullopt : sum_in(stored_closed.at("patches.bin"));
-  if (!patches_said && stored.contains("copied") && !stored.at("copied").at("patches.bin").is_null()) patches_said = sum_in(stored.at("copied").at("patches.bin"));
+  // No sum where the program was killed, or where not all of them could be written.
+  const std::optional<Sum> patches_said = closed.is_null() || closed.at("patches.bin").is_null() ? std::nullopt : sum_in(closed.at("patches.bin"));
   std::optional<Table> patches;
-  if (fs::exists(storage / "patches.bin")) patches.emplace(storage / "patches.bin", stored.at("patches"), patches_said);
+  if (fs::exists(session / "patches.bin")) patches.emplace(session / "patches.bin", about.at("patches"), patches_said);
   else say("patches.bin is not there: what is in no video stays unread");
   if (closed.is_null()) say("this recording was never closed: it is read as far as it goes");
 

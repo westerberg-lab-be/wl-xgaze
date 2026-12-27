@@ -46,7 +46,7 @@ struct CopyCounts {
 /// drive, another copy is running, there is nothing that was recorded. Nothing has been changed then.
 CopyCounts copy_recordings(const CopyOptions& options);
 
-/// How many files under this storage root a copy would still take: video and patches of every recording there, however deep, but for
+/// How many files under this storage root a copy would still take: video of every recording there, however deep, but for
 /// those whose copy is known to be good (`--keep` leaves them here). Not of the recording in `recorded`, a folder under the root: it
 /// is being made. Follows no link, changes nothing and takes no lock, so it can be asked while a copy runs. `between` is called now
 /// and then; what it throws ends this.

@@ -118,7 +118,7 @@ def record(bench: Path, number: int, pulses: int, minute_s: float, how="g g", th
 
 
 def record_and_kill(bench: Path, number: int, pulses: int, minute_s: float) -> None:
-    """A recorder that is gone in the middle: its last video files and its patches have no sum, and `closed` stays null."""
+    """A recorder that is gone in the middle: its last video files have no sum, and `closed` stays null."""
     run = subprocess.Popen(feed(bench, number, [], minute_s), stdin=subprocess.PIPE, text=True)
     try:
         run.stdin.write("".join(f"{p} g g\n" for p in range(pulses)) + "settled\n")
@@ -133,7 +133,7 @@ def record_and_kill(bench: Path, number: int, pulses: int, minute_s: float) -> N
 
 def wait_for_its_files(bench: Path, number: int) -> list[Path]:
     video = bench / "pc" / "one" / str(number) / "video"
-    there = [video / "left-0001.json", video / "right-0001.json", video / "left-0002.ximg", video / "right-0002.ximg", video.parent / "patches.bin"]
+    there = [video / "left-0001.json", video / "right-0001.json", video / "left-0002.ximg", video / "right-0002.ximg", bench / "session" / "xgaze" / str(number) / "patches.bin"]
 
     def rows() -> int:
         return len(files.open(bench / "session" / "xgaze" / str(number)).rows)
@@ -213,7 +213,7 @@ def first_block_version(path: Path) -> int:
 def test_a_round_trip_is_bit_for_bit(bench):
     """Of a recording that was closed and one whose program was killed; and read there as it was read here."""
     before = bench.here()
-    assert len(before) == 10 and all(before.values())
+    assert len(before) == 8 and all(before.values())
     was = {n: bench.session(n, "pc") for n in (1, 2)}
     rows = {(n, eye): [(i.pulse, i.frame, i.camera_ns, i.pixels) for i in was[n].video(eye)] for n in was for eye in Eye}
     patches = {n: [pickle.dumps(was[n].patches(k)) for k in (0, 20, -1)] for n in was}
@@ -247,9 +247,8 @@ def test_the_pc_says_where_its_files_went(bench):
     assert wrong and all("lab's storage" in line for line in wrong), wrong
     with pytest.raises(files.FormatError, match="lab's storage"):
         list(session.video(Eye.LEFT))
-    with pytest.raises(files.FormatError, match="lab's storage"):
-        session.patches(0)
-    assert {line["file"] for line in session.copies if line["event"] == "checked"} == session.moved and len(session.moved) == 5
+    assert session.patches(0)["left"].p1 is not None, "the patches stay with the rows"
+    assert {line["file"] for line in session.copies if line["event"] == "checked"} == session.moved and len(session.moved) == 4
 
 
 def test_one_recordings_own_folder_is_enough(bench):
@@ -340,7 +339,7 @@ def test_nothing_is_removed_before_its_copy_is_checked(small, steps, tmp_path):
     """Killed before each call that changes a drive, and halfway through each write. Then run again, and all is there."""
     over = [(small, tmp_path / f"{at}", at, "kill") for at in range(1, len(steps) + 1)]
     over += [(small, tmp_path / f"{at}h", at, "half") for at, (call, _) in enumerate(steps, 1) if call == "write"]
-    assert len(steps) > 50
+    assert len(steps) > 35
     each(killed, over)
 
 
@@ -348,11 +347,10 @@ def test_what_is_on_the_drive_is_there_before_the_original_goes(steps):
     """Against a power cut, which takes whatever was not synced: before each original goes, its copy, its description and both
     their names were synced, and nothing was written to any of them since."""
     removed = [k for k, (call, path) in enumerate(steps) if call == "unlinkat" and "/pc/" in path]
-    assert len(removed) in (3, 5)
+    assert len(removed) in (2, 4)
     for k in removed:
         name = Path(steps[k][1]).name
-        there = {"patches.bin": ["patches.bin", "storage.json"]}.get(name, [name.replace(".ximg", ".ximz"), name.replace(".ximg", ".json")])
-        for one in there:
+        for one in (name.replace(".ximg", ".ximz"), name.replace(".ximg", ".json")):
             named = max(j for j in range(k) if steps[j][0] == "renameat" and Path(steps[j][1]).name == one and "/lab/" in steps[j][1])
             folder = str(Path(steps[named][1]).parent)
             assert ("fsync", folder) in steps[named:k], one
@@ -731,7 +729,7 @@ def session_of(bench: Bench) -> Path:
 
 
 def test_recordings_json_holds_the_record(over):
-    """What the first DONE held, now in its own file: each number, the session and storage fields, and the sums of the patches and packed video as
+    """What the first DONE held, now in its own file: each number, the session and storage fields, and the sums of the packed video as
     they lie on the lab's storage, taken again by Python's own BLAKE3."""
     before = over.here()
     run = over.copy("--session", session_of(over))
@@ -745,16 +743,51 @@ def test_recordings_json_holds_the_record(over):
     assert (one["state"], one["closed"], two["state"], two["closed"]) == ("whole", False, "whole", True)
     assert one["stored"]["path"] == "animal/one/1"
     assert set(two["session_files"]) == {p.name for p in (session_of(over) / "2").iterdir()}
-    assert set(two["stored"]["files"]) == {"patches.bin", *(f"video/{p.name}" for p in (over.to / "2" / "video").glob("*.ximz"))}
+    assert set(two["stored"]["files"]) == {f"video/{p.name}" for p in (over.to / "2" / "video").glob("*.ximz")}
+    assert "patches.bin" in two["session_files"] and not list(over.to.rglob("patches.bin")), "they stay in the session's folder"
     for name, sum_ in two["stored"]["files"].items():
         assert sum_["bytes"] == (over.to / "2" / name).stat().st_size
     assert files.check_done(session_of(over), over.lab) == []
+    patches = session_of(over) / "2" / "patches.bin"
+    data = patches.read_bytes()
+    patches.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    assert any("2/patches.bin" in line for line in files.check_done(session_of(over), over.lab))
+    patches.write_bytes(data)
     # Each of them is looked at: one bit of one packed file turned over, and it shows.
     video = sorted((over.to / "2" / "video").glob("*.ximz"))[0]
     data = bytearray(video.read_bytes())
     data[-3] ^= 1
     video.write_bytes(data)
     assert files.check_done(session_of(over), over.lab) == [f"animal/one/2/video/{video.name}: not the bytes DONE was written for"]
+
+
+@pytest.mark.parametrize("what", ["gone", "a bit", "cut", "no sum"])
+def test_done_waits_while_patches_are_not_what_was_recorded(over, what):
+    """They are not copied, so nothing else compares them: DONE would say of a damaged file that it is whole. Video goes all the same."""
+    path = session_of(over) / "2" / "patches.bin"
+    data, live = path.read_bytes(), session_of(over) / "2" / "live.json"
+    about = live.read_text()
+    if what == "gone":
+        path.unlink()
+    elif what == "no sum":
+        live.write_text(json.dumps(json.loads(about) | {"closed": {k: v for k, v in json.loads(about)["closed"].items() if k != "patches.bin"}}))
+    else:
+        path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]) if what == "a bit" else data[:-100])
+    run = over.copy("--session", session_of(over))
+    says = {"gone": "patches.bin is not there", "no sum": "nothing says what its patches.bin held"}.get(what, "patches.bin is not what was recorded")
+    assert run.returncode == 1 and f"recording 2: {says}" in run.stdout + run.stderr, run.stdout + run.stderr
+    assert not (session_of(over) / "DONE").exists() and over.here() == {}
+    path.write_bytes(data), live.write_text(about)
+    assert over.copy("--session", session_of(over)).returncode == 0 and (session_of(over) / "DONE").exists()
+
+
+def test_patches_that_could_not_all_be_written_do_not_keep_done_away(over):
+    live = session_of(over) / "2" / "live.json"
+    about = json.loads(live.read_text())
+    about["closed"]["patches.bin"], about["closed"]["patches_lost"] = None, 4
+    live.write_text(json.dumps(about))
+    run = over.copy("--session", session_of(over))
+    assert run.returncode == 0 and (session_of(over) / "DONE").exists(), run.stdout + run.stderr
 
 
 def test_done_is_a_donemarker(over):
@@ -1459,7 +1492,6 @@ def test_a_missing_one_stops_nothing_else(over, file):
 def test_a_recording_that_never_began_is_no_fault(over):
     """What a program leaves that ended before its storage.json: nothing in it was recorded."""
     (over.pc / "3" / "video").mkdir(parents=True)
-    (over.pc / "3" / "patches.bin").write_bytes(b"")
     run = over.copy()
     assert run.returncode == 0 and "3: no recording was begun in it" in run.stdout, run.stdout
 
@@ -1508,10 +1540,10 @@ def test_the_disk_filling(tmp_path):
         rows, events = np.array(session.rows), session.events
         videos = {eye: np.concatenate([f.looked.headers["pulse"] for f in session.video_files(eye)]) for eye in Eye}
         del session  # it has the drive's files open
-    steps = [e for e in events if e["event"] in ("space_low", "condensed", "video_stopped", "patches_stopped")]
-    assert [e["event"] for e in steps] == ["space_low", "condensed", "video_stopped", "patches_stopped"]
-    assert [e["who"] for e in steps] == ["automatic"] * 4
-    low, condensed, video, patches = steps
+    steps = [e for e in events if e["event"] in ("space_low", "condensed", "video_stopped", "patches_stopped", "measurements_low")]
+    assert [e["event"] for e in steps] == ["space_low", "condensed", "video_stopped", "patches_stopped", "measurements_low"]
+    assert [e["who"] for e in steps] == ["automatic"] * 5
+    low, condensed, video, patches, _ = steps
     # Hours of video left as each was decided. A look comes a little after its moment, never before.
     assert 2 < low["value"] * 3600 < 4 and 1 < condensed["value"] * 3600 < 2 and video["value"] == 0
     pulses, room = map(int, re.match(r"pulses (\d+), room (\d+)", run.stdout).groups())
@@ -1521,6 +1553,40 @@ def test_the_disk_filling(tmp_path):
     assert rows["pulse"].tolist() == list(range(len(rows))), "every row up to the last that had room"
     for eye, side in ((Eye.LEFT, "left"), (Eye.RIGHT, "right")):
         assert videos[eye].max() < video[f"{side}_from"] < patches["from_row"]
+
+
+@pytest.mark.parametrize("small", ["video", "measurements"])
+def test_two_real_drives_fill_each_by_itself(tmp_path, small):
+    """The program itself tells that there are two. The one that fills costs what lies on it, and nothing else."""
+    with small_drive(tmp_path, 24) as drive:
+        (tmp_path / "large").mkdir()
+        video, measured = (drive, tmp_path / "large") if small == "video" else (tmp_path / "large", drive)
+        (video / "storage").mkdir()
+        run = subprocess.run([program("xgaze_record_tool"), "fill", measured / "session" / "xgaze", "eyes", video / "storage", "one", *(["3000"] if small == "video" else [])],
+                             capture_output=True, text=True, timeout=60)
+        session = files.open(measured / "session" / "xgaze" / "1", video / "storage")
+        said, rows, closed = {e["event"]: e for e in session.events}, len(session.rows), session.about["closed"]
+        patches = (measured / "session" / "xgaze" / "1" / "patches.bin").stat().st_size // session.about["patches"]["bytes"]
+        images = [sum(len(f.looked.headers) for f in session.video_files(eye)) for eye in Eye]
+        del session  # it has the drive's files open
+        if small == "video":  # a minute of video does not fit there, so none is begun but what came before the first look
+            assert run.returncode == 0, run.stdout + run.stderr
+            assert "drive that video goes to" in said["video_stopped"]["why"] and not {"patches_stopped", "measurements_low"} & set(said)
+            assert patches == rows == closed["rows"] == 3000 and max(images) < 3000
+            # And the tracker says of each what it has.
+            for eye in Eye:
+                sessions.draw(tmp_path / f"{eye.name.lower()}.ximg", eye, 3)
+            track = subprocess.run([program("xgaze-track"), "--left", f"file:{tmp_path / 'left.ximg'}", "--right", f"file:{tmp_path / 'right.ximg'}",
+                                    "--settings", sessions.settings_file(tmp_path, sessions.camera_file(tmp_path)), "--to", "127.0.0.1:9", "--clock", "stepped",
+                                    "--record", tmp_path / "two" / "xgaze", "--storage", f"eyes={video / 'storage'}", "--under", "two"],
+                                   capture_output=True, text=True, timeout=60).stderr
+            assert "The drive that video goes to: WARNING: the drive is nearly full: no video is kept. Room for 0.0 h" in track, track
+            assert re.search(r"The measurements' drive: Room for [\d.]+ h of measurements", track), track
+        else:
+            assert run.returncode == 1, "the last rows had no room"
+            assert "on the measurements' drive" in said["patches_stopped"]["why"] and "measurements_low" in said
+            assert not {"space_low", "condensed", "video_stopped"} & set(said), said
+            assert 0 < patches < rows and min(images) > rows, "video went on after the last row that had room"
 
 
 def test_the_program_says_how_many_hours_fit(tmp_path):
@@ -1544,7 +1610,7 @@ def test_a_real_drive_that_is_full(bench, tmp_path):
         subprocess.run([program("xgaze-copy"), "--mark", drive], check=True, capture_output=True)
         ballast = drive / "ballast"
         with ballast.open("wb", buffering=0) as file:
-            left = shutil.disk_usage(drive).free - 250_000
+            left = shutil.disk_usage(drive).free - 60_000  # video this small packs to 1 to 4 kB a file, and each takes a block, as its description does
             file.write(bytes(left))
         run = bench.copy(to=drive / "one")
         assert run.returncode == 1 and "the lab's storage is full" in run.stdout, run.stdout

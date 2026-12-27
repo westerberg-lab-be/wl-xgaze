@@ -23,7 +23,7 @@ programs write today, and nothing that is still to come. Each step of the plan w
 | What | How far it is settled |
 |---|---|
 | The names, `version`, and the rules of this section | Settled |
-| The measurements: every file in the session's folder, `storage.json` and `patches.bin` | **Provisional until the review that ends the plan's phase A (Task 15b).** Columns, events and files are still added, and `patches.bin` moves. After that only additions, by the rule below |
+| The measurements: every file in the session's folder, and `storage.json` | **Provisional until the review that ends the plan's phase A (Task 15b).** Columns, events and files are still added. After that only additions, by the rule below |
 | Everything under `video/`, packed or not, its descriptions, and what is kept of it | **Not settled until Task 29** |
 
 **What a reader must refuse**, and nothing more than the fault touches:
@@ -53,7 +53,7 @@ Version 1 is another format, with other names (its folder is called `xeyes`), an
 **What may be added without a new version** (agreed with wl-xsavefile, 2026-12-23): an event, a JSON key, a column or a bit of a flag, if a reader that does not know it still reads
 everything else rightly. So a reader:
 
-- takes each column's offset and the row's size from `live.json` and `storage.json`, never from this page: a column more may make the row longer;
+- takes each column's offset and the row's size from `live.json`, never from this page: a column more may make the row longer;
 - never refuses an event, a key, a column or a flag's bit that it does not know. It keeps the event as a note and passes over the rest;
 - never refuses a `revision` that it does not know.
 
@@ -80,15 +80,17 @@ The packing of video has a `version` of its own ("Packed video"), and so have th
     events.jsonl                  what happened, one line each
     settings.jsonl                every change of a setting, one line each
     exchanges.bin                 every exchange of times with the rig
-<storage root>/<under>/<n>/       outside the session's folder, the same number: too large for what archives it
-    storage.json                  the same `recording` id, and what a patch record is
-    patches.bin                   the pixels around P1 and P4, of 8 or 16 bits as storage.json says
+    patches.bin                   the pixels around P1 and P4, of 8 or 16 bits as live.json says
+<storage root>/<under>/<n>/       for video alone, outside the session's folder, the same number: too large for what archives it
+    storage.json                  the same `recording` id, and what the video came to
     video/left-0001.ximg          one minute of one eye
     video/left-0001.json          what is in it
     video/left-every-0001.ximg    condensed only: the image every `condensed_every_ms`, never let go
     improved/<n>/                 the same measurements read again afterward: docs/contracts/improved.md. Not copied: one
                                   made here before the copy stays here (XY-034)
 ```
+
+**Patches lie beside the rows, not beside the video:** a video drive that fails, fills or is not there costs video, and no patch.
 
 After a session `xgaze-copy` takes the second place to the lab's storage, with the video packed ("On the lab's storage", below).
 
@@ -213,6 +215,8 @@ Temperatures, the eye box's counts and the slides' moves change during a session
 | `pulse_from` | what the rows' `pulse` was counted by: `"camera"`, each camera's own clock and count ([which pulse an image is](#words-that-sound-alike)). It is always that today, with the simulated eye box too. `"box"`, the eye box's own number, comes with the box (XY-003) |
 | `rows.file`, `.bytes`, `.columns[].name`, `.columns[].type`, `.columns[].shape`, `.columns[].offset`, `.columns[].unit`, `.columns[].clock`, `.columns[].means` | `live.bin`: how many bytes a row has, and its columns. `type` is `u`, `i` or `f` and the bits; `shape` is there only where a column holds more than one number; `offset` is in bytes from the row's beginning; `unit` and `clock` are null where there is none |
 | `exchanges.file`, `.bytes`, `.columns[].name`, `.columns[].type`, `.columns[].shape`, `.columns[].offset`, `.columns[].unit`, `.columns[].clock`, `.columns[].means` | the same of `exchanges.bin` |
+| `patches.file`, `.bytes`, `.columns[].name`, `.columns[].type`, `.columns[].shape`, `.columns[].offset`, `.columns[].unit`, `.columns[].clock`, `.columns[].means` | the same of `patches.bin` |
+| `patches.bits.<eye>` | how many bits a pixel of that camera has |
 | `marks` | the eight marks in words, from 0 |
 | `clocks.rig`, `.pc`, `.lab`, `.camera` | above |
 | `pc_boot` | above |
@@ -236,6 +240,8 @@ Temperatures, the eye box's counts and the slides' moves change during a session
 | `closed.events.jsonl.bytes`, `.crc32` | the same of `events.jsonl` |
 | `closed.settings.jsonl.bytes`, `.crc32` | the same of `settings.jsonl` |
 | `closed.exchanges.bin.bytes`, `.crc32` | the same of `exchanges.bin` |
+| `closed.patches.bin.bytes`, `.crc32` | the same of `patches.bin`. **`closed.patches.bin` is null where not all of them could be written** ("How it ends", below) |
+| `closed.patches`, `.patches_lost` | how many patch records were written, and how many could not be |
 | `closed.rows`, `.rows_lost`, `.video_kept` | how many rows it has and how many could not be written; and what the video had become, `"full"` or `"condensed"` |
 
 ### `storage.json`
@@ -245,12 +251,8 @@ Temperatures, the eye box's counts and the slides' moves change during a session
 | `format`, `version` | `"xgaze-storage"`, 2 |
 | `recording`, `session`, `number`, `opened_lab_ns`, `byte_order` | as in `live.json` |
 | `program.name`, `.version`, `.commit`, `.dirty`, `.build.type`, `.build.compiler`, `.build.sanitizers`, `.libraries.zstd`, `.libraries.libzmq`, `.libraries.cppzmq`, `.libraries.nlohmann_json`, `.libraries.tomlplusplus`, `.system` | as in `live.json` |
-| `patches.file`, `.bytes`, `.columns[].name`, `.columns[].type`, `.columns[].shape`, `.columns[].offset`, `.columns[].unit`, `.columns[].clock`, `.columns[].means` | `patches.bin`, as `live.json` describes `live.bin` |
-| `patches.bits.<eye>` | how many bits a pixel of that camera has |
-| `closed.lab_ns`, `.patches`, `.patches_lost`, `.images.<eye>`, `.images_lost.<eye>` | null until the recording ended; then when, and how many patch records and images were written, and could not be |
-| `closed.patches.bin.bytes`, `.crc32` | the size and the CRC-32 of `patches.bin` |
+| `closed.lab_ns`, `.images.<eye>`, `.images_lost.<eye>` | null until the recording ended; then when, and how many images were written, and could not be |
 | `copied.whole`, `.lab_ns`, `.program.name`, `.program.version` | only on the lab's storage ("On the lab's storage", below) |
-| `copied.patches.bin.bytes`, `.crc32`, `.blake3`, `.sum_taken` | the same |
 
 ## Words that sound alike
 
@@ -567,7 +569,7 @@ One record for each row in which P1 or P4 was found in either eye, believed or n
 A P4 that was believed, fitted again from its patch, lands where the row says it was, within 0.002 pixel.
 
 **A pixel is a `u8` where both cameras send 8 bits, and a `u16` where either sends more** (decided per camera, the PI 2026-12-13): every
-bit the camera sent is kept, a 10-bit camera's values from 0 to 1023. `storage.json`'s `patches` says which: its columns, as for any
+bit the camera sent is kept, a 10-bit camera's values from 0 to 1023. `live.json`'s `patches` says which: its columns, as for any
 binary file, and `bits`, `{"left": 8, "right": 10}`, each camera's. The table is the `u8` one; in the other each patch is `u16 × 24 × 24`,
 little-endian, from offset 40 on, and a record is 4648 bytes. **The finder sees 8 bits whatever the camera sends** (the top 8 of each
 pixel), so the rows' positions do not change with the depth; the patches and the video keep the rest.
@@ -673,13 +675,13 @@ bytes. A version 1 block with `n` 0 is refused: bytes as they were are always ve
 
 ## On the lab's storage
 
-`xgaze-copy` gives each recording's storage folder a place there, with the same names beneath:
+`xgaze-copy` gives each recording's storage folder a place there, with the same names beneath. **It copies video, and nothing of the session's own folder**: rows and
+patches travel with that.
 
 ```
 <lab's storage>/xgaze-lab-storage.json     made once, by a person: `xgaze-copy --mark`. Without it nothing is copied or removed
 <lab's storage>/<path>/
     storage.json                           as on the recording PC, and `copied`
-    patches.bin                            as it was, byte for byte
     video/left-0001.ximz                   packed
     video/left-0001.json                   as it was, and `packed`
 ```
@@ -687,14 +689,14 @@ bytes. A version 1 block with `n` 0 is refused: bytes as they were are always ve
 **A name that ends in `.part` is not a copy.** Every other file there has been read back from that storage, unpacked and compared with the sum
 that was taken while it was recorded, before it got its name.
 
-- `storage.json`'s **`copied`**: `whole`, true once every file of the recording is there and was checked, and `lab_ns`, when that was; `patches.bin`
-  with its `bytes`, `crc32` and `sum_taken`; `program`. **Until `whole` is true the rest is still on the recording PC.** On the PC there is no
+- `storage.json`'s **`copied`**: `whole`, true once every file of the recording is there and was checked, and `lab_ns`, when that was;
+  `program`. **Until `whole` is true the rest is still on the recording PC.** On the PC there is no
   `copied`.
 - A description's **`packed`**: `file`, `bytes` of the packed file, `form` and `version` of the packing (that of its blocks of images: 1 for raw video
   of version 2, which is all the tracker writes now, and 0 for version 1, as "Packed video" says), `checked_lab_ns`, `program`, and
-  `blake3`, the packed file's sum as it was read back from the lab's storage. `copied`'s `patches.bin` has its `blake3` too. `recordings.json` takes them.
+  `blake3`, the packed file's sum as it was read back from the lab's storage. `recordings.json` takes it.
 - **`sum_taken`: "when it was copied"** stands where a killed program left a file without a sum: its last video files, which have a description
-  without `images`, `first` and `last`, and its `patches.bin`. Their copies were compared with two readings of the original. Whether the
+  without `images`, `first` and `last`. Their copies were compared with two readings of the original. Whether the
   original was whole, nobody knows. `closed` stays null there too.
 
 **On the recording PC** stay `storage.json`, the descriptions, and `copies.jsonl`. A file that is not there and has a `checked` line in it is on the lab's storage.
@@ -743,7 +745,8 @@ not there, and the last column says so where it matters. `who` is a person as th
 | `refused` | `who`, `why` | The way back from condensed to full was asked for |
 | `video_stopped` | `why`, `left_from`, `right_from`, `who`, `value` | No more video, from these pulses on, one for each eye. `who` and `value` only where the recorder did it itself (below) |
 | `patches_stopped` | `why`, `from_row`, `who`, `value` | No more patches, from this row of `live.bin` on. `who` and `value` as there |
-| `space_low` | `who`, `why`, `value` | The drive has room for less than `space.warn_hours` more |
+| `space_low` | `who`, `why`, `value` | The drive that video goes to has room for less than `space.warn_hours` more of it |
+| `measurements_low` | `who`, `why`, `value` | The drive with the rows has room for less than `space.warn_hours` more of them. **After that rows are lost.** `value`: the hours left |
 | `cannot_write` | `file`, `why` | A disk that is full, a folder that is gone. `file` is a name, or "video of the left eye", "video of the right eye" |
 | `writing_again` | `file` | It can be written again |
 | `rows_lost`, `patches_lost`, `notes_lost`, `exchanges_lost`, `not_noted` | `count` | Could not be written, since the last such line. `notes`: events and settings. `not_noted`: what the program had to say of an image or a sample while the recorder stood still |
@@ -774,8 +777,14 @@ not there, and the last column says so where it matters. `who` is a person as th
 at once a second, so a change is told at most that late. **"unknown" is never "fine":** it stands on a Mac, and wherever the system does not say, with three nulls.
 The time service must keep the kernel's count up; that chrony does so only with its `rtcsync` setting is UNVERIFIED, and is tried with the tracker PC's recipe (XY-001).
 
-**As the drive fills** the recorder takes these steps itself, with `who` "automatic" and in `value` the hours of video left: `space_low`, `condensed`,
-`video_stopped`, `patches_stopped`, in that order, each once and never back. Rows are written to the last byte. When each is due is in
+**As a drive fills** the recorder takes these steps itself, with `who` "automatic", each once and never back: `space_low`, `condensed`, `video_stopped`, `patches_stopped`,
+`measurements_low`. `value` has the hours of video left in the first three, and in the other two the hours until the rows' drive is full. Rows are written to the last byte.
+
+- **Where video and the measurements are on one drive** the steps come in that order.
+- **Where they are on two, each drive is judged by its own room.** The first three are of the drive that video goes to, and video stops there a minute of full video before it is full.
+  The last two are of the measurements' drive. Neither drive costs what lies on the other, and `why` names the one that is short.
+
+When each is due is in
 `live.json`'s `space` (`SpaceLimits` in `include/xgaze/space.hpp`). The room it goes by is what the drive has free less what waits in
 memory to be written there, so that what is kept for the rows after `patches_stopped` is theirs. `patches.bin` is closed once
 the rows measured before `patches_stopped` are written, and the video files once `video_stopped` is: a drive may keep room for a
@@ -800,15 +809,18 @@ before that pulse, the change holds from the new count's start, and the rows' `s
 
 ## How it ends, and how it may not
 
-`live.json` and `storage.json` are written when the session opens, with `"closed": null`, and again when it ends, with the size
-and CRC-32 (zlib's) of every file beside them. A video file's are in its own description. So:
+`live.json` and `storage.json` are written when the session opens, with `"closed": null`, and again when it ends, `live.json` with the size
+and CRC-32 (zlib's) of every file beside it. A video file's are in its own description. So:
 
 - **`closed` is null:** the program was killed, or could not write everything. Every whole row, record, image and line still
   reads. Rows are held back until no blink can still reach them, about 0.3 s at 1000/s, so a killed program's `live.bin` ends that
   much before its video.
 - **What could not be written** is counted in `rows_lost` and its like, in the events, and by the program on stderr. The program never
   waits for a disk: what does not fit in memory while the disk stands still is dropped and counted, and writing goes on when it can.
-- The two ends are apart on purpose: a storage drive that goes away leaves a whole, closed `xgaze/`.
+- The two ends are apart on purpose: a storage drive that goes away leaves a whole, closed `xgaze/`, patches and all. And patches that could not all be written
+  leave whole, closed rows: `closed.patches.bin` is null then, and `patches_lost` says how many are missing.
+- **Rows never wait for patches**, though both go to one drive. Each has its own memory and its own writing thread, and patches hold back while more than about 5 s of rows wait.
+  A drive too slow for both loses patches, which is said and counted.
 - **A description is written after its video file is on the drive** for the files that end with the recording, and for one cut at its
   front: those are synced first, and a file that cannot be is left with none, as a killed program's would be. A file finished during the
   session is described without that, for now (XY-061).
@@ -829,6 +841,8 @@ recording of the session it found and kept nothing back, and only if:
   none, and ends with 1.
 - **every recording that began is whole on the lab's storage**: it was among those this run copied, by its `recording` id, and its `storage.json`
   there has `copied.whole` true. None is being recorded, and no file of it stayed on the recording PC.
+- **every recording's `patches.bin` is there and is what was recorded**: its size and CRC-32 are those in `live.json`'s `closed`, unless that has none, as after a kill or
+  where not all could be written. It is not copied, so nothing else would notice a damaged one.
 - **there is no `DONE` yet.** It is written once and never again, nor changed: under a name of its own first, `DONE.<random>.part`, made to disk,
   then given the name `DONE` by a second link that fails if the name is had, and the first taken away. A reader that sees `DONE` sees all of it.
   A `.part` left by a stopped program is no `DONE`. **A `DONE` that is there, whoever wrote it, is left as it is**: one written in error is taken
@@ -878,7 +892,7 @@ A recording's entry has `number` and `state`, and `why` in words where it is not
 
 - `"whole"`: `recording`, its id; `closed`, false for one whose program was killed; `session_files`, each file of `<session>/xgaze/<n>/` and of the
   folders in it by its path from there, with its `bytes` and `blake3`; and `stored`, with `path`, the recording's folder under the storage root, and
-  `files`: `patches.bin` and each `video/*.ximz`, **the packed file as it is stored, not the video it unpacks to**, with `bytes` and `blake3`.
+  `files`: each `video/*.ximz`, **the packed file as it is stored, not the video it unpacks to**, with `bytes` and `blake3`.
 - `"missing"`: there is no folder of that number. None was begun under it, or it was taken away; the next recording took the number after it all the same.
 - `"empty"`: its folder holds no `live.json`. Its program stopped before the recording began, and nothing of it is on the lab's storage.
 
@@ -886,7 +900,7 @@ A recording's entry has `number` and `state`, and `why` in words where it is not
 written, which is what was copied. Whether its last bytes are all that the program meant to write, nobody can tell, `DONE` or not.
 
 **What is summed, and what not.** `DONE` lists every file in the session's folder, as it is. `recordings.json` adds, on the lab's storage, only
-`patches.bin` and the packed video, the files a recording's measurements are in. The descriptions there (`video/*.json`) and `storage.json` are not:
+the packed video. The descriptions there (`video/*.json`) and `storage.json` are not:
 a later run of `xgaze-copy --keep` writes them again (XY-055). **Each sum on the lab's storage is the one taken when that file was read back after its
 copy**, in this run or an earlier one, as long as its size there is the one it had then; only a file with no such sum is read now. So a stored file
 damaged since without a change of size keeps the earlier sum in `recordings.json`, and only a reading of every byte, as `check_done` does, finds it.

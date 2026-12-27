@@ -76,7 +76,8 @@ def run(folder: Path, asked: list[tuple[str, bytes]]) -> list[tuple[str, bytes, 
     out = []
     with Console(folder, "--lamp", "simulated", settings="p4_model = [0.0, -0.4, 0.0, 0.5, 0.0, -0.4]\n", run=()) as console:
         wait_for(lambda: console.state()["eyes"]["left"]["precise_lost_percent"] is not None)
-        wait_for(lambda: None not in console.state()["storage"].values())
+        # What is the measurements' own is null until a session is open.
+        wait_for(lambda: None not in ((s := console.state()["storage"])["step"], s["waiting_for_nas"]))
         for name, request in asked:
             values = msgpack.unpackb(request)
             if "folder" in values:

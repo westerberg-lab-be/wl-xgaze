@@ -462,7 +462,7 @@ TEST(Recorder, a_deeper_camera_keeps_every_bit) {
   ASSERT_TRUE(recorder.closed());
   EXPECT_EQ(recorder.counts().eyes[0].images, 300U);
   EXPECT_EQ(recorder.counts().eyes[1].images, 300U);
-  const auto stored = nlohmann::json::parse(text(folder.storage() / "storage.json"));
+  const auto stored = nlohmann::json::parse(text(folder.session() / "live.json"));
   const auto& about = stored["patches"];
   EXPECT_EQ(about["bits"], (nlohmann::json{{"left", 10}, {"right", 12}}));
   for (const auto& column : about["columns"]) {
@@ -472,7 +472,7 @@ TEST(Recorder, a_deeper_camera_keeps_every_bit) {
     }
   }
   const std::size_t record = about["bytes"];
-  const std::string bytes = text(folder.storage() / "patches.bin");
+  const std::string bytes = text(folder.session() / "patches.bin");
   ASSERT_EQ(bytes.size() % record, 0U);
   bool seen = false;
   for (const auto& column : about["columns"]) {
@@ -618,7 +618,7 @@ TEST(Recorder, what_takes_nothing_more_is_closed_at_once) {
   setup.condensed = {.every_ms = 100, .audit_s = 0, .audit_every_s = 0};
   Rig rig(folder, limits, Keep::condensed, setup);
   rig.pulses(0, 1000);
-  const fs::path patches = folder.storage() / "patches.bin", live = folder.session() / "live.bin";
+  const fs::path patches = folder.session() / "patches.bin", live = folder.session() / "live.bin";
   const auto video_open = [&](bool every) {
     std::vector<fs::path> files;
     for (const auto& one : fs::directory_iterator(folder.storage() / "video")) {
@@ -688,6 +688,67 @@ TEST(Log, a_refused_write_goes_again_row_by_row_to_the_last_of_the_room) {
     EXPECT_EQ(log.lost(), 1000 - 100'000 / kRow);
   }
   EXPECT_EQ(fs::file_size(folder.at / "live.bin"), 100'000 / kRow * kRow);
+}
+
+/// Rows and patches go to one drive, and rows wait for no patch: each has its own queue and its own writing thread, so a drive that stands still
+/// for patches alone keeps no row.
+TEST(Recorder, rows_go_on_while_patches_cannot_be_written) {
+  const Folder folder;
+  std::atomic<bool> stands{true};
+  std::atomic<int> tried{0};
+  RecordLimits limits = roomy();
+  limits.before_write = [&](const std::string& file) {
+    if (file != "patches.bin") return;
+    ++tried;
+    while (stands) std::this_thread::sleep_for(1ms);
+  };
+  Rig rig(folder, limits);
+  rig.pulses(0, 3000);
+  EXPECT_TRUE(comes([&] { return tried > 0 && fs::file_size(folder.session() / "live.bin") > 2000 * sizeof(Row); }));
+  EXPECT_EQ(fs::file_size(folder.session() / "patches.bin"), 0U);
+  stands = false;
+  EXPECT_TRUE(rig.end());
+  EXPECT_EQ(rig.recorder.counts().rows, 3000U);
+  EXPECT_EQ(rig.recorder.counts().patches, 3000U) << "what waited is written once the drive answers";
+  EXPECT_EQ(rig.recorder.counts().rows_lost + rig.recorder.counts().patches_lost, 0U);
+}
+
+/// And patches make way while rows wait in number: a slow drive is then the rows' own.
+TEST(Log, one_that_gives_way_writes_nothing_while_the_other_has_much_waiting) {
+  const Folder folder;
+  constexpr std::size_t kRow = 1024, kRoom = 64 * kRow;
+  const std::string row(kRow, 'r');
+  std::vector<std::string> written;
+  Log rows(folder.at, "live.bin", kRow, kRoom, 0.001), patches(folder.at, "patches.bin", kRow, kRoom, 0.001);
+  for (Log* const log : {&rows, &patches}) log->keep(), log->told_before_writing([&](const std::string& file) { written.push_back(file); });
+  patches.gives_way_to(rows);
+  for (int k = 0; k < 9; ++k) ASSERT_TRUE(rows.put(row));  // more than an eighth of its room
+  ASSERT_TRUE(patches.put(row));
+  std::this_thread::sleep_for(10ms);
+  patches.pump();
+  EXPECT_TRUE(written.empty()) << "patches went before rows that wait";
+  EXPECT_EQ(patches.owed(), kRow) << "and nothing is lost by it";
+  rows.pump();
+  patches.pump();
+  EXPECT_EQ(written, (std::vector<std::string>{"live.bin", "patches.bin"}));
+  rows.finish(), patches.finish();
+  EXPECT_EQ(rows.lost() + patches.lost(), 0U);
+  EXPECT_EQ(patches.items(), 1U);
+}
+
+/// At the end too, and never for good: where the drive refuses the rows, patches have their turn after a while.
+TEST(Log, one_that_gives_way_is_whole_at_the_end) {
+  const Folder folder;
+  constexpr std::size_t kRow = 1024, kRoom = 64 * kRow;
+  const std::string row(kRow, 'r');
+  Log rows(folder.at, "live.bin", kRow, kRoom, 0.001), patches(folder.at, "patches.bin", kRow, kRoom, 0.001);
+  rows.keep(), patches.keep();
+  patches.gives_way_to(rows);
+  for (int k = 0; k < 60; ++k) ASSERT_TRUE(rows.put(row) && patches.put(row));
+  patches.finish();  // and nobody writes the rows
+  EXPECT_EQ(patches.items(), 60U);
+  EXPECT_EQ(patches.lost(), 0U);
+  EXPECT_EQ(rows.owed(), 60 * kRow);
 }
 
 /// Not only when the next image kept for now is written: after the last of those may come images kept for good, near a loss,

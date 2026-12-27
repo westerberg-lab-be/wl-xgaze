@@ -107,6 +107,9 @@ class Log {
   Log& operator=(const Log&) = delete;
   /// The recording has begun.
   void keep() noexcept { kept_ = true; }
+  /// **Holds back while that log has more waiting than an eighth of its room**, for both write to one drive and that one matters more. The
+  /// drive then has at most one write of this log, of 1 MiB, before that one's. Before the writing threads begin.
+  void gives_way_to(const Log& first) noexcept { first_ = &first; }
 
   // The giving thread's.
   /// Whether there was room. All of it goes in, or nothing.
@@ -125,6 +128,8 @@ class Log {
 
   /// For tests: what it writes with, before the writing thread begins.
   void writes_with(Writes writes) noexcept { writes_ = writes; }
+  /// `RecordLimits::before_write`.
+  void told_before_writing(std::function<void(const std::string&)> told) { told_ = std::move(told); }
 
   // Anyone's.
   const std::string& name() const noexcept { return name_; }
@@ -147,6 +152,7 @@ class Log {
  private:
   std::size_t write_some() noexcept;
   void close_file() noexcept;
+  bool holds_back() const noexcept { return first_ && first_->owed() > first_->ring_.size() / 8; }
 
   const std::string name_;
   const std::filesystem::path path_;
@@ -155,6 +161,8 @@ class Log {
   std::vector<std::byte> ring_;
   Descriptor file_;
   Writes writes_ = write_to;
+  const Log* first_ = nullptr;
+  std::function<void(const std::string&)> told_;
   Patience patience_;
   Crc32 crc_;
   std::uint64_t bytes_ = 0;

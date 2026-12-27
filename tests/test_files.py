@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import pickle
 import random
 import re
 import shutil
@@ -1113,7 +1114,8 @@ def keys_of(said, at="") -> set[str]:
 EVERY = {"lab_ns", "run", "pulse", "event"}
 #: The lines that `Recorder::Work::take` writes of a note that is no `Recorder::event`: what it adds, and what `mind_the_space` gives.
 NOTED = {"condensed": {"who", "why", "value"}, "refused": {"who", "why"}, "space_low": {"who", "why", "value"},
-         "video_stopped": {"who", "why", "value", "left_from", "right_from"}, "patches_stopped": {"who", "why", "value", "from_row"}}
+         "video_stopped": {"who", "why", "value", "left_from", "right_from"}, "patches_stopped": {"who", "why", "value", "from_row"},
+         "measurements_low": {"who", "why", "value"}}
 
 
 def outermost_keys(braces: str) -> set[str]:
@@ -1148,7 +1150,7 @@ def events_in_the_source() -> dict[str, set[str]]:
             add(name, {"count", "eye"} if eye else {"count"})
         for name in re.findall(r'return \{"(\w+)", "', text) if file == "track.cpp" else ():  # `ClockNotes`
             add(name, {"eye", "why", "count"} | ({"value"} if name == "trigger_unsure" else set()))
-        for name in re.findall(r'(?:name\.set\(|NoteWord::Kind::\w+, |kSpaceLow = )"(\w+)"', text):
+        for name in re.findall(r'(?:name\.set\(|NoteWord::Kind::\w+, |k\w+Low = )"(\w+)"', text):
             add(name, NOTED[name])
     return out
 
@@ -1212,7 +1214,7 @@ def test_the_page_names_every_column_event_and_key_that_is_written(ran, left, wh
     """Both ways: nothing is written that `docs/contracts/xgaze-files.md` does not list, and it lists nothing that is not written."""
     if what == "columns":
         session = opened(ran[0])
-        rows, patches, met = session.about["rows"], session._stored["patches"], session.about["exchanges"]
+        rows, patches, met = session.about["rows"], session.about["patches"], session.about["exchanges"]
         (each,) = [c["offset"] for c in rows["columns"] if c["name"] == "left_frame"]  # where each eye's own columns begin; `left_in_doubt` is before them
         eyes = {side: [c for c in rows["columns"] if c["offset"] >= each and c["name"].startswith(side)] for side in ("left_", "right_")}
         shared, eye = in_the_document(f"`live.bin`, {rows['bytes']} bytes a row")
@@ -1589,7 +1591,7 @@ def test_a_cut_is_named_wherever_it_falls(copied):
         assert f"live.bin: cut {over} bytes into row 200" in session.check()
         (folder / "live.bin").write_bytes(whole.tobytes())
     assert opened(copied).check() == []
-    cut(storage / "patches.bin", 100 * PATCH + 3)
+    cut(folder / "patches.bin", 100 * PATCH + 3)
     cut(storage / "video" / "left-0001.ximg", 10 * (72 + WIDE * HIGH) + 60)
     events = (folder / "events.jsonl").read_bytes()
     cut(folder / "events.jsonl", len(events) - 5)
@@ -1613,12 +1615,12 @@ def test_damage_is_found(copied):
     """One byte changed in any file, a file gone, a row out of place, a number beside a wrong mark."""
     folder, storage = copied / "one" / "xgaze" / "1", copied / "storage" / "one" / "1"
     damaged = "damaged: its bytes are not those that were written"
-    for path in (folder / "live.bin", folder / "events.jsonl", storage / "patches.bin", storage / "video" / "right-0001.ximg"):
+    for path in (folder / "live.bin", folder / "events.jsonl", folder / "patches.bin", storage / "video" / "right-0001.ximg"):
         raw = path.read_bytes()
         path.write_bytes(raw[:-30] + bytes([raw[-30] ^ 1]) + raw[-29:])
         assert f"{path.name}: {damaged}" in opened(copied).check()
         path.write_bytes(raw)
-    for path in (folder / "settings.jsonl", storage / "patches.bin", storage / "video" / "right-0001.ximg", folder / "exchanges.bin"):
+    for path in (folder / "settings.jsonl", folder / "patches.bin", storage / "video" / "right-0001.ximg", folder / "exchanges.bin"):
         path.rename(copied / "aside")
         assert f"{path.name}: not there" in opened(copied).check()
         (copied / "aside").rename(path)
@@ -1654,7 +1656,7 @@ def test_damage_is_found(copied):
         lambda rows: rows["mid_pc_ns"].__setitem__(30, last(rows)))), "at the arrival itself is not after it"
     beside = "live.bin: right coarse: a refused number beside a good mark, first in row 9"
     assert beside in wrong_rows(lambda rows: rows["right_refused_coarse_x"].__setitem__(9, 1.5))
-    path = storage / "patches.bin"
+    path = folder / "patches.bin"
     raw = path.read_bytes()
     path.write_bytes(raw[PATCH:2 * PATCH] + raw[:PATCH] + raw[2 * PATCH:])
     assert "patches.bin: not in the order of the rows" in opened(copied).check()
@@ -1829,11 +1831,50 @@ def test_a_storage_that_goes_away_is_said_and_costs_only_itself(ran, tmp_path):
     run.send_signal(signal.SIGTERM)
     rest = run.communicate(timeout=60)[1]
     assert run.returncode == 1 and "the recording did not end in order" in rest
-    assert "the file was removed" in said + rest
+    assert "cannot write video of the left eye: No such file or directory; video of the right eye: No such file or directory\n" in said + rest, "the video, and nothing else"
     session = files.open(tmp_path / "one" / "xgaze" / "1")
     assert session.about["closed"]["rows"] == len(session.rows) > rows
     wrong = session.check()
-    assert {w.split(" ", 4)[4] for w in wrong[:-1]} == {"images of the video, left eye", "images of the video, right eye", "patches"}
+    assert {w.split(" ", 4)[4] for w in wrong[:-1]} == {"images of the video, left eye", "images of the video, right eye"}
+
+
+def test_the_video_drive_gone_leaves_whole_patches(copied):
+    """Everything under the storage root is gone, as with a drive that failed. The patches are with the rows, whole, and are read without it."""
+    before = [pickle.dumps(opened(copied).patches(n)) for n in range(0, IMAGES, 40)]
+    assert any(opened(copied).patches(n)["left"].p4 is not None for n in range(0, IMAGES, 40))
+    shutil.rmtree(copied / "storage")
+    session = files.open(copied / "one" / "xgaze" / "1")
+    assert [pickle.dumps(session.patches(n)) for n in range(0, IMAGES, 40)] == before
+    assert session.check() == ["video: not looked at, for it was not said where the storage root 'eyes' is"]
+    assert session.about["closed"]["patches"] == (copied / "one" / "xgaze" / "1" / "patches.bin").stat().st_size // PATCH
+    # And they are still checked: nothing about them hangs on the drive that is gone.
+    path = copied / "one" / "xgaze" / "1" / "patches.bin"
+    data = bytearray(path.read_bytes())
+    data[-30] ^= 1
+    path.write_bytes(data)
+    assert "patches.bin: damaged: its bytes are not those that were written" in files.open(copied / "one" / "xgaze" / "1").check()
+
+
+def test_patches_read_from_the_new_place(copied):
+    """In the session's folder, described in `live.json`; `storage.json` and the storage's folder hold what is about video only."""
+    folder, storage = copied / "one" / "xgaze" / "1", copied / "storage" / "one" / "1"
+    about, stored = json.loads((folder / "live.json").read_text()), json.loads((storage / "storage.json").read_text())
+    assert sorted(p.name for p in storage.iterdir()) == ["storage.json", "video"]
+    assert not any("patches" in key for key in (*stored, *stored["closed"])), stored
+    kept = np.fromfile(folder / "patches.bin", files.dtype_of(about["patches"]))
+    assert len(kept) == about["closed"]["patches"] > 0 and about["closed"]["patches_lost"] == 0
+    assert about["closed"]["patches.bin"]["bytes"] == (folder / "patches.bin").stat().st_size
+    first = int(kept["row"][0])
+    assert (opened(copied).patches(first)["left"].p1.pixels == kept["left_p1"][0].reshape(24, 24)).all()
+
+
+def test_patches_that_could_not_all_be_written_are_said(copied):
+    """`closed` has no sum of them then, and the rows' own stands."""
+    path = copied / "one" / "xgaze" / "1" / "live.json"
+    about = json.loads(path.read_text())
+    about["closed"]["patches.bin"], about["closed"]["patches_lost"] = None, 4
+    path.write_text(json.dumps(about))
+    assert opened(copied).check() == ["patches.bin: not all of it could be written"]
 
 
 # Whose it is, and where ------------------------------------------------------------------------------------
@@ -1996,9 +2037,9 @@ def test_without_the_storage_there_are_the_rows(ran, tmp_path):
     folder, _, _ = ran
     session = files.open(folder / "one" / "xgaze" / "1")
     assert len(session.rows) == IMAGES
-    assert session.check() == ["patches and video: not looked at, for it was not said where the storage root 'eyes' is"]
+    assert session.check() == ["video: not looked at, for it was not said where the storage root 'eyes' is"]
     with pytest.raises(files.FormatError, match="say where the storage root 'eyes' is"):
-        session.patches(0)
+        list(session.video(Eye.LEFT))
     assert session.storage is None
     session = files.open(folder / "one" / "xgaze" / "1", tmp_path)
     assert any("no storage.json" in w for w in session.check())
@@ -2017,7 +2058,7 @@ def test_what_is_not_such_a_session_is_refused(copied):
             files.open(copied / "one" / "xgaze" / "1")
     path.write_text(json.dumps(about | {"recording": "another"}))
     with pytest.raises(files.FormatError, match="another session's"):
-        opened(copied).patches(0)
+        list(opened(copied).video(Eye.LEFT))
 
 
 @pytest.mark.parametrize("how", sessions.OTHER_VERSIONS)
@@ -2032,15 +2073,14 @@ def test_a_recording_of_another_version_is_refused_by_the_reader(ran, tmp_path, 
 
 
 def test_a_storage_json_of_another_version_is_refused(copied):
-    """`live.json` is of version 2, and what lies beside the video is not: neither patches nor video is read by it."""
+    """`live.json` is of version 2, and what lies beside the video is not: no video is read by it."""
     path = copied / "storage" / "one" / "1" / "storage.json"
     was = path.read_text()
     for how in sessions.OTHER_VERSIONS:
         path.write_text(was)
         sessions.of_another_version(path, how)
-        for read in (lambda: opened(copied).patches(0), lambda: list(opened(copied).video(Eye.LEFT))):
-            with pytest.raises(files.FormatError, match="storage.json: not xgaze-storage version 2"):
-                read()
+        with pytest.raises(files.FormatError, match="storage.json: not xgaze-storage version 2"):
+            list(opened(copied).video(Eye.LEFT))
         assert any("not xgaze-storage version 2" in wrong for wrong in opened(copied).check())
 
 
@@ -2261,8 +2301,8 @@ def test_no_old_name_is_left_in_a_program():
 
 @pytest.mark.parametrize("name", ["xgaze-track", "xgaze_record_tool", "xgaze-measure"])
 def test_storage_json_and_live_json_say_the_same_version_from_the_first(ran, tmp_path, name):
-    """Killed as soon as its first file is there, and a little later each time: no image and no patch lies without a `storage.json` of version 2, by
-    which alone `xgaze-copy` without `--session` tells versions apart. An empty `patches.bin` holds none."""
+    """Killed as soon as its first file is there, and a little later each time: no image lies without a `storage.json` of version 2, by
+    which alone `xgaze-copy` without `--session` tells versions apart, and no row and no patch without a `live.json`."""
     folder, seen = ran[0], set()
     for n in range(24):
         at = tmp_path / str(n)
@@ -2291,7 +2331,9 @@ def test_storage_json_and_live_json_say_the_same_version_from_the_first(ran, tmp
         assert len(said) != 1 or stored, "live.json is there first"
         if len(said) == 2:  # one is on the drive before the other is begun, too close together for any kill to fall between them
             assert stored[0].stat().st_mtime_ns <= next((at / "one").rglob("live.json")).stat().st_mtime_ns, "live.json was written first"
-        things = [p for p in (at / "storage").rglob("*") if p.is_file() and p.stat().st_size and (p.suffix == ".ximg" or p.name == "patches.bin" or p.parent.name == "video")]
+        things = [p for p in (at / "storage").rglob("*") if p.is_file() and p.stat().st_size and (p.suffix == ".ximg" or p.parent.name == "video")]
+        measured = [p for p in (at / "one").rglob("*.bin") if p.stat().st_size]
+        assert len(said) == 2 or not measured, (n, measured)
         assert stored or not things, (n, things)
         seen.add((bool(stored), bool(things)))
     assert (True, True) in seen, "none was killed late enough to have an image"
@@ -2558,7 +2600,7 @@ def test_the_golden_session_has_todays_columns(examples, ran):
     golden = files.open(examples / "files-v2" / "1000" / "xgaze" / "1", examples / "files-v2" / "storage")
     assert golden.about["rows"] == today.about["rows"] and golden.about["exchanges"] == today.about["exchanges"]
     assert golden.about["version"] == today.about["version"]
-    assert golden._stored["patches"] == today._stored["patches"]
+    assert golden.about["patches"] == today.about["patches"]
 
 
 def test_the_golden_sessions_fit_a_repository(examples):
@@ -2572,7 +2614,7 @@ def test_the_golden_deeper_session_is_what_it_is_said_to_be(examples):
     what = json.loads((examples / "deeper-v2" / "what.json").read_text())
     session = files.open(examples / "deeper-v2" / "session" / "xgaze" / "1", examples / "deeper-v2" / "storage")
     assert session.check() == [] and len(session.rows) == what["pulses"]
-    assert session._stored["patches"]["bits"] == {"left": what["bits"], "right": what["bits"]}
+    assert session.about["patches"]["bits"] == {"left": what["bits"], "right": what["bits"]}
     assert session.patches(0)["left"].p4.pixels.dtype == np.uint16 and session.patches(0)["left"].p4.pixels.max() < 1 << what["bits"]
     stretches = [(e["pulse"], e["pulses"]) for e in session.events if e["event"] == "audit"]
     assert len(stretches) == 3 and all(n == 100 for _, n in stretches)

@@ -42,3 +42,10 @@ The box feeds your cameras, so their ground is its ground, and the barcode's inp
 2. **Mounts that insulate each camera's housing.**
 
 Both are part of the noise test at the rig.
+
+## 5. `xcore::Space`: what you asked for is built (2026-12-27, Task 13a of version 2 of the files)
+
+Nothing is asked of you but to take a later commit of `main` once it is there. [What changed](../xcore.md), and the header `xcore/include/xcore/space.hpp` says the rest:
+- `allows()` says whether video, patches and the outline are kept, and how video is kept, each by itself. `state()` is one word for a summary, and no order.
+- `video_hours(keep)` with `video_low()`, and `session_hours()` with `session_low()`: two numbers, two warnings.
+- **For several video drives, one `Space` each**, with `one_drive` false, the same `session_bytes` in all, and in each the whole need of the rows. None of the video drives may be the measurements' own.

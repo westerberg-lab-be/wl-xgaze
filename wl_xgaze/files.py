@@ -210,7 +210,7 @@ def _lines(path: Path) -> tuple[list[dict], list[str]]:
 
 def open(folder: str | Path, storage: str | Path | None = None, session: str | None = None) -> Session:
     """The recording in that folder, `SESSION/xgaze/1`. `storage` is where the storage root that `live.json` names is on
-    this machine; without it there are measurements, and no patches or video. **`session` is the id of the session it
+    this machine; without it there are the measurements, patches among them, and no video. **`session` is the id of the session it
     should be:** files of another, or that name none, are then refused. Raises `FormatError`."""
     folder = Path(folder)
     if not (folder / "live.json").is_file() and (there := _numbers(folder)):
@@ -420,7 +420,7 @@ class Session:
 
     @cached_property
     def storage(self) -> Path | None:
-        """This session's folder for patches and video; None if it was not said where the root is."""
+        """This session's folder for video; None if it was not said where the root is."""
         return None if self.storage_root is None else self.storage_root / self.about["storage"]["path"]
 
     @cached_property
@@ -435,7 +435,7 @@ class Session:
         if not isinstance(stored, dict) or stored.get("format") != "xgaze-storage" or stored.get("version") != FORMAT_VERSION:
             raise FormatError(f"{self.storage / 'storage.json'}: not xgaze-storage version {FORMAT_VERSION}")
         if stored.get("recording") != self.about["recording"]:
-            raise FormatError(f"{self.storage}: another session's patches and video")
+            raise FormatError(f"{self.storage}: another session's video")
         return stored
 
     @cached_property
@@ -452,13 +452,10 @@ class Session:
 
     @cached_property
     def _patch_rows(self) -> np.ndarray:
-        if "patches.bin" in self.moved:
-            raise FormatError(f"{self.storage}: patches.bin is on the lab's storage now, and not here. Say where that is")
-        return _rows_of(self.storage / "patches.bin", dtype_of(self._stored["patches"]))
+        return _rows_of(self.folder / "patches.bin", dtype_of(self.about["patches"]))
 
     def patches(self, row: int) -> dict[str, EyePatches]:
-        """The patches of that row of `rows`, by eye: "left" and "right"."""
-        self._stored  # noqa: B018 -- says what is missing
+        """The patches of that row of `rows`, by eye: "left" and "right". They lie beside the rows, so no storage is needed."""
         row = range(len(self.rows))[row]  # an IndexError for a row that is not there, and -1 is the last
         kept = self._patch_rows
         at = int(np.searchsorted(kept["row"], row))
@@ -509,13 +506,13 @@ class Session:
 
     def check(self) -> list[str]:
         """Everything that is missing, cut or damaged, in words; an empty list for a whole recording. It reads
-        every byte, the video's too. Without `storage` it says that patches and video were not looked at."""
-        wrong = [*self._check_session(), *self._check_rows(), *self._check_losses()]
+        every byte, the video's too. Without `storage` it says that video was not looked at."""
+        wrong = [*self._check_session(), *self._check_rows(), *self._check_losses(), *self._check_patches()]
         if self.storage is None:
             root = self.about["storage"]["root"]
-            return [*wrong, f"patches and video: not looked at, for it was not said where the storage root {root!r} is"]
+            return [*wrong, f"video: not looked at, for it was not said where the storage root {root!r} is"]
         try:
-            return [*wrong, *self._check_patches(), *self._check_video(Eye.LEFT), *self._check_video(Eye.RIGHT)]
+            return [*wrong, *self._check_copying(), *self._check_video(Eye.LEFT), *self._check_video(Eye.RIGHT)]
         except FormatError as e:
             return [*wrong, str(e)]
 
@@ -613,22 +610,25 @@ class Session:
                 lost[what] = lost.get(what, 0) + event["count"]
         return [f"lost while recording: {count} {what}" for what, count in lost.items()]
 
-    def _check_patches(self) -> list[str]:
-        path, rows, wrong = self.storage / "patches.bin", self.rows, []
-        copied = self._stored.get("copied")
+    def _check_copying(self) -> list[str]:
+        wrong, copied = [], self._stored.get("copied")
         if copied and not copied["whole"]:
             wrong.append("the copying to this storage has not come to its end. Run `xgaze-copy` again")
         for part in sorted([*self.storage.glob("*.part"), *(self.storage / "video").glob("*.part")]):
             wrong.append(f"{part.name}: never finished, or a copy that was never checked. Not used")
-        if "patches.bin" in self.moved:
-            return [*wrong, "patches.bin: on the lab's storage, where its copy was checked, and not here"]
-        kept, closed = self._patch_rows, self._stored["closed"]
+        return wrong
+
+    def _check_patches(self) -> list[str]:
+        path, rows, wrong, closed = self.folder / "patches.bin", self.rows, [], self.about["closed"]
         if not path.is_file():
-            return [*wrong, "patches.bin: not there"]
-        if over := path.stat().st_size % self._stored["patches"]["bytes"]:
+            return ["patches.bin: not there"]
+        kept = self._patch_rows
+        if over := path.stat().st_size % self.about["patches"]["bytes"]:
             wrong.append(f"patches.bin: cut {over} bytes into record {len(kept)}")
-        if closed or (copied and copied["patches.bin"]):
-            wrong += _sum_differs(path, closed["patches.bin"] if closed else copied["patches.bin"])
+        if closed and closed["patches.bin"] is None:
+            wrong.append("patches.bin: not all of it could be written")
+        elif closed:
+            wrong += _sum_differs(path, closed["patches.bin"])
         found = np.zeros(len(rows), dtype=bool)
         for name in ("left_found_p1_x", "left_found_p4_x", "right_found_p1_x", "right_found_p4_x"):
             found |= np.isfinite(rows[name])

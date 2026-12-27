@@ -110,7 +110,7 @@ int feed(const std::vector<std::string>& a) {
   return ended(recorder);
 }
 
-/// fill SESSION NAME ROOT UNDER: records to a small drive until even the measurements no longer fit. The same steps as on a real one,
+/// fill SESSION NAME ROOT UNDER [PULSES]: records to a small drive until even the measurements no longer fit, or for so many pulses. The same steps as on a real one,
 /// with minutes in place of hours: 64 x 64 pixels 1000 times a second, 8.3 MB/s of video.
 int fill(const std::vector<std::string>& a) {
   Setup setup = plain_setup(1000, 64, 64);
@@ -121,7 +121,8 @@ int fill(const std::vector<std::string>& a) {
   Recorder recorder({a[0], a[1], a[2], a[3]}, setup, Keep::full, limits, clock);
   Feed to(recorder, clock, 1000, 64, 64);
   std::uint64_t pulse = 0, room = 0;  // what is free as the first row is refused: at its end the recorder lets go of some
-  for (int more = 2; more > 0 && pulse < 10'000'000;) {
+  const std::uint64_t most = a.size() > 4 ? std::stoull(a[4]) : 10'000'000;
+  for (int more = 2; more > 0 && pulse < most;) {
     for (int k = 0; k < 100; ++k) to.pulse(pulse++, 'g', 'g');
     // Not for good: on a full drive what waits may never go, and once rows are refused the end has come all the same.
     while (recorder.behind() && recorder.trouble().find("live.bin") == std::string::npos) std::this_thread::sleep_for(1ms);
@@ -327,7 +328,7 @@ int main(int argc, char** argv) {
   const std::vector<std::string> args(argv + 1, argv + argc);
   try {
     if (args.size() >= 9 && args[0] == "feed") return feed({args.begin() + 1, args.end()});
-    if (args.size() == 5 && args[0] == "fill") return fill({args.begin() + 1, args.end()});
+    if ((args.size() == 5 || args.size() == 6) && args[0] == "fill") return fill({args.begin() + 1, args.end()});
     if (args.size() >= 16 && args[0] == "path") return path({args.begin() + 1, args.end()});
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());

@@ -228,9 +228,7 @@ def draw(camera: cameras.Camera, seconds: float, file_s: float, folder: Path, wo
         for path in [*originals[lost], *(fourth if with_fourth else kept[lost])]:
             os.link(path, storage / "video" / path.name)
             _put(storage / "video" / f"{path.stem}.json", said[path] | {"recording": f"drawn-{number}"})
-        (storage / "patches.bin").write_bytes(b"")
-        _put(storage / "storage.json", {"format": "xgaze-storage", "version": 2, "recording": f"drawn-{number}",
-                                        "closed": {"patches.bin": {"bytes": 0, "crc32": "0x00000000"}}})
+        _put(storage / "storage.json", {"format": "xgaze-storage", "version": 2, "recording": f"drawn-{number}", "closed": {}})
     return Drawn(camera, seconds, folder, fourth, packs)
 
 

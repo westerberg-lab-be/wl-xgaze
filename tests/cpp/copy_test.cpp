@@ -11,9 +11,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <csignal>
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <random>
 #include <string>
 #include <utility>
@@ -22,6 +24,7 @@
 #include "../../src/bytes.hpp"
 #include "../../src/held.hpp"
 #include "../../src/packed.hpp"
+#include "../../src/record_row.hpp"
 #include "feed.hpp"
 #include "folder.hpp"
 #include "roomy.hpp"
@@ -275,11 +278,113 @@ TEST(Space, the_hours_left_are_what_fits_before_video_stops) {
   Space two = drive(1e15);
   two.needs.one_drive = false, two.session_bytes = 3600 * 432'000.0;
   EXPECT_NEAR(two.hours_left(Keep::full), 1, 1e-9) << "the drive with the measurements fills first";
-  EXPECT_EQ(two.calls_for(Keep::full), SpaceState::enough);
+  EXPECT_FALSE(two.session_low());
   two.session_bytes -= 1e6;
-  EXPECT_EQ(two.calls_for(Keep::full), SpaceState::low);
-  two.storage_bytes = 59 * 2'344'000.0;
-  EXPECT_EQ(two.calls_for(Keep::full), SpaceState::no_patches) << "before one would be cut";
+  EXPECT_TRUE(two.session_low());
+}
+
+/// Two drives, each with its own numbers: 20 h for video, and for the rows' drive so many hours of rows.
+Space two_drives(double video_hours, double rows_hours) {
+  Space out = drive(60 * 992'096'000.0 + video_hours * 3600 * 992'096'000.0);
+  out.needs.one_drive = false, out.session_bytes = rows_hours * 3600 * 432'000;
+  return out;
+}
+
+TEST(Space, with_two_drives_a_full_measurements_drive_stops_patches_and_not_video) {
+  EXPECT_EQ(two_drives(20, 8.001).allows(), StillKept{});
+  const Space full = two_drives(20, 7.999);
+  EXPECT_EQ(full.allows(), (StillKept{.patches = false}));
+  EXPECT_NEAR(full.video_hours(Keep::full), 20, 1e-9) << "video's drive is not the one that fills";
+  EXPECT_NEAR(full.session_hours(), 7.999, 1e-9);
+  EXPECT_FALSE(full.video_low());
+  const Space empty = two_drives(20, 0);
+  EXPECT_EQ(empty.allows(), (StillKept{.patches = false})) << "nor when nothing is left";
+  EXPECT_TRUE(empty.session_low());
+}
+
+TEST(Space, a_full_video_drive_stops_video_and_not_patches) {
+  const Space full = two_drives(-0.001, 20);
+  EXPECT_EQ(full.allows(), (StillKept{.video = false, .how = Keep::condensed}));
+  EXPECT_EQ(full.video_hours(Keep::full), 0);
+  EXPECT_TRUE(full.video_low());
+  EXPECT_FALSE(full.session_low()) << "the rows have all their room";
+  EXPECT_EQ(two_drives(9.0 / 60, 20).allows(), (StillKept{.how = Keep::condensed}));
+  EXPECT_EQ(two_drives(11.0 / 60, 20).allows(), StillKept{});
+}
+
+TEST(Space, with_one_drive_the_order_is_as_before) {
+  std::vector<StillKept> steps;
+  Space at = drive(8000 * kGb);
+  for (; at.storage_bytes > 0; at.storage_bytes -= 0.5 * kGb) {
+    if (const StillKept now = at.allows(); steps.empty() || !(steps.back() == now)) steps.push_back(now);
+  }
+  EXPECT_EQ(steps, (std::vector<StillKept>{{},
+                                           {.how = Keep::condensed},
+                                           {.video = false, .how = Keep::condensed},
+                                           {.video = false, .how = Keep::condensed, .patches = false}}));
+}
+
+/// The two numbers, each with its own warning: until video would stop, and until rows are lost.
+TEST(Space, the_measurements_drive_has_hours_and_a_warning_of_its_own) {
+  // Patches go on until 8 h of rows are left, and then the rows have all of it.
+  Space two = two_drives(0.5, 0);
+  two.session_bytes = 8 * 3600 * 432'000.0 + 2 * 3600 * (432'000.0 + 2'344'000);
+  EXPECT_NEAR(two.session_hours(), 10, 1e-9);
+  EXPECT_NEAR(two.hours_left(Keep::full), 0.5, 1e-9);
+  EXPECT_TRUE(two.video_low());
+  EXPECT_FALSE(two.session_low());
+  two.kept.patches = false;
+  EXPECT_NEAR(two.session_hours(), 8 + 2 * (432'000.0 + 2'344'000) / 432'000, 1e-9) << "without patches the rows have longer";
+  Space rows = two_drives(20, 0.9);
+  EXPECT_FALSE(rows.video_low());
+  EXPECT_TRUE(rows.session_low());
+  // One drive: video first, then patches, then the rows alone.
+  const double kept = (432'000.0 * 8 + 2'344'000.0 * 4) * 3600;
+  const Space one = drive(kept + 3600 * (992'096'000.0 + 2'344'000 + 432'000));
+  EXPECT_NEAR(one.session_hours(), 1 + 4 * 2'344'000.0 / (2'344'000 + 432'000) + 8, 1e-9);
+  Space nothing;
+  EXPECT_TRUE(std::isinf(nothing.session_hours()) && std::isinf(nothing.video_hours(Keep::full))) << "nothing is written";
+  EXPECT_EQ(nothing.allows(), StillKept{}) << "and what needs nothing is never given up";
+}
+
+/// The outline of the pupil has its place: 0 until it is written, then given up last.
+TEST(Space, the_outline_is_given_up_after_patches) {
+  EXPECT_EQ(Space::Needs{}.outline, 0);
+  Space at = two_drives(20, 7);
+  EXPECT_TRUE(at.allows().outline) << "what is not written is not given up";
+  at.needs.outline = 300'000;
+  EXPECT_EQ(at.allows(), (StillKept{.patches = false, .outline = false}));
+  at.session_bytes = 3600 * (8 * 432'000.0 + 4 * 300'000.0) - 1;
+  EXPECT_EQ(at.allows(), (StillKept{.patches = false}));
+  at.session_bytes += 2;
+  EXPECT_EQ(at.allows(), StillKept{});
+}
+
+/// Video on several drives: a `Space` for each, with the one measurements' drive in all of them.
+TEST(Space, several_video_drives_share_one_measurements_drive) {
+  Space first = two_drives(20, 7.5), second = two_drives(-0.001, 7.5);
+  second.needs.video = 992'096'000 / 2.0, second.storage_bytes = 59 * second.needs.video;
+  EXPECT_EQ(first.session_hours(), second.session_hours());
+  EXPECT_EQ(first.allows(), (StillKept{.patches = false}));
+  EXPECT_EQ(second.allows(), (StillKept{.video = false, .how = Keep::condensed, .patches = false}));
+  first.session_bytes = second.session_bytes = 0.5 * 3600 * 432'000;
+  EXPECT_TRUE(first.session_low() && second.session_low());
+  EXPECT_TRUE(first.allows().video) << "the measurements' drive takes no video away";
+}
+
+/// The one word, for a summary: the first of these wins, and it never says that video has stopped when patches have.
+TEST(Space, one_word_says_the_first_of_what_the_room_took) {
+  Space at;
+  EXPECT_EQ(at.state(), SpaceState::enough);
+  at.was_low = true;
+  EXPECT_EQ(at.state(), SpaceState::low);
+  at.room_left = {.how = Keep::condensed};
+  EXPECT_EQ(at.state(), SpaceState::condensed);
+  at.room_left.video = false;
+  EXPECT_EQ(at.state(), SpaceState::no_video);
+  at.room_left = {.patches = false};
+  EXPECT_EQ(at.state(), SpaceState::no_patches);
+  EXPECT_EQ(both({.video = false}, {.how = Keep::condensed, .outline = false}), (StillKept{.video = false, .how = Keep::condensed, .outline = false}));
 }
 
 /// Condensed keeps one image in so many and a stretch each minute besides what it keeps near losses (PI 2026-12-13), and the hours
@@ -300,14 +405,11 @@ TEST(Space, condensed_counts_what_it_keeps_whatever_the_eye_does) {
   EXPECT_EQ(space.condensed_share(), 1) << "never more than full";
 }
 
-TEST(Space, the_least_is_given_up_first) {
-  std::vector<SpaceState> states;
-  for (double bytes = 8000 * kGb; bytes > 0; bytes -= 0.5 * kGb) {
-    const SpaceState state = drive(bytes).calls_for(Keep::full);
-    if (states.empty() || states.back() != state) states.push_back(state);
-  }
-  EXPECT_EQ(states, (std::vector{SpaceState::enough, SpaceState::low, SpaceState::condensed, SpaceState::no_video, SpaceState::no_patches}));
-  EXPECT_EQ(drive(200 * kGb).calls_for(Keep::condensed), SpaceState::low) << "condensed already";
+TEST(Space, a_person_who_asked_for_condensed_is_no_step_of_the_room) {
+  Space at = drive(200 * kGb);
+  at.kept.how = Keep::condensed;
+  EXPECT_EQ(at.room_leaves(), StillKept{});
+  EXPECT_TRUE(at.video_low());
 }
 
 /// A drive that stands still as a recording ends keeps the recorder's own thread, never the recorder's owner.
@@ -377,6 +479,119 @@ TEST(Space, what_waits_to_be_written_counts_as_taken) {
   EXPECT_EQ(recorder.counts().eyes[0].images, 50U);
 }
 
+/// A recorder with two drives (one, told that it is two), each with room of its own.
+struct TwoDrives {
+  Folder folder;
+  std::atomic<std::uint64_t> videos{std::uint64_t{1} << 50}, measurements{std::uint64_t{1} << 50};
+  SteppedClock clock{1'000'000'000};
+  std::unique_ptr<Recorder> recorder;
+  std::unique_ptr<Feed> feed;
+  std::uint64_t pulse = 0;
+
+  TwoDrives() {
+    RecordLimits limits;
+    limits.one_drive = false;
+    limits.free_bytes = [this](const std::string& where) { return where.starts_with(folder.session().string()) ? measurements.load() : videos.load(); };
+    xgaze::Setup setup = plain_setup(1000, 32, 32);
+    setup.space.look_s = 0.001;
+    recorder = std::make_unique<Recorder>(folder.places(), setup, Keep::full, limits, clock);
+    feed = std::make_unique<Feed>(*recorder, clock, 1000, 32, 32);
+  }
+  std::string events() const { return text(folder.session() / "events.jsonl"); }
+  bool said(const std::string& event) const {
+    for (int ms = 0; ms < 10'000; ++ms, std::this_thread::sleep_for(1ms)) {
+      if (events().find("\"event\":\"" + event + "\"") != std::string::npos) return true;
+    }
+    return false;
+  }
+  void pulses(int more) {
+    for (; more > 0; --more) feed->pulse(pulse++, 'g', 'g');
+    feed->settled(folder.session().string());
+  }
+  void close() {
+    recorder->close();
+    while (!recorder->wait(1s)) {
+    }
+  }
+};
+
+TEST(Space, what_waits_counts_against_the_drive_it_goes_to) {
+  const Folder folder;
+  constexpr double kFree = 1e12;
+  std::atomic<bool> stands{true};
+  RecordLimits limits;
+  limits.one_drive = false;
+  limits.free_bytes = [](const std::string&) { return static_cast<std::uint64_t>(kFree); };
+  limits.before_write = [&](const std::string& file) {
+    while (file == "patches.bin" && stands) std::this_thread::sleep_for(1ms);
+  };
+  SteppedClock clock(1'000'000'000);
+  Recorder recorder(folder.places(), plain_setup(1000, 32, 32), Keep::full, limits, clock);
+  Feed feed(recorder, clock, 1000, 32, 32);
+  const double one = static_cast<double>(bytes_of_row<PatchRow>());
+  // Each row that is written has a patch that waits; the rows of the last pulses are still open.
+  const auto comes_to = [&](bool waits) {
+    for (int ms = 0; ms < 10'000; ++ms, std::this_thread::sleep_for(1ms)) {
+      const double rows = static_cast<double>(recorder.counts().rows);
+      if (rows > 100 && recorder.space().session_bytes == kFree - (waits ? rows * one : 0)) return true;
+    }
+    return false;
+  };
+  for (std::uint64_t pulse = 0; pulse < 600; ++pulse) feed.pulse(pulse, 'g', 'g');
+  EXPECT_TRUE(comes_to(true)) << recorder.space().session_bytes;
+  stands = false;
+  EXPECT_TRUE(comes_to(false)) << recorder.space().session_bytes;
+  recorder.close();
+  while (!recorder.wait(1s)) {
+  }
+  EXPECT_EQ(recorder.counts().patches, 600U);
+}
+
+TEST(Space, a_recorder_gives_up_patches_alone_when_the_measurements_drive_fills) {
+  TwoDrives at;
+  at.pulses(100);
+  const Space::Needs needs = at.recorder->space().needs;
+  EXPECT_FALSE(needs.one_drive);
+  at.measurements = static_cast<std::uint64_t>(needs.rows * 8 * 3600) - 1'000'000;
+  ASSERT_TRUE(at.said("patches_stopped"));
+  EXPECT_NE(at.events().find("what room is left on the measurements' drive is for 8 h of measurements"), std::string::npos) << at.events();
+  EXPECT_EQ(at.recorder->kept(), (StillKept{.patches = false}));
+  EXPECT_EQ(at.recorder->space().state(), SpaceState::no_patches);
+  at.pulses(100);
+  at.measurements = static_cast<std::uint64_t>(needs.rows * 1800);
+  ASSERT_TRUE(at.said("measurements_low"));
+  EXPECT_NE(at.events().find("the measurements' drive has room for less than 1 h more of measurements: after that rows are lost"), std::string::npos) << at.events();
+  at.pulses(100);
+  EXPECT_EQ(at.recorder->kept(), (StillKept{.patches = false})) << "video has its own drive";
+  at.close();
+  EXPECT_TRUE(at.recorder->closed());
+  const auto counts = at.recorder->counts();
+  EXPECT_EQ(counts.rows, 300U);
+  EXPECT_EQ(counts.patches, 100U);
+  EXPECT_EQ(counts.eyes[0].images, 300U);
+  EXPECT_EQ(counts.eyes[1].images, 300U);
+  for (const char* event : {"space_low", "condensed", "video_stopped"}) EXPECT_EQ(at.events().find("\"event\":\"" + std::string(event) + "\""), std::string::npos) << event;
+  EXPECT_EQ(at.recorder->given_up().size(), 2U) << "both are for the console";
+}
+
+TEST(Space, a_recorder_gives_up_video_alone_when_its_drive_fills) {
+  TwoDrives at;
+  at.pulses(100);
+  const Space::Needs needs = at.recorder->space().needs;
+  at.videos = static_cast<std::uint64_t>(59 * needs.video);
+  ASSERT_TRUE(at.said("video_stopped"));
+  EXPECT_NE(at.events().find("the drive that video goes to is full, but for a minute of it"), std::string::npos) << at.events();
+  EXPECT_EQ(at.recorder->kept(), (StillKept{.video = false, .how = Keep::condensed}));
+  at.pulses(100);
+  EXPECT_EQ(at.recorder->space().state(), SpaceState::no_video);
+  at.close();
+  const auto counts = at.recorder->counts();
+  EXPECT_EQ(counts.rows, 200U);
+  EXPECT_EQ(counts.patches, 200U) << "patches lie beside the rows, on the other drive";
+  EXPECT_EQ(counts.eyes[0].images, 100U);
+  for (const char* event : {"patches_stopped", "measurements_low"}) EXPECT_EQ(at.events().find("\"event\":\"" + std::string(event) + "\""), std::string::npos) << event;
+}
+
 /// A day of filling in a moment, through a real recorder: each step once, in order, with its reason, and the rows go on.
 TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
   const Folder folder;
@@ -400,7 +615,7 @@ TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
     const auto said = [&] { return text(folder.session() / "events.jsonl").find("\"event\":\"" + event + "\"") != std::string::npos; };
     for (int ms = 0; ms < 10'000 && !said(); ++ms) std::this_thread::sleep_for(1ms);
     EXPECT_TRUE(said()) << event;
-    EXPECT_EQ(recorder.space().state, state) << event;
+    EXPECT_EQ(recorder.space().state(), state) << event;
     for (const std::uint64_t end = pulse + 100; pulse < end; ++pulse) feed.pulse(pulse, 'g', 'g');
     feed.settled(folder.session().string());
   };
@@ -413,7 +628,7 @@ TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
   feed.settled(folder.session().string());
   free = std::uint64_t{1} << 50;  // room again: nothing starts again by itself
   feed.settled(folder.session().string());
-  EXPECT_EQ(recorder.space().state, SpaceState::no_patches);
+  EXPECT_EQ(recorder.space().state(), SpaceState::no_patches);
   recorder.close();
   while (!recorder.wait(1s)) {
   }
@@ -421,7 +636,7 @@ TEST(Space, a_recorder_gives_up_the_least_first_and_never_its_rows) {
   EXPECT_EQ(recorder.counts().patches, 300U) << "one for each pulse, until they stopped";
   const std::string events = text(folder.session() / "events.jsonl");
   std::size_t last = 0;
-  for (const char* event : {"space_low", "condensed", "video_stopped", "patches_stopped"}) {
+  for (const char* event : {"space_low", "condensed", "video_stopped", "patches_stopped", "measurements_low"}) {
     const std::size_t there = events.find(std::string("\"event\":\"") + event + "\"");
     ASSERT_NE(there, std::string::npos) << event;
     EXPECT_GT(there, last) << event;

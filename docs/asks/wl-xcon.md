@@ -197,6 +197,10 @@ Rests on [the live sample](../contracts/live-sample.md), [the files](../contract
 5. **Say which eyes see the screen.** `open` takes `viewing`: "both", "left" or "right", where a filter put by hand covers the other eye. It goes into
    the files; left out, they say nobody said.
 
+6. **Two drives, each with its own hours** (built 2026-12-27, not yet sent; nothing you read today changes). `state`'s `storage` has three more keys: `video_hours_left`, `measurements_hours_left` and `kept`
+   ([the drives](../contracts/control.md#the-drives)), and `check` "storage" the first two. **Please show `measurements_hours_left` by itself**, and the warning that begins "ROWS ARE LOST SOON" before all others: video that stops costs pictures, and a full measurements' drive costs the session's
+   rows. `step` says "no patches" also while video goes on, where there are two drives: go by `kept`. `given_up` may have a line `measurements_low`.
+
 ## 7. The eye box: the head, the lamps, and an eye that is started again (2026-12-25)
 
 **What this is about.** A box in the booth will start the eye cameras and light the lamps: the *eye lamp*, which the tracker needs, and the *behavior lamps*, which the

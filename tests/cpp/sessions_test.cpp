@@ -51,6 +51,8 @@ struct Program {
   SocketPair cable;
   HandCamera *left = nullptr, *right = nullptr;
   std::atomic<std::uint64_t> free{std::uint64_t{1} << 60};  // on the drive, in bytes
+  std::atomic<std::uint64_t> measurements{std::uint64_t{1} << 60};  // on the measurements' drive, where there are two
+  std::atomic<bool> two{false};
   std::atomic<bool> gone{false}, still{false};              // it is not there; it answers nobody
   std::atomic<bool> stalled{false};                         // the recorder's own thread stands still, as on a drive that does
   const Picture picture = eye();
@@ -60,8 +62,8 @@ struct Program {
   /// `drive_gone`: from the start, as after a restart whose drive does not answer. `window_s`: what `--lost-over` says. `audits`: whether
   /// condensed video keeps its audit stretches, which fall where the calendar's minute does, so a test of the events cannot know.
   explicit Program(Kept* kept = nullptr, Lamp* lamp = nullptr, Motors* motors = nullptr, EyeBox* box = nullptr, bool drive_gone = false,
-                   double window_s = 10, bool audits = true) {
-    gone = drive_gone;
+                   double window_s = 10, bool audits = true, bool two_drives = false) {
+    gone = drive_gone, two = two_drives;
     Control::Parts parts{.setup = plain_setup(1000, kWide, kHigh), .options = {.in_step = true, .clock = clock}};
     parts.window_s = window_s;
     parts.setup.space.look_s = 0.001;
@@ -75,10 +77,12 @@ struct Program {
     parts.storage_name = "eyes", parts.storage_root = (folder.at / "storage").string();
     parts.drive_s = 0.2;
     parts.kept = kept, parts.lamp = lamp, parts.motors = motors, parts.box = box;
-    parts.limits.free_bytes = [this](const std::string&) -> std::optional<std::uint64_t> {
+    parts.limits.free_bytes = [this](const std::string& where) -> std::optional<std::uint64_t> {
       while (still) std::this_thread::sleep_for(1ms);
+      if (two && where.find("/storage") == std::string::npos) return measurements.load();
       return gone ? std::nullopt : std::optional(free.load());
     };
+    if (two_drives) parts.limits.one_drive = false;
     parts.limits.lab_clock = [this] {
       while (stalled) std::this_thread::sleep_for(1ms);
       return lab_clock_state();
@@ -240,7 +244,7 @@ TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
     if (name != "a") {
       EXPECT_THROW(copy("a"), CopyError) << "another session's, while " << name << " is recorded";
     }
-    EXPECT_EQ(program.control->recorder()->space().state, SpaceState::enough) << name << ": what the one before gave up is its own";
+    EXPECT_EQ(program.control->recorder()->space().state(), SpaceState::enough) << name << ": what the one before gave up is its own";
     program.images(10);
     if (name != "c") {
       program.free = room_for(program.control->recorder()->space().needs, 300);
@@ -258,7 +262,7 @@ TEST(Sessions, each_has_the_drives_locks_its_steps_and_its_events_to_itself) {
     const CopyCounts counts = copy(name);
     EXPECT_EQ(counts.stopped, "");
     EXPECT_EQ(counts.removed, counts.checked) << name;
-    EXPECT_EQ(counts.checked, 3U) << name << ": both eyes' video, and the patches";
+    EXPECT_EQ(counts.checked, 2U) << name << ": both eyes' video";
   }
   EXPECT_TRUE(program.control->end());
 }
@@ -1422,6 +1426,9 @@ TEST(Storage, the_console_is_told_what_still_fits_and_what_was_given_up) {
   ASSERT_TRUE(comes([&] { return storage()["hours_left"].is_object() && storage()["hours_left"]["full"] == 2.0; })) << program.state();
   EXPECT_EQ(storage()["step"], "enough");
   EXPECT_GT(storage()["hours_left"]["condensed"], 2.0);
+  EXPECT_EQ(storage()["video_hours_left"], storage()["hours_left"]);
+  EXPECT_TRUE(storage()["measurements_hours_left"].is_null()) << "before a session nobody knows where its folder will be";
+  EXPECT_TRUE(storage()["kept"].is_null());
   EXPECT_NEAR(storage()["free_gb"].get<double>(), static_cast<double>(program.free) / 1e9, 0.1);
   EXPECT_TRUE(program.state()["recording"].is_null());
   EXPECT_FALSE(says(program.state(), "room for"));
@@ -1454,14 +1461,73 @@ TEST(Storage, the_console_is_told_what_still_fits_and_what_was_given_up) {
     EXPECT_TRUE(says(program.state(), said.second)) << said.first << program.state()["warnings"];
   }
   EXPECT_FALSE(says(program.state(), "of condensed")) << "there is no video to have room for";
+  EXPECT_EQ(storage()["kept"], (Json{{"video", "none"}, {"patches", false}}));
+  EXPECT_FALSE(says(program.state(), "ROWS ARE LOST SOON"));
+  program.free = static_cast<std::uint64_t>(needs().rows * 1800) + (1 << 20);
+  ASSERT_TRUE(comes([&] { return says(program.state(), "ROWS ARE LOST SOON: the drive has room for only 0.5 h more of measurements"); })) << program.state()["warnings"];
+  EXPECT_EQ(storage()["measurements_hours_left"], 0.5);
+  ASSERT_TRUE(comes([&] { return program.state()["recording"]["given_up"].size() == 5; }));
   const Json last = program.close();
   Json written = Json::array();
   for (const Json& one : program.events("a")) {
     const std::string name = one["event"];
-    if (name == "space_low" || name == "condensed" || name == "video_stopped" || name == "patches_stopped") written.push_back(one);
+    if (name == "space_low" || name == "condensed" || name == "video_stopped" || name == "patches_stopped" || name == "measurements_low") written.push_back(one);
   }
   EXPECT_EQ(last["given_up"], written) << "as they are in events.jsonl";
-  EXPECT_EQ(written.size(), 4U);
+  EXPECT_EQ(written.size(), 5U);
+}
+
+/// With two drives each has its own hours, its own warning and its own steps, and the console names the one that is short.
+TEST(Storage, the_console_says_which_drive) {
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true);
+  const auto storage = [&] { return program.state()["storage"]; };
+  program.images(3);
+  ASSERT_TRUE(comes([&] { return storage()["step"] == "enough"; }));
+  ASSERT_TRUE(program.open("a")["ok"]);
+  ASSERT_TRUE(comes([&] { return storage()["kept"] == Json{{"video", "full"}, {"patches", true}}; })) << program.state();
+
+  program.measurements = static_cast<std::uint64_t>(needs().rows * 7 * 3600) + (1 << 20);
+  ASSERT_TRUE(comes([&] { return storage()["step"] == "no patches"; })) << program.state();
+  EXPECT_TRUE(comes([&] { return says(program.state(), "no patches are kept any more: what room is left on the measurements' drive is for 8 h of measurements"); })) << program.state()["warnings"];
+  EXPECT_TRUE(comes([&] { return storage()["kept"] == Json{{"video", "full"}, {"patches", false}}; })) << program.state();
+  EXPECT_EQ(storage()["measurements_hours_left"], 7.0);
+  EXPECT_GT(storage()["video_hours_left"]["full"], 100);
+  EXPECT_EQ(storage()["hours_left"], (Json{{"full", 7.0}, {"condensed", 7.0}})) << "the lesser of the two drives', as it always was";
+  for (const char* words : {"only measurements are kept", "no video", "of condensed", "ROWS ARE LOST SOON"}) EXPECT_FALSE(says(program.state(), words)) << words;
+
+  Json said;
+  ASSERT_TRUE(comes([&] { return (said = program.ask("check", {{"what", "storage"}, {"hours", 9}}))["stage"] != "collecting"; }));
+  EXPECT_TRUE(says(said, "measurements fit for only 7 h on their drive, and 9 h are planned. After that ROWS ARE LOST")) << said;
+  EXPECT_FALSE(says(said, "video fits")) << said;
+  EXPECT_EQ(said["measurements_hours_left"], 7.0);
+
+  program.measurements = static_cast<std::uint64_t>(needs().rows * 1800) + (1 << 20);
+  EXPECT_TRUE(comes([&] { return says(program.state(), "ROWS ARE LOST SOON: the measurements' drive has room for only 0.5 h more of measurements"); })) << program.state()["warnings"];
+  EXPECT_FALSE(says(program.state(), "files wait there")) << "copying video makes no room on that drive";
+
+  program.free = static_cast<std::uint64_t>(59 * needs().video);
+  ASSERT_TRUE(comes([&] { return storage()["kept"]["video"] == "none"; })) << program.state();
+  EXPECT_TRUE(comes([&] { return says(program.state(), "no video is kept any more: the drive that video goes to is full"); })) << program.state()["warnings"];
+  EXPECT_TRUE(says(program.state(), "no patches are kept any more")) << "both are said: " << program.state()["warnings"];
+  EXPECT_EQ(storage()["step"], "no patches") << "one word cannot say both";
+  program.close();
+}
+
+TEST(Storage, a_video_drive_that_fills_leaves_patches_alone) {
+  Program program(nullptr, nullptr, nullptr, nullptr, false, 10, true, true);
+  program.images(3);
+  ASSERT_TRUE(program.open("a")["ok"]);
+  program.free = static_cast<std::uint64_t>((60 + 1800) * needs().video) + (1 << 20);
+  EXPECT_TRUE(comes([&] { return says(program.state(), "the drive that video goes to has room for only 0.5 h of full video"); })) << program.state()["warnings"];
+  program.free = static_cast<std::uint64_t>(59 * needs().video);
+  ASSERT_TRUE(comes([&] { return program.state()["storage"]["step"] == "no video"; })) << program.state();
+  // The step says what the room calls for, `kept` what has been done about it.
+  EXPECT_TRUE(comes([&] { return program.state()["storage"]["kept"] == Json{{"video", "none"}, {"patches", true}}; })) << program.state();
+  program.images(20);
+  const Json last = program.close();
+  EXPECT_EQ(last["rows"], 20);
+  EXPECT_EQ(last["could_not_write"], 0) << last;
+  EXPECT_GT(fs::file_size(fs::path(program.places("a").session) / "1" / "patches.bin"), 0U);
 }
 
 TEST(Storage, a_persons_own_word_is_shown_and_is_no_warning) {
@@ -1517,7 +1583,7 @@ TEST(Storage, a_drive_that_stands_still_keeps_no_answer_and_no_sample) {
     for (int k = 0; k < 50; ++k) {
       const Json state = program.state();
       ASSERT_TRUE(state["ok"]);
-      for (const char* const name : {"free_gb", "hours_left", "step", "waiting_for_nas"}) EXPECT_TRUE(state["storage"][name].is_null()) << name;
+      for (const char* const name : {"free_gb", "hours_left", "video_hours_left", "measurements_hours_left", "kept", "step", "waiting_for_nas"}) EXPECT_TRUE(state["storage"][name].is_null()) << name;
       program.images(1);
     }
     // A limit to end a test that has gone wrong, and no claim about speed: one that waited would never have come here.
@@ -1552,26 +1618,26 @@ TEST(Storage, what_waits_for_the_labs_storage_is_counted) {
   std::this_thread::sleep_for(50ms);  // counted again and again while it is written
   EXPECT_TRUE(waiting(0)) << "what is being recorded does not wait";
   program.close();
-  EXPECT_TRUE(waiting(3)) << "both eyes' video, and the patches: " << program.state()["storage"];
+  EXPECT_TRUE(waiting(2)) << "both eyes' video: " << program.state()["storage"];
   ASSERT_TRUE(program.open("b")["ok"]);
   program.images(5);
-  EXPECT_TRUE(waiting(3)) << "those of the session before, while the next is recorded";
+  EXPECT_TRUE(waiting(2)) << "those of the session before, while the next is recorded";
   program.close();
-  EXPECT_TRUE(waiting(6));
+  EXPECT_TRUE(waiting(4));
   program.free = room_for(needs(), 150);  // too little for condensed video, which is what is judged before a session
-  EXPECT_TRUE(comes([&] { return says(program.state(), "6 files wait there to be copied to the lab's storage, which makes room"); })) << program.state()["warnings"];
+  EXPECT_TRUE(comes([&] { return says(program.state(), "4 files wait there to be copied to the lab's storage, which makes room"); })) << program.state()["warnings"];
   const std::string out = (program.folder.at / "lab").string();
   fs::create_directories(out), mark_lab_storage(out);
-  EXPECT_EQ(copy_recordings({.from = (root / "a").string(), .to = out + "/a"}).removed, 3U);
-  EXPECT_TRUE(waiting(3));
-  EXPECT_EQ(copy_recordings({.from = (root / "b").string(), .to = out + "/b", .keep = true}).checked, 3U);
+  EXPECT_EQ(copy_recordings({.from = (root / "a").string(), .to = out + "/a"}).removed, 2U);
+  EXPECT_TRUE(waiting(2));
+  EXPECT_EQ(copy_recordings({.from = (root / "b").string(), .to = out + "/b", .keep = true}).checked, 2U);
   EXPECT_TRUE(waiting(0)) << "still here, as asked, and no longer waiting";
   EXPECT_EQ(program.open("b")["recording"], 2);
   program.images(5);
   std::this_thread::sleep_for(50ms);
   EXPECT_TRUE(waiting(0)) << "nor does the session's second recording, while it is written";
   EXPECT_EQ(program.close()["recording"], 2);
-  EXPECT_TRUE(waiting(3)) << "and then that one alone";
+  EXPECT_TRUE(waiting(2)) << "and then that one alone";
 }
 
 TEST(Storage, a_drive_that_has_answered_owes_nothing_until_it_is_asked_again) {

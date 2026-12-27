@@ -207,18 +207,29 @@ def test_what_patches_cannot_say_is_marked_and_not_filled_in(copied):
         assert set(rows[f"{eye}_fine_mark"][no_p4].tolist()) <= {NOT_READ_AGAIN, Mark.P1_LOST}
 
 
+def test_retrack_finds_them(copied):
+    """The patches, in the session's folder: with the video gone they are what is read, on the recording PC and with the lab's storage in its place."""
+    no_video(copied)
+    assert not list((copied / "storage").rglob("patches.bin"))
+    run = again(copied)
+    one = improved.open(copied / "storage" / "one" / "1")
+    assert "patches.bin is not there" not in run.stdout + run.stderr
+    assert all(one.about["images"][eye]["patches"] > 100 and one.about["images"][eye]["video"] == 0 for eye in ("left", "right"))
+    assert one.about["input"]["patches.bin"]["bytes"] == (copied / "one" / "xgaze" / "1" / "patches.bin").stat().st_size
+
+
 def test_a_spot_that_no_kept_pixel_shows_is_not_made_up(copied):
     """A patch of one gray has no P4, whatever the live row said."""
     no_video(copied)
-    path = copied / "storage" / "one" / "1" / "patches.bin"
-    stored = json.loads((path.parent / "storage.json").read_text())
-    kept = np.fromfile(path, files.dtype_of(stored["patches"]))
+    path = copied / "one" / "xgaze" / "1" / "patches.bin"
+    about = json.loads((path.parent / "live.json").read_text())
+    kept = np.fromfile(path, files.dtype_of(about["patches"]))
     kept["left_p4"][:] = 30
     path.write_bytes(kept.tobytes())
-    stored["closed"] = None  # its sum is another now
-    (path.parent / "storage.json").write_text(json.dumps(stored))
+    about["closed"]["patches.bin"] = None  # its sum is another now
+    (path.parent / "live.json").write_text(json.dumps(about))
     again(copied)
-    rows = improved.open(path.parent).rows
+    rows = improved.open(copied / "storage" / "one" / "1").rows
     assert not (rows.left_fine_mark == Mark.GOOD).any() and (rows.right_fine_mark == Mark.GOOD).sum() > 100
     assert set(rows.left_fine_mark.tolist()) <= {NOT_READ_AGAIN, Mark.P4_LOST, Mark.BLINK, Mark.NO_IMAGE}
     assert (rows.left_fine_mark == NOT_READ_AGAIN).sum() > 100
@@ -336,7 +347,7 @@ def test_a_killed_recorders_files_are_read_as_far_as_they_go(copied):
         about = json.loads(path.read_text())
         about["closed"] = None
         path.write_text(json.dumps(about))
-    for path in (copied / "one" / "xgaze" / "1" / "live.bin", copied / "storage" / "one" / "1" / "patches.bin", copied / "storage" / "one" / "1" / "video" / "left-0001.ximg"):
+    for path in (copied / "one" / "xgaze" / "1" / "live.bin", copied / "one" / "xgaze" / "1" / "patches.bin", copied / "storage" / "one" / "1" / "video" / "left-0001.ximg"):
         with path.open("ab") as file:
             file.write(b"\0" * 100)
     whole = live_of(copied).rows
@@ -501,7 +512,7 @@ def test_a_full_drive_ends_it_without_a_result(copied):
 # What it refuses ------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("file", ["one/xgaze/1/live.bin", "storage/one/1/patches.bin", "storage/one/1/video/right-0001.ximg"])
+@pytest.mark.parametrize("file", ["one/xgaze/1/live.bin", "one/xgaze/1/patches.bin", "storage/one/1/video/right-0001.ximg"])
 def test_a_damaged_file_is_named_and_gives_no_result(copied, file):
     path = copied / file
     data = bytearray(path.read_bytes())

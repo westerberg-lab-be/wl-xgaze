@@ -50,6 +50,7 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
 constexpr const char* kMark = "xgaze-lab-storage.json";
+constexpr const char* kPatches = "patches.bin";  // in the session's folder
 constexpr const char* kLog = "copies.jsonl";
 constexpr const char* kDone = "DONE";
 constexpr const char* kRecordings = "recordings.json";
@@ -322,14 +323,16 @@ class Copying {
     Json stored;  // storage.json as the lab's storage has it
     std::string called(const std::string& file) const { return name.empty() ? file : name + "/" + file; }
   };
+  /// One file of video: in the recording's `video/`, here and there.
   struct File {
     std::string name;
-    bool video = false;
     std::optional<Sum> said;  // as it was recorded; nothing for a file that a killed program left unfinished
     Json about;
     std::optional<Json> described = std::nullopt;  // its description here, as it was read; a program that was killed left none
-    /// Packed or as it is, what the lab's storage has it as.
-    std::string stored_as() const { return video ? name.substr(0, name.size() - 5) + ".ximz" : name; }
+    /// Its name in the recording's folder.
+    std::string path() const { return "video/" + name; }
+    /// Packed, on the lab's storage.
+    std::string stored_as() const { return name.substr(0, name.size() - 5) + ".ximz"; }
     std::string description() const { return name.substr(0, name.size() - 5) + ".json"; }
   };
 
@@ -589,7 +592,7 @@ class Copying {
     if (!said) {
       const std::uint64_t some = recorded_in(r.here.get());
       if (some == 0) return say((r.name.empty() ? "here" : r.name) + ": no recording was begun in it");
-      return stays(r, "storage.json", "it is gone, so nothing says what this recording is. Its " + std::to_string(some) + " files of video and patches are still here");
+      return stays(r, "storage.json", "it is gone, so nothing says what this recording is. Its " + std::to_string(some) + " files of video are still here");
     }
     r.id = text_of(*said, "recording");
     if (r.id.empty()) return stays(r, "storage.json", "it does not say what this recording is");
@@ -612,12 +615,12 @@ class Copying {
     if (!r.here_video) return stays(r, "video", "no folder of its own: " + in_words(errno));
     if (!closed) say((r.name.empty() ? std::string("this recording") : r.name) + " was never closed: its program was killed. What it left is copied all the same");
     const std::uint64_t kept = counts_.kept, checked = counts_.checked;
-    for (const File& file : files(r, *said, closed)) {
+    for (const File& file : files(r)) {
       go_on(true);
       try {
         copy(r, file);
       } catch (const Stays& s) {
-        stays(r, file.video ? "video/" + file.name : file.name, s.why);
+        stays(r, file.path(), s.why);
       }
     }
     const bool whole = counts_.kept == kept && gone_before_are_there(r);
@@ -636,16 +639,12 @@ class Copying {
 
   /// How many files there hold something that was recorded.
   static std::uint64_t recorded_in(int folder) {
-    std::uint64_t count = 0;
-    const auto holds = [&](int in, const std::string& name) {
-      const auto is = look(in, name);
-      count += is && (!S_ISREG(is->st_mode) || is->st_size > 0);
-    };
-    holds(folder, "patches.bin");
     const Descriptor video(folder_in(folder, "video"));
-    if (!video) return count + (errno != ENOENT);
+    if (!video) return errno != ENOENT;
+    std::uint64_t count = 0;
     for (const std::string& name : names(video.get())) {
-      if (is_video(name)) holds(video.get(), name);
+      const auto is = is_video(name) ? look(video.get(), name) : std::nullopt;
+      count += is && (!S_ISREG(is->st_mode) || is->st_size > 0);
     }
     return count;
   }
@@ -669,25 +668,17 @@ class Copying {
       return false;
     }
     r.stored = said;
-    r.stored["copied"] = {{"whole", false}, {"lab_ns", nullptr}, {"program", program()}, {"patches.bin", nullptr}};
+    r.stored["copied"] = {{"whole", false}, {"lab_ns", nullptr}, {"program", program()}};
     put(r.there.get(), "storage.json", r.stored);
     return true;
   }
 
   /// What there is to copy; the rest is named and left.
-  std::vector<File> files(Recording& r, const Json& said, bool closed) {
+  std::vector<File> files(Recording& r) {
     std::vector<File> out;
     std::vector<std::string> others;
     for (const std::string& name : names(r.here.get())) {
-      if (name == "patches.bin") {
-        out.push_back({.name = name, .said = closed && said.at("closed").contains(name) ? sum_of(said.at("closed").at(name)) : std::nullopt, .about = {}});
-        if (closed && !out.back().said) {
-          stays(r, name, "nothing says what it held when it was recorded");
-          out.pop_back();
-        }
-      } else if (name != "storage.json" && name != "video" && name != kLog) {
-        others.push_back(name);
-      }
+      if (name != "storage.json" && name != "video" && name != kLog) others.push_back(name);
     }
     for (const std::string& name : names(r.here_video.get())) {
       if (of_an_eye(name, ".json")) continue;
@@ -695,7 +686,7 @@ class Copying {
         others.push_back("video/" + name);
         continue;
       }
-      File file{.name = name, .video = true, .said = std::nullopt, .about = {}};
+      File file{.name = name, .said = std::nullopt, .about = {}};
       const Small read = small_in(r.here_video.get(), file.description());
       still_known(description_not_known(read, r.called("video/" + file.description())));
       if (const auto& about = read.json) {
@@ -726,7 +717,6 @@ class Copying {
       const auto is = look(folder, name);
       return is && said.is_object() && said.contains("bytes") && said.at("bytes") == static_cast<std::uint64_t>(is->st_size);
     };
-    if (!there(r.there.get(), "patches.bin", r.stored["copied"]["patches.bin"])) missing("patches.bin");
     for (const std::string& name : names(r.here_video.get())) {
       if (!of_an_eye(name, ".json")) continue;
       const std::string stem = name.substr(0, name.size() - 5);
@@ -762,8 +752,8 @@ class Copying {
     return number(from_.filename().string()) ? in(from_.parent_path()) : "";
   }
 
-  /// A file's bytes as they lie, and their BLAKE3, read now.
-  static Json hashed(int folder, const std::string& name) {
+  /// A file's bytes as they lie, and their BLAKE3, read now; `sum`, if given, has what the recorder's own sum is compared with.
+  static Json hashed(int folder, const std::string& name, Sum* sum = nullptr) {
     const Descriptor file(file_in(folder, name));
     struct stat is;
     if (!file || fstat(file.get(), &is) != 0 || !S_ISREG(is.st_mode)) throw Over{name + ": cannot be read for its sum: " + in_words(errno)};
@@ -771,11 +761,17 @@ class Copying {
     Blake3 hash;
     std::vector<std::byte> bytes(8 << 20);
     std::uint64_t size = 0;
+    Crc32 crc;
     try {
-      while (const std::size_t got = read_from(file.get(), bytes)) hash.add(std::span<const std::byte>(bytes).first(got)), size += got;
+      while (const std::size_t got = read_from(file.get(), bytes)) {
+        const auto some = std::span<const std::byte>(bytes).first(got);
+        hash.add(some), size += got;
+        if (sum) crc.add(some);
+      }
     } catch (const PackError& e) {
       throw Over{name + ": " + e.what()};
     }
+    if (sum) sum->bytes = size, sum->crc32 = crc.value();
     return {{"bytes", size}, {"blake3", hash.hex()}};
   }
 
@@ -827,23 +823,20 @@ class Copying {
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(after->get<std::uint64_t>(), 0xFFFFFFFF));
   }
 
-  /// The stored files of one recording, as they lie on the lab's storage: its patches and its packed video. **Each sum is the one taken when
+  /// The stored files of one recording, as they lie on the lab's storage: its packed video. **Each sum is the one taken when
   /// the file was read back after its copy**, in this run or an earlier one, while its size there is still the one it had then; a file
   /// with no such sum is read now. A file damaged since without a change of size keeps its earlier sum here: `files.check_done` reads
   /// every byte again.
   Json stored_sums(Recording& r) {
     Json out = Json::object();
-    const Json& copied = r.stored["copied"];
-    hash_all(r.there.get(), "", out, [](const std::string& path) { return path == "patches.bin" || (path.starts_with("video/") && of_an_eye(path.substr(6), ".ximz")); },
-             [&](int folder, const std::string& name, const std::string& path) -> Json {
+    hash_all(r.there.get(), "", out, [](const std::string& path) { return path.starts_with("video/") && of_an_eye(path.substr(6), ".ximz"); },
+             [&](int folder, const std::string& name, const std::string&) -> Json {
                go_on();
                const auto is = look(folder, name);
                const auto size = static_cast<std::uint64_t>(is ? is->st_size : -1);
                const Json* known = nullptr;
                std::optional<Json> about;
-               if (path == "patches.bin") {
-                 known = copied.contains("patches.bin") && copied["patches.bin"].is_object() ? &copied["patches.bin"] : nullptr;
-               } else if ((about = json_in(folder, name.substr(0, name.size() - 5) + ".json")) && about->is_object() && about->contains("packed")) {
+               if ((about = json_in(folder, name.substr(0, name.size() - 5) + ".json")) && about->is_object() && about->contains("packed")) {
                  known = &about->at("packed");
                }
                if (known && known->contains("blake3") && known->at("blake3").is_string() && known->contains("bytes") && known->at("bytes") == size) {
@@ -912,10 +905,19 @@ class Copying {
       one["state"] = "whole", one["why"] = nullptr, one["recording"] = id;
       one["closed"] = live->contains("closed") && live->at("closed").is_object();
       Json here = Json::object();
-      hash_all(folder.get(), "", here, [](const std::string&) { return true; }, [this](int in, const std::string& file, const std::string&) {
+      std::optional<Sum> patches;  // as they are now
+      hash_all(folder.get(), "", here, [](const std::string&) { return true; }, [&](int in, const std::string& file, const std::string& path) {
         go_on();
-        return hashed(in, file);
+        return hashed(in, file, path == kPatches ? &patches.emplace() : nullptr);
       });
+      // They are no longer copied and compared by themselves, so this is where one that is gone or damaged is seen: DONE would list it as it is.
+      if (!patches) return not_done("recording " + name + ": " + kPatches + " is not there");
+      if (one["closed"].get<bool>()) {
+        const Json said = live->at("closed").value(kPatches, Json::object());  // null: not all of them could be written, and the events say so
+        const std::optional<Sum> sum = said.is_object() ? sum_of(said) : std::nullopt;
+        if (!said.is_null() && !sum) return not_done("recording " + name + ": nothing says what its " + kPatches + " held when it was recorded");
+        if (sum && !(*sum == *patches)) return not_done("recording " + name + ": " + kPatches + " is not what was recorded: it was changed, cut or damaged since");
+      }
       std::string path;
       for (const std::string& part : (*r)->path) path += (path.empty() ? "" : "/") + part;
       one["session_files"] = std::move(here);
@@ -1025,13 +1027,13 @@ class Copying {
   // One file ------------------------------------------------------------------------------------------------------------
 
   /// Read from the lab's storage, and not from what this PC remembers of it. `stored` is the BLAKE3 of its bytes as they lie there.
-  Sum read_back(int fd, bool packed, std::string& stored) {
+  Sum read_back(int fd, std::string& stored) {
     forget_cached(fd);
     if (lseek(fd, 0, SEEK_SET) != 0) lab_failed(errno);
     const auto between = [this] { go_on(); };
     Blake3 hash;
     const Tap tap = [&](std::span<const std::byte> bytes) { hash.add(bytes); };
-    const Sum out = packed ? unpacked_sum(fd, threads_, between, tap) : plain_sum(fd, between, tap);
+    const Sum out = unpacked_sum(fd, threads_, between, tap);
     stored = hash.hex();
     return out;
   }
@@ -1046,8 +1048,8 @@ class Copying {
   }
 
   void copy(Recording& r, const File& file) {
-    const int here = file.video ? r.here_video.get() : r.here.get(), there = file.video ? r.there_video.get() : r.there.get();
-    const std::string called = r.called(file.video ? "video/" + file.name : file.name), stored_as = file.stored_as();
+    const int here = r.here_video.get(), there = r.there_video.get();
+    const std::string called = r.called(file.path()), stored_as = file.stored_as();
     const Descriptor original(file_in(here, file.name));
     if (!original) throw Stays{errno == ELOOP || errno == EMLINK ? "it is a link, and those are not followed" : "it cannot be opened: " + in_words(errno)};
     struct stat is;
@@ -1068,39 +1070,31 @@ class Copying {
       forget_cached(original.get());
       if (sum_here(original.get()) != sum) throw Stays{"read twice, it was not the same"};
     }
-    if (file.video) {
-      Json about = file.about;
-      about["bytes"] = sum.bytes, about["crc32"] = crc_text(sum.crc32);
-      if (!file.said) about["sum_taken"] = "when it was copied";
-      about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"blake3", blake3}, {"form", "xgaze-packed-video"}, {"version", packed_version(original.get())},
-                         {"checked_lab_ns", lab_now()}, {"program", program()}};
-      still_known(description_not_known(small_in(there, file.description()), "on the lab's storage, " + r.called("video/" + file.description())));
-      put(there, file.description(), about);
-    } else {
-      r.stored["copied"][file.name] = {{"bytes", sum.bytes}, {"crc32", crc_text(sum.crc32)}, {"blake3", blake3},
-                                       {"sum_taken", file.said ? "while it was recorded" : "when it was copied"}};
-      put_stored(r);
-    }
+    Json about = file.about;
+    about["bytes"] = sum.bytes, about["crc32"] = crc_text(sum.crc32);
+    if (!file.said) about["sum_taken"] = "when it was copied";
+    about["packed"] = {{"file", stored_as}, {"bytes", copy->size}, {"blake3", blake3}, {"form", "xgaze-packed-video"}, {"version", packed_version(original.get())},
+                       {"checked_lab_ns", lab_now()}, {"program", program()}};
+    still_known(description_not_known(small_in(there, file.description()), "on the lab's storage, " + r.called("video/" + file.description())));
+    put(there, file.description(), about);
 
     lab_.still_there();
     std::vector<std::string> path = r.path;
-    if (file.video) path.emplace_back("video");
+    path.emplace_back("video");
     path.push_back(stored_as);
     if (const auto now = lab_.seen_anew(path); !now || !now->same_file(*copy) || now->size != copy->size) {
       throw Over{"the copy that was checked is not where it was put on the lab's storage"};
     }
     ++counts_.checked;
     counts_.bytes += sum.bytes, counts_.stored_bytes += static_cast<std::uint64_t>(copy->size);
-    note(r, {{"event", "checked"}, {"file", file.video ? "video/" + file.name : file.name}, {"bytes", sum.bytes}, {"stored_bytes", copy->size}});
+    note(r, {{"event", "checked"}, {"file", file.path()}, {"bytes", sum.bytes}, {"stored_bytes", copy->size}});
     if (options_.keep) return say(called + ": copied and checked. It stays here too, as asked");
 
     go_on(true);
     known_version(false);
-    if (file.video) {
-      const Small description = small_in(here, file.description());
-      still_known(description_not_known(description, r.called("video/" + file.description())));
-      if (description.json != file.described) throw Stays{"its description is damaged, or is not the one that was read"};
-    }
+    const Small description = small_in(here, file.description());
+    still_known(description_not_known(description, r.called("video/" + file.description())));
+    if (description.json != file.described) throw Stays{"its description is damaged, or is not the one that was read"};
     const auto now = look(here, file.name);
     if (!now || !(Identity(*now) == was)) throw Stays{"it has changed since it was read"};
     if (unlinkat(here, file.name.c_str(), 0) != 0) throw Stays{"it cannot be removed: " + in_words(errno)};
@@ -1128,7 +1122,7 @@ class Copying {
     const std::int64_t start = real_clock().now();
     try {
       sync(copy.get());
-      const bool good = read_back(copy.get(), file.video, blake3) == sum;
+      const bool good = read_back(copy.get(), blake3) == sum;
       counts_.checking_ns += real_clock().now() - start;
       if (good) return identity(copy.get());
     } catch (const PackError& e) {
@@ -1151,7 +1145,7 @@ class Copying {
     const auto between = [&] { go_on(); };
     if (lseek(original, 0, SEEK_SET) != 0) throw Stays{"it cannot be read: " + in_words(errno)};
     try {
-      sum = file.video ? pack(original, threads_, give, between) : copy_plain(original, give, between);
+      sum = pack(original, threads_, give, between);
     } catch (const PackError& e) {
       throw Stays{std::string("it ") + e.what()};
     }
@@ -1165,7 +1159,7 @@ class Copying {
     std::optional<Sum> back;
     std::string why = "its bytes are not those that were recorded";
     try {
-      back = read_back(copy.get(), file.video, blake3);
+      back = read_back(copy.get(), blake3);
     } catch (const PackError& e) {
       if (e.error != 0) throw Over{"the copy on the lab's storage " + std::string(e.what())};
       why = e.what();
@@ -1175,20 +1169,6 @@ class Copying {
     if (renameat(there, part.name.c_str(), there, stored_as.c_str()) != 0) lab_failed(errno);
     part.name.clear();
     return identity(copy.get());
-  }
-
-  static Sum copy_plain(int from, const std::function<void(std::span<const std::byte>)>& give, const std::function<void()>& between) {
-    Sum sum;
-    Crc32 crc;
-    std::vector<std::byte> bytes(8 << 20);
-    while (const std::size_t got = read_from(from, bytes)) {
-      const auto some = std::span<const std::byte>(bytes).first(got);
-      crc.add(some), sum.bytes += got;
-      give(some);
-      between();
-    }
-    sum.crc32 = crc.value();
-    return sum;
   }
 
   const CopyOptions options_;
@@ -1225,7 +1205,6 @@ std::uint64_t waiting_in(int recording, const std::function<void()>& between) {
     const auto is = look(folder, name);
     count += is && S_ISREG(is->st_mode) && !checked.contains(called);
   };
-  waits(recording, "patches.bin", "patches.bin");
   const Descriptor video(folder_in(recording, "video"));
   if (!video) return count;
   for (const std::string& name : names(video.get())) {

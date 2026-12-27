@@ -447,7 +447,9 @@ def test_the_daily_check_gives_the_eyes_numbers(folder):
 
 def test_the_room_on_the_drive_is_told(running):
     """The real drive's, whatever it has: its steps, and one that stands still, are tests/cpp/sessions_test.cpp's."""
-    there = wait_for(lambda: None not in (s := running.state()["storage"]).values() and s)
+    there = wait_for(lambda: None not in ((s := running.state()["storage"])["step"], s["waiting_for_nas"]) and s)
+    assert there["measurements_hours_left"] is None and there["kept"] is None, "before a session nobody knows its folder's drive"
+    assert there["video_hours_left"] == there["hours_left"]
     assert there["free_gb"] > 0 and there["step"] == "enough" and there["waiting_for_nas"] >= 0, "none is given up with these settings"
     assert 0 <= there["hours_left"]["full"] < there["hours_left"]["condensed"] + 1
     said = running.do("check", what="storage", hours=0.5)
@@ -581,7 +583,8 @@ def test_each_recording_tells_of_the_drive_anew(folder):
             last = console.closed()
             assert last["whole"] and last["video"] == "condensed"
             events = [e for e in files.open(folder / name / "xgaze" / "1", folder / "storage", session=name).events if e["event"] in ("space_low", "condensed")]
-            assert events == last["given_up"]
+            # With these settings nothing is kept back for the rows, so on a small drive they too have less than an hour, and that is said.
+            assert events == [e for e in last["given_up"] if e["event"] != "measurements_low"]
             assert [(e["who"], e["why"]) for e in events] == [("automatic", "room for less than 1 h more of this"), ("automatic", "room for less than 1e+06 minutes more of full video")]
     assert sum("only condensed video is kept" in line for line in console.said) == 3
 

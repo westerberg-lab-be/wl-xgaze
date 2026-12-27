@@ -54,7 +54,7 @@ A request is one msgpack map, and so is its answer:
 | `automatic` | `who`, `on` | `on` | |
 | `apply` | `pulse` | `changed`, `number`, `from` | The change before it still waits for its pulse; a pulse more than 10 s ahead |
 | `check` | `what` ("animal", "model eye"); `seconds`, `again` | `stage`, `seconds_left`, and each eye's numbers | "model eye": no motor turns one yet |
-| | `what` "storage"; `hours`, as planned, up to 24 | `stage`, `hours`, `fits` and `hours_left`, each `full` and `condensed`; `waiting_for_nas`, `warnings` | The drive does not answer, or is not there; with no storage |
+| | `what` "storage"; `hours`, as planned, up to 24 | `stage`, `hours`, `fits`, `hours_left` and `video_hours_left`, each `full` and `condensed`; `measurements_hours_left`, `waiting_for_nas`, `warnings` | The drive does not answer, or is not there; with no storage |
 | `move` | `who`, `slide`, `um`, `person_at_rig` | | **During a session; unless `person_at_rig` is true**; more than 5000 µm; "no motors" |
 | `warn` | `who`, `lamp_dim_band` | `lamp_dim_band` | Outside 0 to 0.2; with `lamp_dim_part`, more than 1 |
 
@@ -100,16 +100,22 @@ Where the session is closed, a tracker that was started since knows of no refusa
 `close` answers at once, and the files are finished after it. `state` has `recording` until they are, with `closing` true, and then
 `last_recording`, whose `whole` says whether every file was closed in order.
 
-### The drive that video goes to
+### The drives
 
-`state`'s `storage` says how it goes with the drive, once a second:
+Video goes to one drive; rows and patches lie in the session's folder, on the same drive or on another. `state`'s `storage` says how it goes with both, once a second. **Before a session
+nobody knows which drive its folder will be on:** it is then judged as if there were one, and what is the measurements' own is null.
 
 - `hours_left`: how long video still fits before it has to stop, if all of it is kept (`full`) and if only `condensed` is. During a session, from
-  now on; without one, for one opened now. Room for patches and measurements is kept back, and not counted. How much condensed video comes to
+  now on; without one, for one opened now. With two drives, the lesser of the two's hours. Room for patches and measurements is kept back, and not counted. How much condensed video comes to
   depends on the animal's blinks, so `condensed` is an estimate.
+- `video_hours_left`: the same two, of the drive that video goes to alone: until video would have to stop.
+- `measurements_hours_left`: until the drive with the rows has no room for one more, with everything there going on and given up as it comes due. **After that rows are lost**, so this has a
+  warning of its own: "ROWS ARE LOST SOON", from an hour before (`space_warn_hours`).
+- `kept`: what is kept now, each by itself, whoever let the rest go: `video`, "full", "condensed" or "none", and `patches`, true or false. With two drives either can stop without the other.
 - `step`: "enough", "low", "condensed", "no video" or "no patches": what the recorder has given up, or would at once in a session opened now.
   **Before a session it is judged by condensed video**, which a session opened now keeps, and so is its warning, which says beside how much
-  full video fits, for bursts. During a session, by what is kept then.
+  full video fits, for bursts. During a session, by what is kept then. **One word cannot say two things:** where the room took several, it is the last of this list, so "no patches"
+  says nothing of video where there are two drives. `kept` does.
 - `waiting_for_nas`: files still to be copied to the lab's storage, of every session but the one being recorded. **The tracker finds this out
   itself**, and a console asks nobody else: `xgaze-copy` takes a file from the drive only once its copy has been checked, so it counts what is
   there, every ten seconds and when a session ends. What `--keep` left there with a checked copy does not count.
@@ -118,11 +124,11 @@ Where the session is closed, a tracker that was started since knows of no refusa
 "automatic". One that a person asked for is there too, with their name. The automatic ones are in `warnings` as well, in words.
 
 `check` with `what` "storage" and the planned `hours` answers at once, before a session is opened: whether `full` fits and whether `condensed`
-does, and in `warnings` what to do if not; empty if all is well. **A warning is for condensed video**, which sessions keep: that full video does
+does, and in `warnings` what to do if not; empty if all is well. During a session it also warns when the measurements do not fit for so long. **A warning is for condensed video**, which sessions keep: that full video does
 not fit for the planned hours is in `fits` only, since full is for short bursts. It refuses nothing: a session may be opened all the same. `stage` is
 "collecting" only in the first moment, before the drive was looked at.
 
-A thread of its own looks at the drive. **If the drive stands still**, all four are null after 5 s, `warnings` says for how long it has not
+A thread of its own looks at the drive. **If a drive stands still**, all of these are null after 5 s, `warnings` says for how long it has not
 answered, and everything else goes on; an `open` is refused within a second.
 
 ### The lamp and the motors
@@ -213,7 +219,7 @@ asked to look `again`.
 | `waiting`, `last_changes`, `automatic` | Above |
 | `look` | `stage`: "none", "collecting", "thinking", "ready"; the newest `suggestion`'s id; `back` |
 | `recording`, `last_recording` | Null, or `session`, `animal`, `recording`, `from`, `video`, `given_up`, `rows`, `could_not_write` (0 in a whole one), `trouble` |
-| `storage` | `free_gb`, `hours_left` (`full` and `condensed`), `step`, `waiting_for_nas`: [the drive](#the-drive-that-video-goes-to) |
+| `storage` | `free_gb` of the drive that video goes to, `hours_left` and `video_hours_left` (`full` and `condensed`), `measurements_hours_left`, `kept` (`video`, `patches`), `step`, `waiting_for_nas`: [the drives](#the-drives) |
 | `lamp_w_m2` | Above |
 | `warn` | `lamp_dim_band`: [the lamp's warning](#the-lamps-warning-warn) |
 | `warnings` | What a person should know now, in words; empty when all is well |

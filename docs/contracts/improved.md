@@ -14,9 +14,9 @@ finder, with the recording's own settings or with better ones. For wl-xsavefile,
 xgaze-retrack SESSION STORAGE [--settings FILE]
 ```
 
-`SESSION` is **one recording's** folder of measurements and `STORAGE` the same recording's folder of video and patches: on the recording PC
+`SESSION` is **one recording's** folder of measurements and `STORAGE` the same recording's folder of video: on the recording PC
 before the copy, or on the lab's storage after it. Both must carry the same `recording` id. **A result made on the recording PC before the copy
-stays there**: `xgaze-copy` takes the video and the patches and leaves `improved/`, says so, and removes the video, so the result is lost with
+stays there**: `xgaze-copy` takes the video and leaves `improved/`, says so, and removes the video, so the result is lost with
 the PC's drive and cannot be made again there (XY-034). Run it against the lab's storage after the copy instead. `--settings` takes a file as `xgaze-track` does;
 its camera must have the recording's size, rate and µm per pixel.
 

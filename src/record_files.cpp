@@ -217,7 +217,8 @@ std::size_t Log::write_some() noexcept {
   const std::size_t waiting = put_.load(std::memory_order_acquire) - at;
   const std::size_t from = at % ring_.size();
   const std::size_t size = std::min({waiting, ring_.size() - from, kAtOnce});
-  if (size == 0) return 0;
+  if (size == 0 || holds_back()) return 0;
+  if (told_) told_(name_);
   const auto bytes = std::span<const std::byte>(ring_).subspan(from, size);
   auto [wrote, error] = gone_ ? std::pair{size, kGone} : writes_(file_.get(), bytes);
   // A drive with less room than one write may refuse all of it and then take smaller writes to the last of its room: on the
@@ -268,7 +269,11 @@ void Log::close_file() noexcept {
 }
 
 void Log::finish() noexcept {
-  const std::int64_t until = real_clock().now() + 3 * patience_.retry_ns();
+  const std::int64_t wait = 3 * patience_.retry_ns();
+  // Its turn comes at the end too, and a drive that refuses the other for good does not keep it: then it has its own time all the same.
+  for (const std::int64_t turn = real_clock().now() + wait; holds_back() && real_clock().now() < turn;) std::this_thread::sleep_for(kNap);
+  first_ = nullptr;
+  const std::int64_t until = real_clock().now() + wait;
   while (file_ && put_.load(std::memory_order_acquire) != taken_ && real_clock().now() < until) {
     if (!patience_.over() || write_some() == 0) std::this_thread::sleep_for(kNap);
   }

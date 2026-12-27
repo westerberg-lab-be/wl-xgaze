@@ -83,6 +83,11 @@ struct RecordLimits {
   /// Whether the drive refuses this image of that eye's video, as a full one would. For tests: a drive that is full for the video
   /// alone. `nullptr`: the drive's own word.
   std::function<bool(Eye eye, std::uint64_t pulse)> refuse_video = nullptr;
+  /// Called before each write to live.bin, patches.bin and the other files beside them, by the thread that writes, with the file's name.
+  /// For tests: a drive that is slow, or stands still. `nullptr`: nothing.
+  std::function<void(const std::string& file)> before_write = nullptr;
+  /// Whether video goes to the drive that the measurements are on. For tests: two drives with one. None: as the system says.
+  std::optional<bool> one_drive = std::nullopt;
 };
 
 /// 24 x 24 pixels around each reflection that was found, **every bit of them**: as many as the camera's pixels have.
@@ -100,7 +105,7 @@ void cut(Patches& out, std::span<const std::uint8_t> pixels, const ImageHeader& 
 /// The same of a picture of one byte a pixel.
 void cut(Patches& out, std::span<const std::uint8_t> pixels, int width, int height, const Found& found) noexcept;
 
-/// What a session of these cameras writes, while measurements go to the drive that video goes to.
+/// What a session of these cameras writes, as if measurements went to the drive that video goes to.
 Space::Needs needs_of(const Setup& setup, const RecordLimits& limits);
 
 /// What became of a sample.
@@ -110,8 +115,13 @@ enum class Sent : std::uint8_t { none = 0, sent = 1, not_taken = 2, refused = 3 
 /// allocates nothing, and what there is no room for is counted, written down as an event, and shown. A disk that
 /// fills or a folder that vanishes ends the writing there, and nothing else.
 ///
-/// **As the drive fills it gives up the least first**, by `Setup::space`: it says so, full video becomes condensed, video stops,
-/// then patches. Each is an event. Measurements go on to the last byte.
+/// **As a drive fills it gives up the least first**, by `Setup::space`: it says so, full video becomes condensed, video stops,
+/// then patches. Each is an event. The rows go on to the last byte. Patches lie beside the rows, so with two drives a full video drive
+/// stops video alone, and a full measurements' drive patches alone.
+///
+/// **Rows never wait for patches**, though both go to one drive. Each has its own queue and its own writing thread, so what waits of
+/// patches stands before no row; and while more than an eighth of the rows' queue waits, no write of patches is begun. A drive too slow for both
+/// loses patches, which is counted and said.
 ///
 /// Until it has written its last it has a lock on the storage's folders, which ends with the program however that ends:
 /// `xgaze-copy` keeps away from a recording as long as it is there.
@@ -223,16 +233,14 @@ class Recorder {
   std::uint32_t number() const noexcept;
   Counts counts() const noexcept;
   /// What is kept from now on, whether a person let the rest go or the recorder itself did.
-  struct Kept {
-    bool video = true, condensed = false, patches = true;
-  };
-  Kept kept() const noexcept;
+  StillKept kept() const noexcept;
   /// The lines of events.jsonl that say what was given up, or is about to be, and by whom: space_low, condensed, video_stopped,
-  /// patches_stopped. In order, each there once.
+  /// patches_stopped, measurements_low. In order, each there once.
   std::vector<std::string> given_up() const;
   /// What cannot be written now and why, for a person; empty when all is well.
   std::string trouble() const;
-  /// How long the drives last, as they were last looked at; and at once, before anything is recorded.
+  /// How long the drives last, as they were last looked at; and at once, before anything is recorded. `kept` is `kept()`, and `room_left`
+  /// what the drives' room left, with what is due now.
   Space space() const noexcept;
   /// In step only: whether a simulation that runs faster than the disk should wait a little.
   bool behind() const noexcept;

@@ -327,6 +327,14 @@ What was asked:
 
 Where our numbers differ from yours: an 8-hour day is 7.06 TB an eye (yours 7.3); the outline is 1.07 GB an hour (yours 0.9, without the starting point and the used directions); and your 26 GB of memory holds only because the 4th images leave at once (every image for 30 s is 34.4 GB).
 
+## Version 2: where patches lie now (built 2026-12-27, not yet sent)
+
+Point 1 above, as you agreed. **`patches.bin` lies in `<session>/xgaze/<n>/`, beside `live.bin`**, and no longer on the video's side:
+- `live.json` describes it (`patches`, with `bits`), and its `closed` has `patches.bin` (bytes and CRC-32), `patches` and `patches_lost`. `storage.json` says nothing of patches any more, `copied` included.
+- **`closed.patches.bin` is null where not all of them could be written**; the rows are closed and whole all the same.
+- `DONE` lists it as a file of the session's folder. `recordings.json` has it under `session_files`, and `stored.files` has the packed video alone.
+- One event more: `measurements_low`. The rows' drive is nearly full.
+
 ## The eye box's record of every pulse, for version 2 (2026-12-25; nothing of it is agreed)
 
 **Why.** The eye cameras are now a tentative choice of a model that puts nothing on an image but a 16-bit frame number: no time of its own, no line state, no trigger count. So neither eye's image can carry the

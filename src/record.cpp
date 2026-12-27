@@ -39,6 +39,7 @@ constexpr std::size_t kPatchesRoom = 32 << 20;   // about 14 s
 constexpr std::size_t kLatest = 256;             // how many rows later a measurement still finds its own
 constexpr std::int64_t kTellNs = 1'000'000'000;  // the same trouble is written down at most this often
 constexpr std::string_view kSpaceLow = "space_low";
+constexpr std::string_view kMeasurementsLow = "measurements_low";
 constexpr auto kNap = std::chrono::milliseconds(2);
 
 // On the way --------------------------------------------------------------------------------------------
@@ -690,7 +691,7 @@ std::pair<fs::path, fs::path> folders(const Places& p) {
     no(p.session + ": the session's folder is named " + kSessionFolder);
   }
   if (p.storage_name.empty() || p.storage_root.empty() || p.storage_path.empty()) {
-    no("no place for video and patches: the storage root's name, where it is, and this session's folder under it");
+    no("no place for video: the storage root's name, where it is, and this session's folder under it");
   }
   const fs::path under(p.storage_path), root(p.storage_root), session(p.session);
   if (under.is_absolute() || std::find(under.begin(), under.end(), "..") != under.end()) {
@@ -701,7 +702,7 @@ std::pair<fs::path, fs::path> folders(const Places& p) {
   // What archives a session copies every file in its whole folder, and video is not for that.
   const fs::path whole = fs::weakly_canonical(fs::absolute(session)).parent_path(), far = fs::weakly_canonical(storage);
   if (std::mismatch(whole.begin(), whole.end(), far.begin(), far.end()).first == whole.end()) {
-    no(p.storage_path + ": video and patches may not lie in the session's own folder");
+    no(p.storage_path + ": video may not lie in the session's own folder");
   }
   return {session, storage};
 }
@@ -864,7 +865,7 @@ struct Recorder::Work final : RowsTell {
         events(folder.session, "events.jsonl", 0, kLinesRoom, limits.retry_s),
         settings(folder.session, "settings.jsonl", 0, kLinesRoom, limits.retry_s),
         exchanges(folder.session, "exchanges.bin", bytes_of_row<ExchangeRow>(), kExchangesRoom, limits.retry_s),
-        patches(folder.storage, "patches.bin", patch_bytes_of(setup), kPatchesRoom, limits.retry_s),
+        patches(folder.session, "patches.bin", patch_bytes_of(setup), kPatchesRoom, limits.retry_s),
         left(plan(Eye::left, setup)),
         right(plan(Eye::right, setup)),
         rows(rate_hz, limits, lab, *this),
@@ -886,8 +887,11 @@ struct Recorder::Work final : RowsTell {
       throw;
     }
     rows.settings(setup.number);
-    session_files.emplace(std::vector<Log*>{&live_bin, &events, &settings, &exchanges}, limits.at_thread_start);
-    storage_files.emplace(std::vector<Log*>{&patches}, limits.at_thread_start);
+    for (Log* const log : {&live_bin, &events, &settings, &exchanges, &patches}) log->told_before_writing(limits.before_write);
+    // Patches go to the rows' drive, by a thread of their own and after the rows: no row waits for one (`Recorder`).
+    patches.gives_way_to(live_bin);
+    rows_writer.emplace(std::vector<Log*>{&live_bin, &events, &settings, &exchanges}, limits.at_thread_start);
+    patches_writer.emplace(std::vector<Log*>{&patches}, limits.at_thread_start);
     thread = std::thread([this] { run(); });
     folder.keep();
     for (Log* const log : {&live_bin, &events, &settings, &exchanges, &patches}) log->keep();
@@ -916,21 +920,27 @@ struct Recorder::Work final : RowsTell {
 
   Space::Needs needed(const Setup& setup) const {
     Space::Needs out = needs_of(setup, limits);
-    out.one_drive = together(folder.session, folder.storage);
+    out.one_drive = limits.one_drive.value_or(together(folder.session, folder.storage));
     return out;
   }
   /// From any thread. What is given and not yet written counts as taken: the drive shows it only once it is written, and a step
   /// decided before then on the room it seems to leave finds that room gone (P56).
   Space space() const noexcept {
     const auto owed = [](const auto&... all) { return (0.0 + ... + static_cast<double>(all.owed())); };
-    const double on_storage = owed(patches, left, right), on_session = owed(live_bin, events, settings, exchanges);
+    const double on_storage = owed(left, right), on_session = owed(live_bin, events, settings, exchanges, patches);
     const double one = needs.one_drive ? 1 : 0;
     Space out{.needs = needs, .limits = space_limits, .storage_bytes = std::max(0.0, drives.free(0) - on_storage - one * on_session),
               .session_bytes = std::max(0.0, drives.free(1) - on_session - one * on_storage)};
     const std::int64_t since = condensed_ns;
     if (since != kNotYet) out.for_now_there = needs.video * static_cast<double>(clock.now() - since) / 1e9;
-    out.state = std::max(given_up.load(), out.calls_for(since == kNotYet ? Keep::full : Keep::condensed));
+    out.kept = kept();
+    out.room_left = both(room_left, out.room_leaves());
+    out.was_low = said_low || out.video_low() || out.session_low();
     return out;
+  }
+
+  StillKept kept() const noexcept {
+    return {.video = !no_video, .how = condensed_ns == kNotYet ? Keep::full : Keep::condensed, .patches = !no_patches};
   }
 
   void describe(const Places& places, const Setup& setup, Keep keep) {
@@ -956,6 +966,7 @@ struct Recorder::Work final : RowsTell {
         {"pulse_from", "camera"},
         {"rows", described<Row>("live.bin")},
         {"exchanges", described<ExchangeRow>("exchanges.bin")},
+        {"patches", deep_patches ? described<DeepPatchRow>("patches.bin") : described<PatchRow>("patches.bin")},
         {"marks", {"good", "blink", "P1 lost", "P4 lost", "pupil lost", "late", "not believable", "no image"}},
         {"clocks",
          {{"rig", "the clock of the PC that runs the task, as the samples carry it; until that PC first answers, this PC's own. sample_flags says when it may be trusted"},
@@ -990,6 +1001,7 @@ struct Recorder::Work final : RowsTell {
         {"eye_box", nullptr},
         {"closed", nullptr},
     };
+    about["patches"]["bits"] = {{"left", setup.eyes[0].camera.bits}, {"right", setup.eyes[1].camera.bits}};
     for (std::size_t k = 0; k < 2; ++k) {
       Json& eye = about["eyes"][k == 0 ? "left" : "right"];
       eye["side"] = "the animal's own";
@@ -1002,9 +1014,7 @@ struct Recorder::Work final : RowsTell {
                         {"firmware", or_null(box.firmware)}};
     stored = {{"format", "xgaze-storage"}, {"version", kFilesVersion}, {"recording", id},
               {"session", text_or_null(places.session_id)}, {"number", folder.number},
-              {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"},
-              {"patches", deep_patches ? described<DeepPatchRow>("patches.bin") : described<PatchRow>("patches.bin")}, {"closed", nullptr}};
-    stored["patches"]["bits"] = {{"left", setup.eyes[0].camera.bits}, {"right", setup.eyes[1].camera.bits}};
+              {"program", program},        {"opened_lab_ns", now.ns}, {"byte_order", "little"}, {"closed", nullptr}};
     for (const auto& [path, json] : {std::pair{folder.storage / "storage.json", &stored}, {folder.session / "live.json", &about}}) {
       if (const int error = write_json(path, *json)) throw RecordError(path.filename().string() + ": " + reason(error));
     }
@@ -1095,15 +1105,16 @@ struct Recorder::Work final : RowsTell {
                 {"right_exposures", counts->exposures[1]}, {"mismatches", counts->mismatches}}, box_said_ns);
   }
 
-  /// What the room that is left calls for, one step after the other, though they come due together.
+  /// What the room that is left calls for, one step after the other, though they come due together. Each drive by itself: with two, the
+  /// steps of video and that of patches come in any order. The outline's step is `StillKept::outline`, for Task 12, which writes it.
   void mind_the_space() {
     const std::uint64_t looks = drives.looks();
     if (looks == seen_looks) return;
     seen_looks = looks;
     const Space room = space();
-    const double hours = room.hours_left(keeper.condensed() ? Keep::condensed : Keep::full);
-    const auto due = [&](SpaceState state) { return room.state >= state && given_up < state; };
-    const auto say = [&](NoteWord::Kind kind, std::string_view name, const std::string& why) {
+    const StillKept leaves = room.room_leaves();
+    const bool one = needs.one_drive;
+    const auto say = [&](NoteWord::Kind kind, std::string_view name, double hours, const std::string& why) {
       NoteWord note;
       note.kind = kind, note.at_ns = clock.now(), note.value = hours;
       note.name.set(name), note.why.set(why), note.who.set("automatic");
@@ -1115,21 +1126,30 @@ struct Recorder::Work final : RowsTell {
       return std::string(text.data());
     };
     const SpaceLimits& l = space_limits;
-    if (due(SpaceState::low)) {
-      given_up = SpaceState::low;
-      say(NoteWord::Kind::event, kSpaceLow, "room for less than " + number(l.warn_hours) + " h more of this");
+    const double video = room.video_hours(room.kept.how), measurements = room.session_hours();
+    const std::string of_video = one ? "" : " on the drive that video goes to";
+    StillKept left_now = room_left;
+    if (!said_video_low && room.video_low()) {
+      said_video_low = said_low = true;
+      say(NoteWord::Kind::event, kSpaceLow, video, "room for less than " + number(l.warn_hours) + " h more of this" + of_video);
     }
-    if (due(SpaceState::condensed)) {
-      given_up = SpaceState::condensed;
-      say(NoteWord::Kind::condense, "condensed", "room for less than " + number(l.condense_minutes) + " minutes more of full video");
+    if (left_now.how == Keep::full && leaves.how == Keep::condensed) {
+      left_now.how = Keep::condensed, room_left = left_now;
+      say(NoteWord::Kind::condense, "condensed", video, "room for less than " + number(l.condense_minutes) + " minutes more of full video" + of_video);
     }
-    if (due(SpaceState::no_video)) {
-      given_up = SpaceState::no_video;
-      if (!no_video) say(NoteWord::Kind::stop_video, "video_stopped", "what room is left is for " + number(l.patches_hours) + " h of patches and measurements");
+    if (left_now.video && !leaves.video) {
+      left_now.video = false, room_left = left_now;
+      if (!no_video) say(NoteWord::Kind::stop_video, "video_stopped", video, one ? "what room is left is for " + number(l.patches_hours) + " h of patches and measurements"
+                                                                               : "the drive that video goes to is full, but for a minute of it");
     }
-    if (due(SpaceState::no_patches)) {
-      given_up = SpaceState::no_patches;
-      if (!no_patches) say(NoteWord::Kind::stop_patches, "patches_stopped", needs.one_drive ? "what room is left is for " + number(l.rows_hours) + " h of measurements" : "the drive is full");
+    if (left_now.patches && !leaves.patches) {
+      left_now.patches = false, room_left = left_now;
+      if (!no_patches) say(NoteWord::Kind::stop_patches, "patches_stopped", measurements, "what room is left " + std::string(one ? "" : "on the measurements' drive ") + "is for " +
+                                                                                       number(l.rows_hours) + " h of measurements");
+    }
+    if (!said_measurements_low && room.session_low()) {
+      said_measurements_low = said_low = true;
+      say(NoteWord::Kind::event, kMeasurementsLow, measurements, "the " + std::string(one ? "" : "measurements' ") + "drive has room for less than " + number(l.warn_hours) + " h more of measurements: after that rows are lost");
     }
   }
 
@@ -1296,7 +1316,7 @@ struct Recorder::Work final : RowsTell {
       patches_until = line["from_row"].get<std::uint64_t>();
       mind_the_patches_end();
     }
-    if (note.kind != NoteWord::Kind::event || note.name.text() == kSpaceLow) {
+    if (note.kind != NoteWord::Kind::event || note.name.text() == kSpaceLow || note.name.text() == kMeasurementsLow) {
       const std::lock_guard hold(given_up_mutex);
       given_up_lines.push_back(line.dump(-1, ' ', false, Json::error_handler_t::replace));
     }
@@ -1410,38 +1430,40 @@ struct Recorder::Work final : RowsTell {
     }
   }
 
-  /// Everything to its file, and each file closed: the storage's first, so that what it lost is still told of.
+  /// Everything to its file, and each file closed: patches and video first, so that what they lost is still told of. **Each drive's files are
+  /// said to be closed by themselves**: a video drive that is gone leaves whole rows and patches, and patches that could not all be written
+  /// leave whole rows.
   void finish() {
     let_in();
     let_notes_go(true);
     rows.finish();
     keeper.end(rows.end());
-    storage_files->finish();
+    patches_writer->finish();
     left.join();
     right.join();
     const Recorder::EyeCounts l = left.counts(), r = right.counts();
     stored["closed"] = {{"lab_ns", lab(clock.now()).ns},
-                        {"patches.bin", patches.sum()},
-                        {"patches", patches.items()},
-                        {"patches_lost", patches.lost()},
                         {"images", {{"left", l.images}, {"right", r.images}}},
                         {"images_lost", {{"left", l.lost}, {"right", r.lost}}}};
-    const bool kept = patches.whole() && left.whole() && right.whole() && write_json(folder.storage / "storage.json", stored) == 0;
+    const bool video_whole = left.whole() && right.whole() && write_json(folder.storage / "storage.json", stored) == 0;
     tell_errors();
     tell_losses();
     tell_event({{"event", "closed"}});
-    session_files->finish();
+    rows_writer->finish();
     about["closed"] = {{"lab_ns", lab(clock.now()).ns},
                        {"live.bin", live_bin.sum()},
                        {"events.jsonl", events.sum()},
                        {"settings.jsonl", settings.sum()},
                        {"exchanges.bin", exchanges.sum()},
+                       {"patches.bin", patches.whole() ? patches.sum() : Json(nullptr)},
                        {"rows", live_bin.items()},
                        {"rows_lost", live_bin.lost()},
+                       {"patches", patches.items()},
+                       {"patches_lost", patches.lost()},
                        {"video_kept", keeper.condensed() ? "condensed" : "full"}};
     // Not said of a file that is not all there: what was cut is for `check` to name.
     const bool rows_whole = live_bin.whole() && events.whole() && settings.whole() && exchanges.whole();
-    in_order = rows_whole && write_json(folder.session / "live.json", about) == 0 && kept;
+    in_order = rows_whole && write_json(folder.session / "live.json", about) == 0 && patches.whole() && video_whole;
     held.reset(), root_held.reset();  // nothing more is written: it may be copied
   }
 
@@ -1482,7 +1504,9 @@ struct Recorder::Work final : RowsTell {
   std::optional<std::int64_t> lab_clock_said_ns;
   LabClockState::Is lab_clock_was = LabClockState::Is::unknown;
   std::atomic<std::int64_t> condensed_ns;
-  std::atomic<SpaceState> given_up{SpaceState::enough};
+  std::atomic<StillKept> room_left{StillKept{}};  // what the room left so far; no person's word is in it
+  std::atomic<bool> said_low{false};
+  bool said_video_low = false, said_measurements_low = false;
   Drives drives;
   std::uint64_t seen_looks = 0;
   std::atomic<bool> no_video{false}, no_patches{false};
@@ -1503,7 +1527,7 @@ struct Recorder::Work final : RowsTell {
   std::atomic<std::uint64_t> notes_refused{0}, unmet{0}, unheard{0}, without_row{0};
   std::atomic<bool> closing{false}, ended{false}, in_order{false};
   Wake for_owner;
-  std::optional<LogWriter> session_files, storage_files;
+  std::optional<LogWriter> rows_writer, patches_writer;
   std::thread thread;
 };
 
@@ -1603,9 +1627,7 @@ Recorder::Counts Recorder::counts() const noexcept {
 
 Space Recorder::space() const noexcept { return work_->space(); }
 
-Recorder::Kept Recorder::kept() const noexcept {
-  return {.video = !work_->no_video, .condensed = work_->condensed_ns != Work::kNotYet, .patches = !work_->no_patches};
-}
+StillKept Recorder::kept() const noexcept { return work_->kept(); }
 
 std::vector<std::string> Recorder::given_up() const {
   const std::lock_guard hold(work_->given_up_mutex);

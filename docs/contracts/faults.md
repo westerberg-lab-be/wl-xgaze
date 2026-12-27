@@ -54,7 +54,7 @@ animal.** wl-xcon's half is asked for in [its part](../asks/wl-xcon.md#5-the-pau
 | **The link is cut** | Samples that nobody gets | Nothing: it goes on, and records | The same run number; the pulse count says how many were missed. The files have them all |
 | **wl-xcon is gone** | The same | The same. The session stays open | |
 | **The lamp is off or dim** | Samples, with P4 lost more often; "P1 lost" without light | Below 0.7 of what P1's brightness was in the first 10 s, `warnings` says so; `lamp_dim` in the files. Once said, it is held while P1 stays below 0.75, 0.7 and a dead band of 0.05 that the console may change (`warn`, XY-072), and through a restart. `fault_over` when P1 is back at 0.75 or above, is found in fewer than a quarter of the images, or the camera is lost ([every end](control.md#the-lamps-warning-warn)). **Nothing turns it up** | A person looks at the lamp. Its level set again begins the comparison anew |
-| **The drive fills** | Every sample | Warned at 1 h; at 10 min full video becomes condensed, then video stops, then patches. Measurements never. Each step is an event | [The steps](xgaze-files.md#eventsjsonl-and-settingsjsonl) |
+| **The drive fills** | Every sample | Warned at 1 h; at 10 min full video becomes condensed, then video stops, then patches. Rows never. With two drives a full one costs only what lies on it: video, or patches. Each step is an event; that rows themselves will soon have no room is one of its own | [The steps](xgaze-files.md#eventsjsonl-and-settingsjsonl) |
 | **The drive stands still or is gone** | Every sample | Said after 5 s. What cannot be written is counted | If the tracker is started again meanwhile, the session is **not recorded**, `warnings` says so, and it is tried again every 5 s |
 | **The lab's storage is gone** | Every sample | Files stay and wait; `waiting_for_nas` | |
 | **A setting that makes no sense** | Every sample | Refused by name, and nothing is changed | If lost samples double after a change, the settings from before are offered; a person takes them |
@@ -92,7 +92,7 @@ tracker's console answers again, its recording has `console_silent`: how long, a
 | The rig's clock not asked, not answering, or not trusted | Every row's `sample_flags`, bit for bit ([the time messages](time-messages.md)) |
 | Images that came incomplete: no warning, but `images_incomplete` | No event yet (XY-138). The row has `came` 0 for that eye, as for an image that never came |
 | No sample has come yet | No row: nothing came to be written |
-| Only condensed video, no video, or only measurements kept; little room left | `condensed`, `video_stopped`, `patches_stopped`, `space_low` |
+| Only condensed video, no video, no patches, or only measurements kept; little room left, for video or for rows | `condensed`, `video_stopped`, `patches_stopped`, `space_low`, `measurements_low` |
 | Cannot write, and how much could not be written | `cannot_write`, `writing_again`, and the `*_lost` lines with their counts |
 | The drive that video goes to does not answer, or its folder is gone | Only as the recorder meets it (`cannot_write`, `*_lost`): it is the drive the files are on. **Not recorded as shown** |
 | What a restart goes on with could not be kept: too long | **Not recorded.** It is kept in 64 KiB, and the texts that commands take are short: no way was found to make it longer, and so no test that could show it recorded |

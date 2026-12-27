@@ -14,7 +14,7 @@ constexpr const char* kUsage =
     "xgaze-retrack SESSION STORAGE [--settings FILE]\n"
     "\n"
     "SESSION     one recording's folder of measurements\n"
-    "STORAGE     the same recording's folder of video and patches: here, or its copy on the lab's storage\n"
+    "STORAGE     the same recording's folder of video: here, or its copy on the lab's storage\n"
     "--settings  a settings file, as xgaze-track takes it. Left out: the settings the recording was made with\n"
     "\n"
     "Every image is read again from the video, and from the pixels kept around P1 and P4 where no video was. The result goes to\n"

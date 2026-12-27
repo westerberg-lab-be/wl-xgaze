@@ -22,6 +22,14 @@ restart, and the console's link. It is a CMake project of its own, `wl_xcore`, w
 **Welfare item 1.** The rules of the restart are now `xcore/include/xcore/restarter.hpp` and `xcore/src/restarter.cpp`, moved unchanged (the
 PI, 2026-12-19). `src/xgaze_run.cpp`, which uses them, was not touched. The review is still the PI's, and still to come, before any animal.
 
+**`Space` was changed on 2026-12-27** (Task 13a of version 2 of the files), before wl-xspectator used it; wl-xarcade does not. Each drive is judged by its own room: video by `storage_bytes`, patches and the
+outline by `session_bytes`, or all by `storage_bytes` with `one_drive`.
+- `calls_for` is gone. `allows()` answers for video, how it is kept, patches and the outline, each by itself (`StillKept`).
+- Two numbers, each with its warning: `video_hours(keep)` and `video_low()`, until video would stop; `session_hours()` and `session_low()`, until rows are lost. `hours_left(keep)` is the lesser, as before.
+- `SpaceState` is one word for a summary, from `state()`, now a function. Its numbers are no order: never compare it with `<` or `>=`.
+- `Needs::outline` and `SpaceLimits::outline_hours` have their places; the first is 0 until the outline is written.
+- What needs nothing (0 bytes a second) lasts for ever, infinity, and is never given up. **Several video drives have a `Space` each**, with the same `session_bytes` and the rows' whole need in all; the header says how.
+
 ## Using it
 ```cmake
 add_subdirectory(xcore)  # or FetchContent with SOURCE_SUBDIR xcore
@@ -42,7 +50,7 @@ Under `xcore/include/xcore/`:
 | | The back ends: `Faults` (with `broken_every`), `SimCamera`, `FileCamera`, `PushCamera`; and `Descriptor` |
 | `clock.hpp` | `TimeMessage`, `pack`, `unpack_time`, `RigTime`, `TimeMap`, `ClockPair`, `TimeExchange`, `TimeAsker`, `NewestMap`, `RigClock`, `middle_of`, `CameraClock`, `Onward`, `kNoError`, `kNoClock` |
 | `lab_clock.hpp` | `LabTime`, `LabClock`, `lab_time`, `LabClockState`, `lab_clock_state` |
-| `space.hpp` | `Keep`, `SpaceLimits`, `SpaceState`, `Space`, `room_in` |
+| `space.hpp` | `Keep`, `SpaceLimits`, `StillKept`, `both`, `SpaceState`, `Space`, `room_in` |
 | `restarter.hpp` | `Restarter` (**welfare item 1**) |
 | `control_socket.hpp` | `ConsoleSocket`. Needs `xcore::cppzmq` |
 | `control_asked.hpp` | `Json`, `No`, `Asked`, `answer_to_nobody`, `request_in`, `packed`, `in_quotes`, `valid_utf8`, `short_`. Needs `xcore::json` |
