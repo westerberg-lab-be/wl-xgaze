@@ -7,12 +7,14 @@
     for one in files.recordings("SESSION/xgaze", storage): ...        # each of them, in order
     session = files.whole("SESSION/xgaze", storage)                   # or all as one
     print(session.gaps)                                               # and where it has nothing
+    for left, right in one.pairs(): ...                               # the rows of one trigger's two images, only where that is proven
 
 The columns come from `live.json`, not from this file, and nothing here changes a recording. Video that `xgaze-copy` has packed
 is read as if it were not; `storage` is then where the lab's storage is here."""
 
 from __future__ import annotations
 
+import codecs
 import json
 import math
 import os
@@ -43,6 +45,23 @@ DOUBTED_NS = 1_000_000_000
 #: How long before the end of a recording that nobody closed the line of an incomplete image (`image_incomplete`) may not be written yet:
 #: it is due a second after the image, and may wait 2 s more in the recorder.
 OWED_S = 3
+
+#: The additions that this reader knows (`Session.revision`), and every event that they can have; `tests/test_files.py` holds it to the page and to the
+#: programs. **A name that is not here is a damaged one** where no sum says otherwise and the recording's revision is no higher: an event more gets its name here.
+REVISION = 1
+EVENTS = frozenset("""
+    absent audit automatic box_run camera_clock_set camera_lost camera_set camera_temperature cameras_apart cannot_write closed closed_by condensed
+    console_silent exchanges_lost eye_box eye_moved eyes_compared fault_over image_incomplete image_soft images_dropped lab_clock lamp_dim
+    lamp_dim_band lamp_level measurements_low motors no_row not_noted not_taken_up notes_lost opened opened_by p1_dim p1_too_dim p1_two patches_lost
+    patches_stopped pc_temperature pulses_judged refused restarted rows_lost run session_over space_low trigger_unsure video_lost video_stopped
+    video_unfinished worse_since_change writing_again
+    """.split())
+#: The events that can take a proof back. **No event is ever to have a name one byte from one of these:** it counts as a damaged one, at any revision.
+_TAKING_BACK = (b"eyes_compared", b"pulses_judged", b"notes_lost")
+#: A key that one event alone has, and none may ever have besides: in a line of another it is the rest of a second line, whose front is gone.
+_OWN_KEYS = {"off": "pulses_judged", "suspected_triggers": "eyes_compared"}
+#: No true pulse is further from its row's than the eye box can count (u32).
+FURTHEST_OFF = 0xFFFFFFFF
 
 _IMAGE_HEADER_V1 = [
     ("magic", "S4"), ("version", "<u2"), ("eye", "u1"), ("barcode", "u1"), ("frame", "<u8"), ("pulse", "<u8"),
@@ -175,6 +194,128 @@ def _pieces(path: Path) -> Iterator[bytes]:
     with path.open("rb") as file:
         while piece := file.read(1 << 24):
             yield piece
+
+
+@dataclass(frozen=True)
+class Compared:
+    """How the two eyes stand to each other from one row on, as a line `eyes_compared` says it. **Only `together` and `apart` are proven**;
+    `suspected_*` is a hint, and nothing may go by it."""
+
+    state: str  #: "together", "apart" or "not known"
+    behind: str | None = None  #: apart: "left" or "right", whose image in one row is of the later trigger,
+    triggers: int | None = None  #: by so many; 0 together
+    by: str | None = None  #: what proved it: "barcode" or "box"
+    suspected_behind: str | None = None
+    suspected_triggers: int | None = None
+    why: str = ""
+    first: int | None = None  #: the first pulse it holds for; None where no line holds
+
+
+@dataclass(frozen=True)
+class _Lines:
+    """What `events.jsonl` proves of the two eyes in one recording. In each, None stands for every count."""
+
+    of: dict[int, list[Compared]]  #: `eyes_compared` by count, by the pulse they hold from; of those from one pulse, the last in the file alone
+    judged: dict[int, list[dict]]  #: `pulses_judged` by count, in the file's order
+    dark: dict[int | None, str]  #: counts of which nothing is known, and why
+    unproved: set[int | None]  #: counts of which no image is proven, for a line `pulses_judged` cannot be, or was cut
+    refused: dict[int | None, list[str]]  #: counts whose lines `eyes_compared` cannot be, and what is wrong with each; None is the whole recording
+    wrong: list[str]  #: what else cannot be
+
+
+def _cannot_be(line: dict) -> str:
+    """Why a line `eyes_compared` cannot be, or nothing (the contract's page, "Whether the two eyes stand on one trigger")."""
+    state = line.get("state")
+    for name, known in (("state", ("together", "apart", "not known")), ("behind", ("left", "right", None)), ("by", ("barcode", "box", None))):
+        if line.get(name) not in known:
+            return f"{name} {json.dumps(line.get(name))} is not known here"
+    triggers, whole = line.get("triggers"), type(line.get("triggers")) is int  # no `true`, and no 1.0
+    fits = {"triggers": triggers is None if state == "not known" else whole and (triggers >= 1 if state == "apart" else triggers == 0),
+            "behind": (line.get("behind") is not None) == (state == "apart"), "by": (line.get("by") is not None) == (state != "not known")}
+    if state != "not known":  # a hint stands only where nothing is proven
+        fits |= {name: line.get(name) is None for name in ("suspected_behind", "suspected_triggers")}
+    for name, good in fits.items():
+        if not good:
+            return f"{state}, and {name} is {json.dumps(line.get(name))}"
+    return "" if type(line.get("first")) is int else f"first is {json.dumps(line.get('first'))}"
+
+
+def _cannot_be_judged(line: dict) -> str:
+    """Why a line `pulses_judged` cannot be, or nothing (the page, "Whether an image's pulse is proved")."""
+    for name, known in (("eye", ("left", "right")), ("state", ("right", "wrong", "not known"))):
+        if line.get(name) not in known:
+            return f"{name} {json.dumps(line.get(name))} is not known here"
+    first, last, off, state = (line.get(name) for name in ("first", "last", "off", "state"))
+    for name in ("first", "last"):
+        if type(line.get(name)) is not int:
+            return f"{name} is {json.dumps(line.get(name))}"
+    if last < first:
+        return f"last is {last}, before first, {first}"
+    fits = type(off) is int and 0 < abs(off) <= FURTHEST_OFF if state == "wrong" else off is None
+    return "" if fits else f"{state}, and off is {json.dumps(off)}"
+
+
+def _object_of(text: bytes) -> dict | None:
+    """The JSON object of a line, if it is one that names its event."""
+    try:
+        line = json.loads(text)
+    except ValueError:
+        return None
+    return line if isinstance(line, dict) and isinstance(line.get("event"), str) else None
+
+
+#: What can be missing where a JSON text was cut: the rest of a string, of an escape in it, of a number or a word, and a key's value.
+_REST_OF_A_STRING = [rest + end for rest in ("", "n", "0", "00", "000", "0000") for end in ('"', '":0')]
+_REST_OF_ANOTHER = ["", "0", ":0", '"":0', "rue", "ue", "alse", "lse", "se", "e", "ull", "ll", "l"]
+
+
+def _is_front(text: bytes) -> bool:
+    """Whether that can be the beginning of one JSON object, cut before its end, as a killed program leaves its last line. Two lines in one, zeros or any
+    other control character, and broken text are none. It is one if some rest makes it whole."""
+    try:
+        reads = codecs.getincrementaldecoder("utf-8")()
+        said = reads.decode(text)
+        said += "\u00b5" if reads.getstate()[0] else ""  # a letter that was cut is no broken one: any other stands for it
+    except UnicodeDecodeError:
+        return False
+    if not said.startswith("{") or any(letter < " " for letter in said):
+        return False
+    ends, quoted = [], False
+    for one in re.finditer(r'\\.|["{}\[\]]', said):
+        if one[0] == '"':
+            quoted = not quoted
+        elif not quoted and one[0] in "{[":
+            ends.append("}" if one[0] == "{" else "]")
+        elif not quoted and one[0] in "}]" and (not ends or ends.pop() != one[0]):
+            return False
+    return bool(ends) and any(_is_json(said + rest + "".join(ends[::-1])) for rest in (_REST_OF_A_STRING if quoted else _REST_OF_ANOTHER))
+
+
+def _is_json(text: str) -> bool:
+    def refuse(name):
+        raise ValueError(f"{name} is no JSON")
+
+    try:
+        json.loads(text, parse_constant=refuse)
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
+def _event_in(text: bytes) -> bytes | None:
+    """The name of a line's event as it stands in the file, if it is whole."""
+    name = re.search(rb'"event"\s*:\s*"([^"]*)"', text)
+    return name[1] if name else None
+
+
+def _is_two(event: str | None, text: bytes) -> bool:
+    """Whether that line has a key that only another event has, so that it is two lines whose line break was lost."""
+    return any(its != event and re.search(rb'"%s"\s*:' % key.encode(), text) for key, its in _OWN_KEYS.items())
+
+
+def _is_nearly(name: bytes | None) -> bool:
+    """Whether that is, but for one byte, the name of an event that can say that something is proven no longer."""
+    return name is not None and any(len(name) == len(one) and sum(a != b for a, b in zip(name, one, strict=True)) == 1 for one in _TAKING_BACK)
 
 
 def dtype_of(described: dict) -> np.dtype:
@@ -569,12 +710,173 @@ class Session:
         step = np.where(restarts[1:] == restarts[:-1], pulse[1:] - pulse[:-1], 1)
         return np.r_[0, step.cumsum()][: len(pulse)]
 
+    # Whether the two eyes stand on one trigger --------------------------------------------------------
+
+    @cached_property
+    def _compared(self) -> _Lines:
+        """Read from the file itself, for a line that is lost or cannot be read counts here: it may have said that what was proven holds no longer."""
+        restarts, pulse, closed = self.rows["restarts"], self.rows["pulse"], self.about["closed"]
+        begins = {int(restarts[at]): int(pulse[at]) for at in np.unique(restarts, return_index=True)[1]}
+        rows_gone = closed is None or closed.get("rows_lost") != 0  # there may have been a count after the last row
+        path = self.folder / "events.jsonl"
+        texts = path.read_bytes().split(b"\n") if path.is_file() else [b""]
+        of: dict[int, dict[int, Compared]] = {}
+        out = _Lines({}, {}, {}, set(), {}, [])
+        if type(self.revision) is not int or self.revision < 1:  # nobody can say then which events it may have
+            out.refused[None] = [f"live.json: revision is {json.dumps(self.revision)}, and it is a whole number from 1 on. No two eyes are paired"]
+            return out
+        known = self.revision <= REVISION  # then so is every event that it can have
+        if closed is not None:
+            if _sum_differs(path, closed.get("events.jsonl") or {"bytes": None}):
+                out.dark[None] = "events.jsonl is not as it was written, and a line that is lost or damaged may have said how the two eyes stand here"
+            elif type(closed.get("notes_lost")) is not int or closed["notes_lost"] != 0:
+                out.dark[None] = "events were lost while recording, and one may have said how the two eyes stand here"
+        for number, text in enumerate(texts, 1):
+            if not text and number == len(texts):
+                break
+            line, at = _object_of(text), f"events.jsonl, line {number}"
+            unread = f"{at}, cannot be read, and may have said how the two eyes stand here"
+            if line is None:
+                if closed is not None or number < len(texts) or not _is_front(text):
+                    out.dark.setdefault(None, unread)
+                else:
+                    self._read_cut(text, unread, known, of, out)
+                continue
+            event = line["event"]
+            if event == "notes_lost":
+                out.dark.setdefault(None, f"{at}: events were lost while recording, and one may have said how the two eyes stand here")
+            elif closed is None and _is_two(event, text):
+                out.dark.setdefault(None, unread)
+                out.wrong.append(f"{at}: two lines in one: it has a key that no event {json.dumps(event)} has, so nothing is proven of the two eyes")
+            elif event not in EVENTS and closed is None and (known or _is_nearly(_event_in(text))):
+                out.dark.setdefault(None, unread)
+                how = (f"no program of revision {self.revision} writes an event {json.dumps(event)}" if known
+                       else f"the event {json.dumps(event)} is one byte from a known one")
+                out.wrong.append(f"{at}: {how}: damaged, so nothing is proven of the two eyes")
+            if event not in ("eyes_compared", "pulses_judged"):
+                continue
+            count, eyes = line.get("restarts"), event == "eyes_compared"
+            whole, what = None, ""
+            if type(count) is not int:
+                what = f"it does not say which count it is about: restarts is {json.dumps(count)}"
+            elif count not in begins:
+                if rows_gone and count > max(begins, default=-1):
+                    continue  # that count's first row was never written
+                what = f"it is about count {count}, which the recording does not have"
+            elif eyes and type(line.get("first")) is int and line["first"] < begins[count]:
+                what = f"first is {line['first']}, before count {count}'s first row, {begins[count]}"
+            else:
+                whole, what = count, _cannot_be(line) if eyes else _cannot_be_judged(line)
+            if what and eyes:
+                whose = "The recording" if whole is None else f"Count {whole}"
+                out.refused.setdefault(whole, []).append(f"{at}: eyes_compared cannot be read: {what}. {whose} is refused")
+            elif what:
+                whose = "the recording" if whole is None else f"count {whole}"
+                out.unproved.add(whole)
+                out.wrong.append(f"{at}: pulses_judged cannot be read: {what}. No image of {whose} is proven")
+            elif eyes:
+                of.setdefault(count, {})[line["first"]] = Compared(
+                    line["state"], *(line.get(name) for name in ("behind", "triggers", "by", "suspected_behind", "suspected_triggers")), line.get("why") or "",
+                    line["first"])
+            else:
+                out.judged.setdefault(count, []).append(line)
+        out.of.update({count: [lines[first] for first in sorted(lines)] for count, lines in of.items()})
+        return out
+
+    @staticmethod
+    def _read_cut(text: bytes, unread: str, known: bool, of: dict[int, dict[int, Compared]], out: _Lines) -> None:
+        """What the last line of a killed recording may have said, by its front, which is as it was written."""
+        name = _event_in(text)
+        event = name.decode("utf-8", "replace") if name is not None else None
+        # A number counts only with what comes after it: its digits may have gone on.
+        count, first = (int(found[1]) if (found := re.search(rb'"%s"\s*:\s*(\d+)\s*[,}]' % key, text)) else None for key in (b"restarts", b"first"))
+        if _is_two(event, text):
+            out.dark.setdefault(None, unread)
+        elif event == "pulses_judged":
+            out.unproved.add(count)
+        elif event == "eyes_compared" and count is not None and first is not None:
+            of.setdefault(count, {})[first] = Compared("not known", why=unread, first=first)
+        elif event == "eyes_compared":
+            out.dark.setdefault(count, unread)
+        elif event in (None, "notes_lost") or (event not in EVENTS and (known or _is_nearly(name))):
+            out.dark.setdefault(None, unread)
+
+    def eyes(self, restarts: int, pulse: int) -> Compared:
+        """How the two eyes stand to each other in that row: by the last line of its count with the greatest `first` at or below its pulse. **`not known`
+        where no line says**, and where one that was lost or cannot be read may have. It is the first of the two proofs that a pair needs (`pairs`).
+        Raises `FormatError` where the count's lines, or the recording's, cannot be."""
+        lines = self._compared
+        for about in (None, int(restarts)):
+            if about in lines.refused:
+                raise FormatError(f"{self.folder}: {lines.refused[about][0]}")
+        for about in (None, int(restarts)):
+            if about in lines.dark:
+                return Compared("not known", why=lines.dark[about])
+        hold = [one for one in lines.of.get(int(restarts), ()) if one.first <= int(pulse)]
+        return hold[-1] if hold else Compared("not known")
+
+    def pairs(self) -> Iterator[tuple[int, int]]:
+        """Each trigger that both eyes have an image of, where it is proven which images those are: the left image's row and the right one's, as places in
+        `rows`. Together they are one row, and apart by k, row `p + k` of the eye that is not behind and row `p` of the one behind.
+
+        **It takes two proofs that do not rest on each other:** the line that holds (`eyes`), and each image's own (`in_doubt`, and `pulses_judged` over it),
+        which must come to the same pulse. So a line that took an answer back and was lost leaves no wrong pair whose images were in doubt.
+
+        **Nothing where it is `not known`, whatever is suspected**, and nothing over the end of a stretch: the next one is placed by its own proof. Nothing
+        either of a count whose lines, or whose pulses, cannot be: `check` names it. Raises `FormatError` where that is the whole recording."""
+        if None in self._compared.refused:
+            raise FormatError(f"{self.folder}: {self._compared.refused[None][0]}")
+        for left, right, agree in self._by_the_lines():
+            yield from zip(left[agree].tolist(), right[agree].tolist(), strict=True)
+
+    def _by_the_lines(self) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+        """For each stretch, the rows of the pairs whose images are both proven, and whether those proofs come to one pulse too."""
+        lines, rows = self._compared, self.rows
+        if None in lines.dark or None in lines.unproved:
+            return
+        for count in sorted(lines.of):
+            if count in lines.refused or count in lines.dark or count in lines.unproved:
+                continue
+            at = np.flatnonzero(rows["restarts"] == count)
+            pulse = rows["pulse"][at].astype(np.int64)
+            if not len(at) or (np.diff(pulse) <= 0).any():
+                continue
+            proven, true = self._proven(count, at, pulse)
+            last = int(pulse[-1])
+            begin = [int(np.searchsorted(pulse, one.first)) if one.first <= last else len(at) for one in lines.of[count]]
+            for one, start, end in zip(lines.of[count], begin, [*begin[1:], len(at)], strict=True):
+                if one.state == "not known" or start == end or (shift := one.triggers) > last:
+                    continue
+                stretch = pulse[start:end]
+                other = np.searchsorted(stretch, stretch + shift)  # the row of the eye not behind, for each row of the one behind
+                here = np.flatnonzero(other < len(stretch))
+                here = here[stretch[other[here]] == stretch[here] + shift]
+                left, right = start + here, start + other[here]
+                if one.behind == "right":
+                    left, right = right, left
+                both = proven["left"][left] & proven["right"][right]
+                left, right = left[both], right[both]
+                yield at[left], at[right], true["left"][left] == true["right"][right]
+
+    def _proven(self, count: int, at: np.ndarray, pulse: np.ndarray) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+        """By eye, for the rows `at` of a count: whether its image's pulse is proven, and which it is. The last line that covers a row wins over its `in_doubt`."""
+        proven, true, last = {}, {}, int(pulse[-1])
+        for eye in ("left", "right"):
+            sure = (self.rows[f"{eye}_in_doubt"][at] == 0) & (self.about.get("pulse_from") == "box")
+            off = np.zeros(len(at), np.int64)
+            for line in self._compared.judged.get(count, ()):
+                if line["eye"] == eye and line["first"] <= last and line["last"] >= 0:
+                    stretch = slice(np.searchsorted(pulse, max(line["first"], 0)), np.searchsorted(pulse, min(line["last"], last), "right"))
+                    sure[stretch], off[stretch] = line["state"] != "not known", line.get("off") or 0
+            proven[eye], true[eye] = sure & (self.rows[f"{eye}_came"][at] == 1), pulse + off
+        return proven, true
+
     # What is wrong -------------------------------------------------------------------------------------
 
     def check(self) -> list[str]:
         """Everything that is missing, cut or damaged, in words; an empty list for a whole recording. It reads
         every byte, the video's too. Without `storage` it says that video was not looked at."""
-        wrong = [*self._check_session(), *self._check_rows(), *self._check_losses(), *self._check_patches()]
+        wrong = [*self._check_session(), *self._check_rows(), *self._check_losses(), *self._check_patches(), *self._check_compared()]
         if self.storage is None:
             root = self.about["storage"]["root"]
             return [*wrong, f"video: not looked at, for it was not said where the storage root {root!r} is"]
@@ -686,7 +988,30 @@ class Session:
                 wrong.append("video: never finished, though the rows were closed: its drive, or the program, stopped first")
             else:
                 lost |= {f"images of the video, {eye} eye": count for eye, count in closed["images_lost"].items() if count}
-        return wrong + [f"lost while recording: {count} {what}" for what, count in lost.items()]
+        closed, notes = self.about["closed"], names["notes_lost"]
+        if closed is not None:
+            if type(closed.get("notes_lost")) is not int:
+                return [*wrong, *self._said_lost(lost), "live.json: closed does not say how many events were lost (notes_lost)"]
+            if closed["notes_lost"] > lost.get(notes, 0):  # the last ones had no line any more
+                lost[notes] = closed["notes_lost"]
+        return [*wrong, *self._said_lost(lost)]
+
+    @staticmethod
+    def _said_lost(lost: dict[str, int]) -> list[str]:
+        return [f"lost while recording: {count} {what}" for what, count in lost.items()]
+
+    def _check_compared(self) -> list[str]:
+        """The lines on how the two eyes stand to each other, and on whose pulse is proven, that cannot be; and where the two contradict each other."""
+        lines = self._compared
+        wrong = [*(what for whats in lines.refused.values() for what in whats), *lines.wrong]
+        if None in lines.refused:
+            return wrong
+        against = [(int(left[~agree][0]), int(right[~agree][0]), int((~agree).sum())) for left, right, agree in self._by_the_lines() if not agree.all()]
+        if against:
+            left, right, _ = against[0]
+            wrong.append(f"events.jsonl: eyes_compared and what is proven of each image contradict each other, in {sum(n for *_, n in against)} pairs, "
+                         f"first of rows {left} (left) and {right} (right). None of them is a pair")
+        return wrong
 
     def _check_copying(self) -> list[str]:
         wrong, copied = [], self._stored.get("copied")

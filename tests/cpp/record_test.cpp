@@ -170,6 +170,7 @@ TEST(Recorder, the_caller_goes_on_though_every_writer_stands_still) {
   gate.open();
   EXPECT_TRUE(rig.end());
   const auto counts = rig.recorder.counts();
+  EXPECT_EQ(nlohmann::json::parse(text(folder.session() / "live.json")).at("closed").at("notes_lost"), counts.notes_lost);
   for (const auto& eye : counts.eyes) EXPECT_EQ(eye.images + eye.lost, kPulses) << "every image is in the video or counted";
   const std::string events = text(folder.session() / "events.jsonl");
   for (const char* said : {"\"video_lost\"", "\"not_noted\"", "\"notes_lost\"", "\"exchanges_lost\""}) {
@@ -397,6 +398,85 @@ TEST(Recorder, what_waits_far_ahead_goes_before_a_count_that_starts_over) {
   EXPECT_EQ(rows.at(5000, "pulse"), 5000U);
   EXPECT_EQ(rows.at(5000, "left_came"), 1U);
   for (std::size_t k = 0; k < rows.size(); ++k) ASSERT_EQ(rows.at(k, "restarts"), k > 5000) << k;
+}
+
+/// The lines of events.jsonl that say how the two eyes stand to each other.
+std::vector<nlohmann::json> compared(const Folder& folder) {
+  std::vector<nlohmann::json> out;
+  std::istringstream lines(text(folder.session() / "events.jsonl"));
+  for (std::string line; std::getline(lines, line);) {
+    nlohmann::json one = nlohmann::json::parse(line);
+    if (one.at("event") == "eyes_compared") out.push_back(std::move(one));
+  }
+  return out;
+}
+
+/// Nothing here can prove that the two eyes stand on one trigger, so each count says from its first row on that it is not known: the first
+/// one, one that starts over, and one of a single row. The first row is the one in the file, though an image before it was told of later.
+TEST(Recorder, a_count_begins_not_known) {
+  const Folder folder;
+  Rig rig(folder);
+  const Words tell{rig.recorder};
+  tell.came(Eye::right, 105, {0, 11});
+  tell.came(Eye::left, 103, {0, 11});
+  for (std::uint64_t p = 106; p < 1000; ++p) tell.came(Eye::left, p, {0, 11}), tell.came(Eye::right, p, {0, 11});
+  tell.came(Eye::left, 7, {1, 12});
+  for (std::uint64_t p = 0; p < 1000; ++p) tell.came(Eye::right, p, {2, 13}), tell.sample(p, {2, p < 500 ? 13U : 14U});  // another run is no other count
+  ASSERT_TRUE(rig.end());
+  const RowsOnDisk rows(folder.session());
+  const auto lines = compared(folder);
+  ASSERT_EQ(lines.size(), 3U);
+  const std::array<std::uint64_t, 3> first{103, 7, 0};
+  for (std::size_t count = 0; count < 3; ++count) {
+    const nlohmann::json& line = lines[count];
+    EXPECT_EQ(line.at("restarts"), count);
+    EXPECT_EQ(line.at("first"), first[count]);
+    EXPECT_EQ(line.at("run"), 11 + count);
+    EXPECT_EQ(line.at("state"), "not known");
+    for (const char* none : {"behind", "triggers", "by", "suspected_behind", "suspected_triggers"}) EXPECT_TRUE(line.at(none).is_null()) << none;
+    EXPECT_NE(line.at("why").get<std::string>().find("nothing here can prove"), std::string::npos);
+    std::size_t row = 0;
+    while (row < rows.size() && rows.at(row, "restarts") != count) ++row;
+    ASSERT_LT(row, rows.size());
+    EXPECT_EQ(rows.at(row, "pulse"), first[count]) << "the first row in the file";
+  }
+}
+
+/// A line about a count that has no row would have a reader refuse the whole recording: a count whose rows a full disk took has none, and one
+/// that lost only its first rows begins at the first row there is.
+TEST(Recorder, a_count_whose_first_rows_were_lost_begins_at_the_first_there_is) {
+  const Folder folder;
+  RecordLimits limits = roomy();
+  limits.retry_s = 0.01;
+  const FullDisk disk(100'000);
+  Rig rig(folder, limits);
+  const Words tell{rig.recorder};
+  const auto images = [&](std::uint64_t from, std::uint64_t to, Recorder::Counting counting) {
+    for (std::uint64_t p = from; p < to; ++p) {
+      if (p % 2000 == 0) std::this_thread::sleep_for(10ms);  // the words on the way have less room than the rows
+      tell.came(Eye::left, p, counting);
+    }
+  };
+  // 100,000 bytes are on the drive and 16 MiB wait in memory: 38,357 rows of 440 bytes. All after them are lost, until there is room.
+  images(0, 45'000, {0, 1});
+  images(0, 500, {1, 2});
+  images(0, 500, {2, 3});
+  ASSERT_TRUE(comes([&] { return rig.recorder.counts().rows_lost > 45'500 - 38'357; })) << rig.recorder.counts().rows_lost;
+  disk.room();
+  ASSERT_TRUE(comes([&] { return rig.recorder.trouble().empty(); }));
+  images(500, 2000, {2, 3});
+  rig.end();
+  const RowsOnDisk rows(folder.session());
+  std::vector<std::pair<std::uint64_t, std::uint64_t>> begins, said;
+  for (std::size_t row = 0; row < rows.size(); ++row) {
+    const std::uint64_t count = rows.at(row, "restarts");
+    if (begins.empty() || begins.back().first != count) begins.emplace_back(count, rows.at(row, "pulse"));
+  }
+  for (const auto& line : compared(folder)) said.emplace_back(line.at("restarts"), line.at("first"));
+  EXPECT_EQ(said, begins);
+  ASSERT_EQ(begins.size(), 2U);
+  EXPECT_EQ(begins[1].first, 2U) << "the count between lost every row";
+  EXPECT_GT(begins[1].second, 0U);
 }
 
 TEST(Recorder, every_exchange_of_times_is_kept_from_a_thread_of_its_own) {
@@ -992,6 +1072,8 @@ TEST(Recorder, a_word_too_long_for_its_place_is_refused_and_counted) {
   EXPECT_FALSE(rig.recorder.setting("x", Eye::left, "1", std::string(201, '1'), "a test"));
   EXPECT_EQ(rig.recorder.counts().notes_lost, 3U);
   EXPECT_TRUE(rig.end());
+  // A reader goes by this number: a line that is lost may have said that what was proven of the two eyes holds no longer.
+  EXPECT_EQ(nlohmann::json::parse(text(folder.session() / "live.json")).at("closed").at("notes_lost"), 3);
   EXPECT_FALSE(rig.recorder.event({.event = "after the end"}));
 }
 

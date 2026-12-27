@@ -179,6 +179,27 @@ def sample_of(row) -> live.Sample:
                        Barcode(row["barcode"].item()), live.Flag(row["sample_flags"].item()), *eyes)
 
 
+def compared(first: int, state: str = "not known", behind: str | None = None, triggers: int | None = None, by: str | None = None, *, restarts: int = 0,
+             **more) -> dict:
+    """A line `eyes_compared`, as the contract's page has it, written by hand: nothing of ours can prove how two eyes stand before the eye box."""
+    return {"lab_ns": 1, "run": 1, "pulse": first, "event": "eyes_compared", "restarts": restarts, "first": first, "state": state, "behind": behind,
+            "triggers": triggers, "by": by, "suspected_behind": None, "suspected_triggers": None, "why": "written by hand", **more}
+
+
+def together(first: int, **more) -> dict:
+    return compared(first, "together", None, 0, "box", **more)
+
+
+def apart(first: int, behind: str, triggers: int, **more) -> dict:
+    return compared(first, "apart", behind, triggers, "box", **more)
+
+
+def judged(eye: str, first: int, last: int, state: str = "right", off: int | None = None, *, restarts: int = 0, **more) -> dict:
+    """A line `pulses_judged`, by hand too."""
+    return {"lab_ns": 1, "run": 1, "pulse": last, "event": "pulses_judged", "eye": eye, "restarts": restarts, "first": first, "last": last, "state": state,
+            "off": off, "why": "written by hand", **more}
+
+
 def alone(message: live.Message, sample: live.Sample) -> bytes:
     return live.pack(replace(message, samples=(sample,)))
 

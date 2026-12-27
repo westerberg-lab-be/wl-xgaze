@@ -123,9 +123,19 @@ Every event also has `lab_ns`, `run` and `pulse`, as in version 1. Here they say
 
 | `state` | Pair the two eyes? |
 |---|---|
-| `together` | Yes, row by row |
-| `apart` | Yes, shifted by `triggers` (§2) |
+| `together` | Yes, row by row, where each image is proven too (below) |
+| `apart` | Yes, shifted by `triggers` (§2), where each image is proven too |
 | `not known` | No, and never shift by `suspected_triggers`. Each eye is good by itself |
+
+**[new 2026-12-27] A pair needs two proofs, neither of which rests on the other.** A line that takes an answer back can be lost, damaged, or never written, since the program was killed. A reader that went by this event alone would then pair on, wrongly and without a sign. So:
+
+1. The line that holds says `together` or `apart`, as above.
+2. Each of the two images is itself proven: the last `pulses_judged` that covers its row says `right` or `wrong`, or none covers it, `pulse_from` is `box` and its `in_doubt` is 0 (§22). A `not known` that covers it takes the proof back. By `off`, the two must come to the same pulse. If not, there is no pair, and the reader's check says so.
+3. Nothing is proven in the whole recording where `events.jsonl` does not match its sum in `closed`, where a `notes_lost` stands or `closed.notes_lost` is not 0 (new, beside `rows_lost`), or where a line cannot be read. Only the cut last line of a killed recording is judged by what its front says, and only if it can be the front of one JSON object: after a power cut there can be zeros behind it, or the rest of another line.
+4. In a killed recording, which has no sum, an event whose name nobody knows counts as a damaged line, unless the recording's `revision` is higher than the reader knows. In a closed one the sum shows that nothing is damaged, and it is passed over (§9).
+   At any revision, a name one byte from `eyes_compared`, `pulses_judged` or `notes_lost` counts as damaged, and so does another event's line with the key `off` or `suspected_triggers`: two lines run together. **So no later event may have such a name or such a key.**
+
+[The page](../../contracts/xgaze-files.md#whether-the-two-eyes-stand-on-one-trigger) has it whole, with what no reader can find.
 
 **Which line holds for a row.** Take the lines of its count whose `first` is at or below its `pulse`. Of these, take the ones with the greatest `first`. Of these, the last in the file is the answer. **If there is no such line, the answer is "not known".** The reader is wl-xpreproc, which pairs the eyes by it.
 
@@ -248,6 +258,8 @@ The lines are those of case 1. This is recording 2, so its `restarts` is 0. The 
 ### 4.6 Comparing the two barcodes all the time
 
 **[new 2026-12-25] Put off, not dropped (wl-xsavefile agrees, 2026-12-25).** The planned cameras do not read the barcode's line, and the eye box proves each image's pulse. So nothing would ever feed this rule. It is built if a camera comes that reads the line. The event `eyes_compared` stays with all its fields, and so does its reader. Without the box the state is `not known` throughout; with it, `by` is `box` (§22). The value `barcode` stays allowed.
+
+**[new 2026-12-27] A barcode alone pairs nothing** (§4.3): without a box `in_doubt` is 255. Whoever builds this rule writes `pulses_judged` lines beside `eyes_compared`, each with the `first` and the `last` row that the barcode has proven so far. The proof then ends where the last line says, and a kill or a lost line can only make it shorter. The format has all of that, so no version 3 is needed.
 
 **Why.** wl-xpreproc ran this repository's `src/trigger_match.hpp` on made-up faults and found that an eye can slip while the matcher says "matched" and writes nothing. Run again here on this branch, its heavy mix of faults (400 sessions of 1,500 triggers, SIMULATED) gave 15 such slips. The fault rates are far above anything real. So this shows what can happen, not how often. Two patterns, one eye each:
 
@@ -416,6 +428,9 @@ Its reader is wl-xpreproc, as a note. Its own check by barcode does not need it.
 | `format` or `version` other than `xgaze-files` 2, also `xeyes-files` 1 | Refuse the recording |
 | `DONE` whose `system` is not `xgaze`, or a session folder not named `xgaze` | Refuse the session |
 | `eyes_compared` with an unknown `state`, `behind` or `by` | Refuse the count |
+| **[new 2026-12-27]** `pulses_judged` that cannot be: an unknown `eye` or `state`, `last` before `first`, an `off` that does not fit | No image of the count is proven, so no pairs in it |
+| **[new 2026-12-27]** `eyes_compared` and what is proven of the images disagree | No pair there, and the check says so |
+| **[new 2026-12-27]** Events lost, or an events file that is not whole | Nothing is proven in the recording (§4.3) |
 | `eyes_compared` that contradicts itself: `apart` without `behind` or with `triggers` below 1; `together` with `triggers` other than 0; either of them without `by`, or with a `suspected_` field; `not known` with `behind`, `triggers` or `by` | Refuse the count |
 | `eyes_compared` for a count the recording does not have, or with a `first` before that count's first row | Refuse the recording |
 | `time_of` above 2, or one that names an eye whose `came` is 0 | Refuse the piece |
@@ -1078,7 +1093,7 @@ Whether it was proved later cannot stand in the row, which is written by then. T
 {"event":"eyes_compared","restarts":0,"first":1011,"state":"together","behind":null,"triggers":0,"by":"box"}
 ```
 
-Both ways of pairing give the same. By `off`: the right eye's image in row 1000 is of pulse 1001, and so belongs with the left eye's in row 1001. By §2: with the right eye behind by 1, trigger 1001 is in row 1000 + 1 of the left eye and in row 1000 of the right. Row 1010 lies in the `apart` stretch and has no right image, so nothing is paired there. **A reader uses one of the two, never both on top of each other.** `eyes_compared` is enough to pair the eyes. `pulses_judged` also says which of the two moved, and so gives each its time.
+Both ways of pairing give the same. By `off`: the right eye's image in row 1000 is of pulse 1001, and so belongs with the left eye's in row 1001. By §2: with the right eye behind by 1, trigger 1001 is in row 1000 + 1 of the left eye and in row 1000 of the right. Row 1010 lies in the `apart` stretch and has no right image, so nothing is paired there. **A reader shifts once, by `eyes_compared`, and never by both on top of each other.** [changed 2026-12-27] `eyes_compared` alone is not enough: `in_doubt` and `pulses_judged` must prove each of the two images, and come to the same pulse (§4.3). `pulses_judged` also says which of the two moved, and so gives each its time.
 
 This fits the eye box plan's Task 21: its mark is `in_doubt`, its "whether it was proved later" is `pulses_judged`. One word differs. The task's test says that every row *sent* unproved is marked and no other; here a row whose record had not come when it was written is marked as well, as that plan's Call 14 asks.
 
