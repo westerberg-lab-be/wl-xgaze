@@ -8,6 +8,7 @@ import os
 import random
 import re
 import signal
+import subprocess
 from itertools import pairwise
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import zmq
 import make_golden_control
 import sessions
 from consoles import WHO, Console, Hand, videos, wait_for
+from pictures import program
 
 from wl_xgaze import files
 from wl_xgaze.live import Mark
@@ -549,7 +551,8 @@ def test_the_sessions_end_refused_while_no_tracker_runs(folder, how):
         said = console.no("close", who=WHO, over=True)
         assert said == (
             "wl-xcon's word that the session is over could not be written (xgaze-track says why on xgaze-run's output). The session is closed, and needs no "
-            "close without over. Once what is in the way is put right, say it again with close and over")
+            "close without over. Once what is in the way is put right, say it again with close and over, or, if a tracker runs again by then, with xgaze-track "
+            "--session-over and that session's xgaze folder")
         assert console.state()["recording"] is None and not [w for w in console.state()["warnings"] if "goes on in files of its own" in w]
         assert console.no("close", who=WHO) == "no session is open"
         path.unlink()
@@ -560,6 +563,11 @@ def test_the_sessions_end_refused_while_no_tracker_runs(folder, how):
         wait_for(lambda: console.state().get("running") == "running")
         assert console.state()["recording"] is None
         assert console.no("close", who=WHO) == console.no("close", who=WHO, over=True) == "no session is open"
+        console.opened(f"{name}-next")  # and `over` then ends the session that is open, not the refused one
+        assert console.do("close", who=WHO, over=True)["recording"] == 1 and path.read_text() == "{"
+    path.unlink()  # so the word is written as `xgaze-run` said
+    subprocess.run([program("xgaze-track"), "--session-over", path.parent, "--who", WHO], check=True, capture_output=True)
+    assert json.loads(path.read_text())["who"] == WHO
 
 
 def test_each_recording_tells_of_the_drive_anew(folder):

@@ -1316,8 +1316,8 @@ def test_one_that_changes_after_the_first_look_stops_it(ended, place, tmp_path):
     assert f"video/{description[:-5]}.ximg" in left and (place == "lab video" or left == was)
 
 
-def swapped(ended, folder: Path, place: str, at, session: bool = True) -> tuple[Bench, Path, subprocess.CompletedProcess]:
-    """A run in which that file becomes another version's just before the call of the system that `at` finds in a whole run's trace."""
+def swapped(ended, folder: Path, place: str, at, session: bool = True, becomes: str = "") -> tuple[Bench, Path, subprocess.CompletedProcess]:
+    """A run in which that file becomes another version's, or `becomes`, just before the call of the system that `at` finds in a whole run's trace."""
     def begun(bench: Bench) -> Bench:
         for file in ("session_over.json", "recordings.json"):
             beside(bench, file)
@@ -1334,7 +1334,7 @@ def swapped(ended, folder: Path, place: str, at, session: bool = True) -> tuple[
             "over": session_of(second) / "session_over.json", "recordings": session_of(second) / "recordings.json"}[place]
     kind = {"storage": "storage", "lab": "storage", "live": "files", "over": "session-over", "recordings": "recordings"}.get(place, "video")
     other = folder / "other.json"
-    other.write_text(json.dumps({"format": f"xgaze-{kind}", "version": 3}))
+    other.write_text(becomes or json.dumps({"format": f"xgaze-{kind}", "version": 3}))
     run = second.copy(*more[1], tool="xgaze_copy_tool", XGAZE_AT=at(lines), XGAZE_DO="swap", XGAZE_ONE=path, XGAZE_OTHER=other)
     assert not other.exists(), "too late to test it"
     return second, path, run
@@ -1372,6 +1372,16 @@ def test_an_original_whose_description_changes_while_it_is_copied_stays(ended, t
     bench, path, run = swapped(ended, tmp_path, "video", first_of("/lab/animal/one/2/video/"))
     stopped_by_version_3(bench, path, run)
     assert path.with_suffix(".ximg").exists(), run.stdout
+
+
+@pytest.mark.parametrize("becomes", ["{", '{"format": "xgaze-video", "version": 2, "bytes": 1}'])
+def test_an_original_whose_description_is_damaged_while_it_is_copied_stays(ended, tmp_path, becomes):
+    """It keeps its own video here, and stops nothing else, as one that was damaged before."""
+    bench, path, run = swapped(ended, tmp_path, "video", first_of("/lab/animal/one/2/video/"), becomes=becomes)
+    video = path.with_suffix(".ximg")
+    assert run.returncode == 1 and f"KEPT 2/video/{video.name}: its description is damaged, or is not the one that was read" in run.stdout, run.stdout + run.stderr
+    assert list(bench.here()) == [f"2/video/{video.name}"], "every other one went"
+    assert "STOPPED" not in run.stdout and "DONE is not written" in run.stdout and not (session_of(bench) / "DONE").exists()
 
 
 def test_a_recordings_json_that_changes_late_is_not_written_over(ended, tmp_path):

@@ -299,9 +299,11 @@ class Found {
   /// The files whose description has come since.
   void look() {
     for (const auto& one : std::filesystem::directory_iterator(video_)) {
+      const std::string name = one.path().filename().string();
+      if (!name.starts_with("left-") && !name.starts_with("right-")) continue;  // a Mac's own notes on one are `._left-0001.json`
       if (one.path().extension() != ".json" || !looked_.insert(one.path()).second) continue;
       const std::filesystem::path video = std::filesystem::path(one.path()).replace_extension(".ximg");
-      const std::size_t eye = video.filename().string().starts_with("left") ? 0 : 1;
+      const std::size_t eye = name.starts_with("left-") ? 0 : 1;
       const xgaze::Descriptor file(open(video.c_str(), O_RDWR));
       struct stat is{};
       if (!file || fstat(file.get(), &is) != 0) throw std::runtime_error(video.string() + " cannot be opened");
