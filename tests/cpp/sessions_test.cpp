@@ -372,27 +372,102 @@ TEST_P(EndRefused, with_a_recording_it_can_be_said_again) {
   EXPECT_EQ(program.ask("close", {{"who", "a tester"}})["why"], "no session is open");
 }
 
-/// Here the session is still open after the refusal, not recorded since a restart, and the plain `close` closes it.
-TEST_P(EndRefused, not_recorded_since_a_restart_the_plain_close_works) {
+/// A session that a restart left, and what kept of it. Its drive does not answer, so it is not recorded.
+struct Left {
   Kept kept = Kept::made();
-  {
-    Program program(&kept);
-    program.images(3);
-    ASSERT_TRUE(program.open("a")["ok"]);
-    program.images(3);
+  std::optional<Program> program;
+  fs::path over;
+
+  explicit Left(const std::string& how) {
+    {
+      Program before(&kept);
+      before.images(3);
+      EXPECT_TRUE(before.open("a")["ok"]);
+      before.images(3);
+    }
+    kept.starting({1, "it was killed", "", 1});
+    program.emplace(&kept, nullptr, nullptr, nullptr, true);
+    over = fs::path(Json::parse(*kept.text())["session"]["folder"].get<std::string>()) / "session_over.json";
+    fs::create_directories(over.parent_path());
+    spoil(over, how);
   }
-  kept.starting({1, "it was killed", "", 1});
-  Program program(&kept, nullptr, nullptr, nullptr, true);
-  const fs::path session = Json::parse(*kept.text())["session"]["folder"].get<std::string>();
-  fs::create_directories(session);
-  spoil(session / "session_over.json", GetParam());
-  const Json answer = program.ask("close", {{"who", "a tester"}, {"over", true}});
+  Json close() { return program->ask("close", {{"who", "a tester"}}); }
+  Json close_over() { return program->ask("close", {{"who", "a tester"}, {"over", true}}); }
+};
+
+/// Here the session is still open after the refusal, not recorded since a restart, and the plain `close` closes it. **The refusal itself
+/// recommends that, so the end can still be said after it.**
+TEST_P(EndRefused, not_recorded_since_a_restart_the_plain_close_works_and_the_end_can_still_be_said) {
+  Left left(GetParam());
+  Json answer = left.close_over();
   EXPECT_FALSE(answer["ok"]);
-  EXPECT_TRUE(answer["why"].get<std::string>().ends_with(". close without over works, and closes it; it gets no DONE until its end is said")) << answer;
-  EXPECT_FALSE(Json::parse(*kept.text())["session"].is_null()) << "still open";
-  const Json plain = program.ask("close", {{"who", "a tester"}});
+  EXPECT_TRUE(answer["why"].get<std::string>().ends_with(
+      ". close without over works, and closes it. It gets no DONE until its end is said: once that is put right, say it again with close and over"))
+      << answer;
+  EXPECT_FALSE(Json::parse(*left.kept.text())["session"].is_null()) << "still open";
+  nothing_more(left.close());
+  EXPECT_TRUE(Json::parse(*left.kept.text())["session"].is_null()) << "closed";
+  nothing_more(left.close());
+  answer = left.close_over();
+  EXPECT_FALSE(answer["ok"]) << "the file is as it was";
+  EXPECT_TRUE(answer["why"].get<std::string>().starts_with("the session is closed, and wl-xcon's word that it is over could not be written")) << answer;
+  fs::remove(left.over);
+  nothing_more(left.close_over());
+  const Json said = Json::parse(text(left.over));
+  EXPECT_EQ(said["who"], "a tester");
+  EXPECT_EQ(said["by"], "xgaze-track, the session not recorded since a restart");
+  EXPECT_EQ(left.close()["why"], "no session is open");
+}
+
+/// It is recorded again between the refusal and the plain `close`: that one closes the recording, and the end can still be said.
+TEST_P(EndRefused, recorded_again_it_is_closed_and_the_end_can_still_be_said) {
+  Left left(GetParam());
+  EXPECT_FALSE(left.close_over()["ok"]);
+  Program& program = *left.program;
+  program.gone = false;
+  ASSERT_TRUE(comes([&] {
+    program.control->serve(1ms);
+    return !program.state()["recording"].is_null();
+  }));
+  program.images(3);
+  const Json plain = left.close();
   EXPECT_TRUE(plain["ok"]) << plain;
-  EXPECT_EQ(program.ask("close", {{"who", "a tester"}})["why"], "no session is open");
+  EXPECT_TRUE(plain["recording"].is_number() && plain["until"].is_number()) << "it was open, and this closed it" << plain;
+  program.images(1);
+  ASSERT_TRUE(comes([&] {
+    program.control->serve(1ms);
+    return program.state()["recording"].is_null();
+  }));
+  fs::remove(left.over);
+  nothing_more(left.close_over());
+  EXPECT_EQ(Json::parse(text(left.over))["event"], "session_over");
+}
+
+/// The next `open` forgets the refusal, and a session nobody refused is closed once.
+TEST_P(EndRefused, the_next_session_knows_nothing_of_a_refusal_after_a_restart) {
+  Left left(GetParam());
+  EXPECT_FALSE(left.close_over()["ok"]);
+  nothing_more(left.close());
+  Program& program = *left.program;
+  program.gone = false;
+  ASSERT_TRUE(comes([&] { return program.open("b")["ok"].get<bool>(); }));
+  program.images(3);
+  EXPECT_TRUE(left.close_over()["until"].is_number()) << "its own end, in its own files";
+  program.images(1);
+  ASSERT_TRUE(comes([&] {
+    program.control->serve(1ms);
+    return program.state()["recording"].is_null();
+  }));
+  fs::remove(left.over);
+  EXPECT_EQ(left.close()["why"], "no session is open");
+  EXPECT_EQ(left.close_over()["why"], "no session is open");
+  EXPECT_FALSE(fs::exists(left.over));
+}
+
+TEST(Restarted, a_close_that_nobody_refused_is_answered_once) {
+  Left left("version");
+  nothing_more(left.close());
+  EXPECT_EQ(left.close()["why"], "no session is open");
 }
 
 TEST(Sessions, what_the_recorder_gave_up_holds_for_the_console_too) {

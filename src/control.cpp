@@ -1020,7 +1020,7 @@ struct Control::Work {
     places.storage_name = parts.storage_name, places.storage_root = parts.storage_root;
     const std::uint64_t from = open(places, keep);
     owed.reset();
-    unsaid.reset();
+    refused.reset(), unsaid.reset();
     watch_anew();
     recording->recorder->event({.event = "opened_by", .who = who});
     return {{"recording", recording->places.number}, {"from", from}};
@@ -1034,35 +1034,45 @@ struct Control::Work {
     asked.nothing_else();
     if (!recording && owed) {  // not recorded since the restart, and now it need not be
       // No recording takes wl-xcon's word now: the session's folder does, where the copy tool looks for it too.
-      if (const std::string why = session_over ? write_session_over(owed->places.session, who, "xgaze-track, the session not recorded since a restart") : "";
-          !why.empty()) {
+      const Unsaid end{owed->places.session, "xgaze-track, the session not recorded since a restart"};
+      if (const std::string why = session_over ? write_session_over(end.folder, who, end.by) : ""; !why.empty()) {
+        refused = end;
         throw No("wl-xcon's word that the session is over could not be written, and the session is still open: " + why +
-                 ". close without over works, and closes it; it gets no DONE until its end is said");
+                 ". close without over works, and closes it. It gets no DONE until its end is said: once that is put right, say it again with close and over");
       }
       write_owed_warn(owed->places.session);
       owed.reset();
+      closed_with(session_over);
       return {{"recording", nullptr}, {"until", nullptr}};
     }
-    // Closed by a `close` whose word could not be written. **Never said of a session that is open**: that one is closed above or below.
+    // Closed, and its end asked for and not written. **Never said of a session that is open**: that one is closed above or below. The second half
+    // of this condition is a guard that no test holds: `open` forgets the refusal, so nothing open is found here with `unsaid` set.
     if (unsaid && (!recording || recording->stage != Recording::Stage::open)) {
       if (session_over) say_over(who);
       return {{"recording", nullptr}, {"until", nullptr}};
     }
     tell_what_is_wrong();
     const std::uint64_t until = close();
+    closed_with(session_over);
     recording->recorder->event({.event = "closed_by", .who = who});  // refused, it is counted in could_not_write
     // wl-xcon's word that nothing more of this session will be recorded: what the copy tool waits for before it writes DONE. If the
     // recorder has no room for it, the session's folder takes it.
     if (session_over && !recording->recorder->event({.event = "session_over", .who = who})) {
-      unsaid = recording->places.session;
+      unsaid = Unsaid{recording->places.session, "xgaze-track, its recorder had no room for it"};
       say_over(who);
     }
     return {{"recording", recording->places.number}, {"until", until}};
   }
 
+  /// The session is closed now. If its end was refused while it was open, and is not said with this either, it can still be said.
+  void closed_with(bool session_over) {
+    if (!session_over) unsaid = refused;
+    refused.reset();
+  }
+
   /// wl-xcon's word on the session that is closed, `unsaid`, into its folder.
   void say_over(const std::string& who) {
-    if (const std::string why = write_session_over(*unsaid, who, "xgaze-track, its recorder had no room for it"); !why.empty()) {
+    if (const std::string why = write_session_over(unsaid->folder, who, unsaid->by); !why.empty()) {
       throw No("the session is closed, and wl-xcon's word that it is over could not be written, so it gets no DONE: " + why +
                ". close without over works, and has nothing more to close. Once that is put right, say it again with close and over");
     }
@@ -1538,7 +1548,11 @@ struct Control::Work {
   };
   Json before;                  // what the one before kept
   std::optional<Owed> owed;     // the session that was open, until it is recorded again
-  std::optional<std::string> unsaid;  // the folder of the session that a `close` with `over` closed without its word being written, until that is, or the next `open`
+  struct Unsaid {
+    std::string folder, by;  // of the session, and who writes there that it is over
+  };
+  std::optional<Unsaid> refused;  // the session is open since a restart, and its end could not be written
+  std::optional<Unsaid> unsaid;   // it is closed, and its end was asked for and is not written: until it is, or the next `open`
   std::vector<std::string> not_taken_up;
   std::string lamp_said;  // why the lamp is not at the level it had, of `not_taken_up`: until a person sets one
   bool came_back = false, trouble_kept = false;
