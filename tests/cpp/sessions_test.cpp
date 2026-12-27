@@ -117,13 +117,13 @@ struct Program {
     values.update(more);
     return ask("open", values);
   }
-  /// Closes, and waits for the files.
-  Json close(Json more = Json::object()) {
+  /// Closes, and waits for the files. `to_left`: what the left eye is shown just after it, the usual picture if none is given.
+  Json close(Json more = Json::object(), const Picture* to_left = nullptr) {
     Json values{{"who", "a tester"}};
     values.update(more);
     const Json answer = ask("close", values);
     EXPECT_TRUE(answer["ok"]) << answer;
-    images(1);  // the first image after it, so that every thread has left
+    images(1, to_left ? *to_left : picture, picture);  // the first image after it, so that every thread has left
     Json last;
     EXPECT_TRUE(comes([&] {
       control->serve(1ms);
@@ -832,12 +832,14 @@ TEST(Sessions, a_warning_that_stands_is_in_the_next_recording) {
     Program& program = hover.program;
     shown_left(hover, one);
     ASSERT_NE(sentence(program.state(), one.says), "");
-    program.close();
+    program.close(Json::object(), &one.shown.back());  // a usual image here would end it: P1 is bright again, and the next dim one is another warning
     EXPECT_EQ(lines_of(program.events("before"), one.event).size(), 1U) << "it stood to the end";
+    for (int k = 0; k < 2; ++k) hover.look();  // and no image of before is in the window any more, however fast this machine is
     ASSERT_TRUE(program.open("next")["ok"]);
     program.images(20, one.shown.back(), program.picture);
-    const std::string said = sentence(program.state(), one.says);
-    EXPECT_EQ(said.empty(), compares) << said;
+    const Json state = program.state();
+    const std::string said = sentence(state, one.says);
+    EXPECT_EQ(said.empty(), compares) << state["warnings"];
     program.close();
     const std::vector<Json> lines = lines_of(program.events("next"), one.event);
     ASSERT_EQ(lines.size(), compares ? 0U : 1U) << Json(lines);
