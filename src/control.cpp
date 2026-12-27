@@ -265,15 +265,19 @@ struct Control::Work {
   void went_on() {
     const Kept::Start start = parts.kept->start();
     recording->recorder->event({.event = "restarted", .why = std::string_view(start.why).substr(0, Recorder::kMostWords), .value = static_cast<double>(start.restarts), .who = start.who});
-    // The `warn`s while the session was not recorded come now, after `restarted`, as their last; without room, beside the recordings.
+    record_owed_warn();
+    owed.reset();
+  }
+  /// The `warn`s while the session was not recorded come now, after `restarted` or a person's `opened_by`, as their last; without room, beside the
+  /// recordings. None is left for the next session.
+  void record_owed_warn() {
     if (owed_warn.is_object()) {
       const std::string why = "asked while the session was not recorded since a restart: the last of " + owed_warn["asks"].dump() +
                               ", asked from lab_ns " + owed_warn["first_lab_ns"].dump() + " to " + owed_warn["last_lab_ns"].dump();
       const std::string who = owed_warn.value("who", "");
       if (recording->recorder->event({.event = "lamp_dim_band", .why = why, .value = owed_warn.value("value", 0.0), .who = who})) owed_warn = nullptr;
     }
-    write_owed_warn(owed->places.session);
-    owed.reset();
+    write_owed_warn(recording->places.session);
   }
   /// One that could not go on yet is tried again, while the drive answers.
   void try_to_go_on() {
@@ -518,8 +522,10 @@ struct Control::Work {
   /// `goes_on`: the session from before an automatic restart. **That one is not refused for a file of another version beside its recordings**: whether
   /// it may be is welfare item 1's. It is recorded, and `xgaze-copy` refuses the session, with nothing lost.
   std::uint64_t open(const Places& places, Keep keep, bool goes_on = false) {
-    if (recording) throw No(recording->stage == Recording::Stage::open ? "a session is open already: " + in_quotes(recording->places.session_id)
-                                                                         : "the session before is still being closed");
+    if (recording) {
+      const std::string& is = recording->places.session_id;
+      throw AnotherIsOpen(recording->stage == Recording::Stage::open ? "a session is open already: " + in_quotes(is) : "the session before is still being closed", is);
+    }
     if (tracker->over(Eye::left) && tracker->over(Eye::right)) throw No("both cameras have ended: nothing comes to be recorded");
     if (!settled()) throw No("a change of settings waits for its pulse: open the session once it has come");
     if (!tracker->has_room()) throw No("the pulse count is too high for a session to begin");
@@ -1033,6 +1039,7 @@ struct Control::Work {
     refused.reset(), unsaid.reset();
     watch_anew();
     recording->recorder->event({.event = "opened_by", .who = who});
+    record_owed_warn();
     return {{"recording", recording->places.number}, {"from", from}};
   }
 

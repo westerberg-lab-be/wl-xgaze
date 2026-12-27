@@ -483,7 +483,8 @@ def test_a_session_is_opened_and_closed_by_the_console(folder):
         console.do("lamp", who=WHO, level_w_m2=20)
         opened = console.do("open", **good)
         assert opened["recording"] == 1 and opened["from"] > 0
-        assert "open already" in console.no("open", **good)
+        assert console.no("open", **good) == 'a session is open already: "2026-12-12-a1"'
+        assert console.ask("open", **good | {"session": "another"})["open"] == "2026-12-12-a1"
         assert "between sessions" in console.no("lamp", who=WHO, level_w_m2=10)
         assert "between sessions" in console.no("speed", who=WHO, rate_hz=1000)
         assert console.do("video", who="b", video="condensed")["video"] == "condensed"

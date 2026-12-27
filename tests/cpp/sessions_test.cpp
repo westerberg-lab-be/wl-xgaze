@@ -357,12 +357,13 @@ TEST(Sessions, state_names_the_open_one_until_the_next_can_be_opened) {
   EXPECT_TRUE(program.state()["open"].is_null());
   ASSERT_TRUE(program.open("a")["ok"]);
   EXPECT_EQ(program.state()["open"], open_now("a", true));
+  for (const std::string name : {"b", "a"}) open_already(program.open(name), "a session is open already: \"a\"", "a");
   program.images(3);
   program.stalled = true;
   ASSERT_TRUE(program.ask("close", {{"who", "a tester"}, {"session", "a"}})["ok"]);
   EXPECT_TRUE(program.state()["recording"]["closing"]);
   EXPECT_EQ(program.state()["open"], open_now("a", true));
-  EXPECT_EQ(program.open("b")["why"], "the session before is still being closed");
+  for (const std::string name : {"b", "a"}) open_already(program.open(name), "the session before is still being closed", "a");
   EXPECT_EQ(program.ask("close", {{"who", "a tester"}, {"session", "a"}})["why"], "the session is being closed already");
   open_already(program.ask("close", {{"who", "a tester"}, {"session", "b"}, {"over", true}}), "session \"a\" is open, not \"b\": nothing was closed", "a");
   files_closed(program);
@@ -1480,6 +1481,69 @@ TEST(Sessions, facts_offers_2_first_and_asks_for_nothing) {
 
 /// **The `warn`s of an owed session are one kept entry, however many** (XY-072): the last band, who asked it, how many asks and between
 /// which times. A slider's every step does not lengthen what outlives the tracker (XY-069), and nothing is written while it is owed.
+/// A band asked while session a was not recorded is a's, whichever way a goes on or ends: never in the files of the session after it, though that one
+/// is started again too.
+TEST(Restarted, a_band_asked_while_not_recorded_stays_with_its_session) {
+  for (const std::string how : {"opened again", "closed", "closed by xgaze-run"}) {
+    SCOPED_TRACE(how);
+    Kept kept = Kept::made();
+    {
+      Program program(&kept);
+      program.images(3);
+      ASSERT_TRUE(program.open("a")["ok"]);
+      program.images(3);
+    }
+    kept.starting({1, "it was killed", "", 1});
+    std::optional<Program> program;
+    program.emplace(&kept, nullptr, nullptr, nullptr, true);
+    fs::create_directories(program->places("a").session);
+    program->images(3);
+    ASSERT_TRUE(program->ask("warn", {{"who", "a tester"}, {"lamp_dim_band", 0.1}})["ok"]);
+    std::size_t in_a = 0;
+    if (how == "opened again") {
+      program->gone = false;
+      ASSERT_TRUE(comes([&] { return program->open("a")["ok"].get<bool>(); }));
+      program->images(3);
+      program->close();
+      for (const Json& one : lines_of(program->events("a"), "lamp_dim_band")) {
+        ++in_a;
+        EXPECT_EQ(one["value"], 0.1);
+        EXPECT_EQ(one["who"], "a tester");
+        EXPECT_TRUE(one["why"].get<std::string>().starts_with("asked while the session was not recorded since a restart: the last of 1")) << one;
+      }
+    } else if (how == "closed") {
+      ASSERT_TRUE(program->ask("close", {{"who", "a tester"}})["ok"]);
+      for (const auto& one : fs::directory_iterator(program->places("a").session)) in_a += one.path().filename().string().starts_with("lamp_dim_band.");
+      program->gone = false;
+    } else {
+      Json all = Json::parse(*kept.text());
+      ASSERT_TRUE(all["owed_warn"].is_object());
+      all["session"] = nullptr;
+      program.reset();
+      ASSERT_TRUE(kept.keep(all.dump()));
+      kept.starting({2, "it was killed", "", 1});
+      program.emplace(&kept);
+      program->images(3);
+    }
+    EXPECT_EQ(in_a, how == "closed by xgaze-run" ? 0U : 1U) << "XY-078";
+    ASSERT_TRUE(comes([&] { return program->open("b")["ok"].get<bool>(); }));
+    program->images(3);
+    program.reset();
+    kept.starting({3, "it was killed", "", 1});
+    program.emplace(&kept, nullptr, nullptr, nullptr, true);
+    fs::create_directories(program->folder.at / "b");
+    program->gone = false;
+    ASSERT_TRUE(comes([&] {
+      program->control->serve(1ms);
+      return !program->state()["recording"].is_null();
+    }));
+    program->images(3);
+    program->close();
+    EXPECT_EQ(lines_of(program->events("b"), "restarted").size(), 1U);
+    EXPECT_TRUE(lines_of(program->events("b"), "lamp_dim_band").empty()) << "a's, in b's files";
+    for (const auto& one : fs::directory_iterator(program->places("b").session)) EXPECT_FALSE(one.path().filename().string().starts_with("lamp_dim_band.")) << one.path();
+  }
+}
 TEST(Restarted, many_bands_asked_while_not_recorded_keep_one_entry) {
   Kept kept = Kept::made();
   {

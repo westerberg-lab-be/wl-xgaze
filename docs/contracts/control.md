@@ -30,8 +30,8 @@ A request is one msgpack map, and so is its answer:
   be read.
 - **`ok` false: nothing was done**, and `why` says why in words that can be shown as they are. With `ok` true, `why` is empty. One exception, from
   `xgaze-run` alone: a tracker that stopped, or stood still, before it answered may have done it; `why` says so, and `state` knows.
-  Beside `why` there is a key `open` where `close` named another session than the open one, and where `open` was refused because another session
-  is open and not recorded since a restart: the open session's name (null if it was begun without one). No other refusal has it.
+  **Where an open session is the reason**, the answer has its name beside `why`, as `open` (null if it was begun without one): where `open` is
+  refused because a session is open, still closing or not recorded since a restart, and where `close` named another. No other refusal has it.
 - **Refused whole, with the reason:** what is not one whole msgpack value (also one more than 8 lists or maps deep, or with an extension
   type), another `v`, an unknown command, an unknown name of a value, a missing value, one of the wrong kind or outside its limits. A whole
   number is sent as one: 40.0 is not 40. A null is a value left out. Longer than 65,536 bytes is refused; longer than 1 MiB ends the
@@ -178,7 +178,7 @@ simulated eyes and measured on no real one (XY-031).
 - While a recording is open: at once, as `lamp_dim_band` with `value` and `who`.
 - While the session is open and not recorded since a restart: only the last band asked is kept, with who asked it, how many asks it stands
   for and the times of the first and last, so that a slider's every step neither lengthens what a restart keeps nor writes a file. It is
-  recorded in the recording the session goes on in, after `restarted`, with those in `why`. Closed before that, or where that recording has
+  recorded in the recording the session goes on in, after `restarted`, or after `opened_by` where a person opened it again, with those in `why`. Closed before that, or where that recording has
   no room for it, it is written beside the recordings, as `session_over.json` is: `lamp_dim_band.<lab_ns>.json`. If that cannot be written
   either, `warnings` says so. A `close` that `xgaze-run` answers while no tracker runs
   does not write them yet (XY-078).

@@ -10,7 +10,7 @@
 namespace xgaze {
 using namespace xcore;
 
-/// A "no" because a session is open. The answer has its name in a key of its own, `open`, beside `why`: null for one that has none.
+/// A "no" to `open` or `close` because a session is open. The answer has its name in a key of its own, `open`, beside `why`: null for one that has none.
 struct AnotherIsOpen : No {
   AnotherIsOpen(const std::string& why, std::string session) : No(why), open(std::move(session)) {}
   std::string open;

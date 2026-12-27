@@ -133,7 +133,7 @@ class Console:
 
     def no(self, do: str, **values) -> str:
         answer = self.ask(do, **values)
-        assert not answer["ok"] and set(answer) == {"v", "id", "ok", "why"}, answer
+        assert not answer["ok"] and set(answer) - {"open"} == {"v", "id", "ok", "why"}, answer  # `open`: which session is, if that is why
         return answer["why"]
 
     def state(self) -> dict:
