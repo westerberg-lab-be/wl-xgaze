@@ -66,7 +66,7 @@ def build(s: LimitSheet) -> None:
     s.ti(TLV1702, {"3": "J1_SEEN", "2": "V_ON", "1": "ON_RAW", "5": "EA_OUT", "6": "V_HOLD_TOP", "7": "HOLD_N", "8": "+10V5", "4": "GND"}, "TLV1702AIDGKR")
     s.c("100n", "+10V5", "GND")
     s.r("1.8k", "+3V3", "HOLD_N")
-    s.r("1k", "HOLD_N", "LED_LIMIT_HOLD_N")
+    s.r("820", "HOLD_N", "LED_LIMIT_HOLD_N")
     s.r("10k", "+3V3", "ON_RAW")
     s.diode("ON_RAW", "ON_CAP")
     s.r("270k", "ON_CAP", "ON_RAW")

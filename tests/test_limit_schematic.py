@@ -78,8 +78,6 @@ def test_erc_is_clean(limit, tmp_path) -> None:
 def test_both_ends_of_a_plug_agree(limit, box, name) -> None:
     """Contact for contact, from the two generated drawings; and the same header, so a straight cable fits."""
     here, there = plug(limit, name), plug(box, name)
-    if box.parts[one(box, value=name)]["mpn"] in ("B4B-XH-A", "B10B-XH-A", "1803280"):
-        pytest.xfail("the main board's drawing on this branch still has the plugs of before 2026-12-28; its branch eye-box-board changes them")
     assert here == there and len(here) >= 3
     assert limit.parts[one(limit, value=name)]["mpn"] == box.parts[one(box, value=name)]["mpn"] != ""
 
@@ -204,8 +202,8 @@ ANSWERS = {"LED_LIMIT_HOLD_N": "HOLD_N", "LED_LIMIT_OVER_N": "OVER_N", "LED_LIMI
 @pytest.mark.parametrize("bad, good", [(a, b) for a in ANSWERS for b in ANSWERS if a != b])
 def test_two_answers_joined_both_read_no(limit, box, bad, good) -> None:
     """A loose strand between two of the four lines: the one that says "no" (at most 120 Ohm to 0 V) pulls the other under the 0.9 V that a 74HC165 at 3.3 V takes for a 0."""
-    down = 120 + value(limit, ANSWERS[bad], bad)[0]
-    up = value(limit, "+3V3", ANSWERS[good])[0] + value(limit, ANSWERS[good], good)[0]
+    down = 120 + 1.01 * value(limit, ANSWERS[bad], bad)[0]  # every resistor 1 % off, the worse way
+    up = 0.99 * (value(limit, "+3V3", ANSWERS[good])[0] + value(limit, ANSWERS[good], good)[0])
     loads = sum(1 / value(box, n, "GND")[0] for n in (bad, good))
     assert 3.4 / up / (1 / up + 1 / down + loads) < 0.9
 
@@ -222,11 +220,11 @@ def test_every_answer_is_pulled_low_by_an_open_output(limit) -> None:
 
 
 def test_the_flags_reach_the_main_boards_inputs(limit, box) -> None:
-    """The pull-ups work against the main board's 10k: they must still be a 1 there (74HC165 at 3.3 V: 2.3 V)."""
+    """The pull-ups work against the main board's 33k: they must still be a 1 there, with 0.3 V to spare."""
     for net, inner in ANSWERS.items():
         up, series, down = value(limit, "+3V3", inner)[0], value(limit, inner, net)[0], value(box, net, "GND")[0]
         # worst: our 3.3 V at 3.17 (regulator 2.5 %, its two resistors 1 %), theirs at 3.4, whose 1 begins at 0.7 of it; every resistor 1 % off
-        assert 3.17 * 0.99 * down / (0.99 * down + 1.01 * (up + series)) > 0.7 * 3.4 + 0.05
+        assert 3.17 * 0.99 * down / (0.99 * down + 1.01 * (up + series)) > 0.7 * 3.4 + 0.3
     for net in ("LED_LIMIT_FULL", "LED_LIMIT_CLEAR"):
         assert value(box, net, "GND"), net
 
