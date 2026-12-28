@@ -94,14 +94,19 @@ def eye(s: BoxSheet) -> None:
     s.bought("Device", "R", "8.2", {"1": "+15V", "2": "E15V_FEED"}, R2512, "R", "CRCW25128R20JNEGHP", "Vishay Dale", note="pulse-proof, 5 %")
     s.bought("Device", "Polyfuse", "120mA 30V", {"1": "E15V_FEED", "2": "E15V_LATCH"}, "Fuse:Fuse_1206_3216Metric", "F", "MF-NSMF012-2", "Bourns Inc.")
     s.plug("LIMIT: POWER", "Micro-Fit", ("E15V_SW", "GND", "GND", "E15V_LATCH"))  # two rows: the two 15 V stand diagonally, 0 V beside each
-    s.xh("LIMIT: SIGNALS", ("LED_LIMIT_CLEAR", "GND", "LED_LIMIT_FULL", "GND", "I_LED", "GND", "LED_LIMIT_THR", "GND",
-                            "LED_LIMIT_OVER_N", "LED_LIMIT_HOLD_N", "LED_OK", "LED_LIMIT_HOT_N"))  # 9 to 12: outputs of the limit's board only
-    # The limit's board drives these four through 2.8k in all; 33k leave 2.9 V of its 3.2, where the register asks for 2.4. No cable reads "no".
-    s.r("33k", "LED_OK", "GND")  # high: the LED's forward voltage is right. The limit's board holds the lamp dark by itself; this says why
-    for flag in ("HOLD_N", "HOT_N", "OVER_N"):
-        s.r("33k", f"LED_LIMIT_{flag}", "GND")
+    s.xh("LIMIT: SIGNALS", ("LIM_CLEAR", "GND", "LIM_FULL", "GND", "LIM_I_LED", "GND", "LIM_THR", "GND",
+                            "LIM_OVER_N", "LIM_HOLD_N", "LIM_OK", "LIM_HOT_N"))  # 9 to 12: outputs of the limit's board only
+    # If that board's 3.3 V regulator shorts through, 15 V come in here; the MCU gives the edges for both ways off, so none of it may reach a pin.
+    # The limit's board drives the four through 2.6k in all; 33k leave 2.9 V of its 3.2, where the register asks for 2.4. No cable reads "no".
+    for wire, inside in {"LIM_OK": "LED_OK", "LIM_HOLD_N": "LED_LIMIT_HOLD_N", "LIM_HOT_N": "LED_LIMIT_HOT_N", "LIM_OVER_N": "LED_LIMIT_OVER_N"}.items():
+        s.r("33k", wire, "GND")  # LED_OK high: the LED's forward voltage is right. That board holds the lamp dark by itself; this says why
+        s.from_afar(wire, inside)
+    s.from_afar("LIM_I_LED", "I_LED")
+    s.from_afar("LIM_THR", "LED_LIMIT_THR")
+    s.from_afar("LIM_CLEAR", "LED_LIMIT_CLEAR", "1k")
+    s.from_afar("LIM_FULL", "LED_LIMIT_FULL", "1k")
     s.plug("DRIVER: LEVEL", "PH", ("LEVEL_OUT", "GND"))
-    s.plug("LAMP'S PAIR", "MSTB", ("LED_A", "LED_K", "CHASSIS"))
+    s.plug("LAMP'S PAIR", "MSTB", ("LED_A", "LED_K", None, "CHASSIS"))  # a strand from the LED's minus to 0 V would lead its current past the driver's own measurement: an empty contact between
 
 
 def one_shot(s: BoxSheet, b: str) -> None:
