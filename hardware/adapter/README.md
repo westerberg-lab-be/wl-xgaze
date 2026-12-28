@@ -28,7 +28,7 @@ It is 81.6 × 50 mm and slides into a bought aluminum case of 80 × 54 × 23 mm 
 
 ## Is it complete?
 
-The schematic and the board are those of commit `a2891a2` (2026-12-28).
+The schematic and the board are those of commit `937b76d` (2026-12-28).
 
 | What | State |
 |---|---|
