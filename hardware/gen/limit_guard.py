@@ -59,16 +59,16 @@ def build(s: LimitSheet) -> None:
     s.r("10k", "TRIP1", "GND")
     s.r("0", "+3V3", "TRIP0", dnp=True)
     s.r("0", "+3V3", "TRIP1", dnp=True)
-    # The second sensor is glued to the transistor's own tab, not held by its screw: a transistor that does not touch the wall passes 150 C inside before the switch on this board has
-    # felt it. 100 Ohm at most when cold, 1.3k at 95 C, over 4k at 105 C. It stands ahead of the 3.3 V supervisor, which so tells three things: 3.3 V too low, transistor hot, sensor's
-    # wire broken or never fitted (the 5.1k keep it awake then). All three trip the heat latch.
-    s.bought("Device", "Thermistor_PTC", "PTC 90C on the transistor", {"1": "+3V3", "2": "TAB_COOL"}, "Connector_Wire:SolderWire-0.25sqmm_1x02_P4.2mm_D0.65mm_OD1.7mm", "TH", "PTCSL03T091DT1E",
+    s.ti(TLV803E_R, {"1": "COOL_N", "2": "GND", "3": "+3V3"}, "TLV803EA29RDBZR")
+    s.c("100n", "+3V3", "GND")
+    # The second sensor is glued to the transistor's own tab, not held by its clip: a transistor that does not touch the wall passes 150 C inside before the switch on this board has
+    # felt it. 100 Ohm at most when cold, 1.3k at 95 C, over 4k at 105 C; its wire broken or never fitted is "hot" too. It stands at 0 V, not at the 3.3 V, so that a wire touching the
+    # tab (the driver's plus) can only make dark: the one reads "hot", the other shorts the driver's output. The gate stands the 15 V of a failed driver then.
+    s.bought("Device", "Thermistor_PTC", "PTC 90C on the transistor", {"1": "TAB_HOT", "2": "GND"}, "Connector_Wire:SolderWire-0.25sqmm_1x02_P4.2mm_D0.65mm_OD1.7mm", "TH", "PTCSL03T091DT1E",
              "Vishay", note="or TDK B59100M1090A070, same curve")
-    s.r("5.1k", "+3V3", "TAB_COOL")
-    s.r("10k", "TAB_COOL", "GND")
-    s.flag("TAB_COOL")
-    s.ti(TLV803E_R, {"1": "COOL_N", "2": "GND", "3": "TAB_COOL"}, "TLV803EA29RDBZR")
-    s.c("100n", "TAB_COOL", "GND")
+    s.r("2.7k", "+3V3", "TAB_HOT")
+    s.c("100n", "TAB_HOT", "GND")
+    s.bought("Transistor_FET", "Q_NMOS_GSD", "BSS138", {"1": "TAB_HOT", "2": "GND", "3": "COOL_N"}, "Package_TO_SOT_SMD:SOT-23", "Q", "BSS138LT1G", "onsemi", note="20 V at its gate")
     s.r("10k", "+3V3", "COOL_N")
     s.r("10k", "LED_LIMIT_CLEAR", "CLEAR_IN")
     s.c("100n", "CLEAR_IN", "GND")

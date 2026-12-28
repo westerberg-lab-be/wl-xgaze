@@ -237,6 +237,8 @@ def part_lines(ref: str, p: Part, seal: Seal, tol: Tol, led_hot: bool, extra: di
         return f"C{x} {n['1']} {x}_e {farad}\nR{x}e {x}_e {n['2']} {esr}\n"
     if p.mpn == "AO3400A":
         return f"X{x} {n['3']} {n['1']} {n['2']} fet vto=1.05 kp=60\n"
+    if p.mpn == "BSS138LT1G":
+        return f"X{x} {n['3']} {n['1']} {n['2']} fet vto=1.2 kp=0.3\n"
     if p.mpn == "AO3401A":
         return f"X{x} {n['3']} {n['1']} {n['2']} fet vto=0.9 kp=30 rd=14m rs=14m type=-1\n"
     if p.mpn == "IXTP15N50L2":

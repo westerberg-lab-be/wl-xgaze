@@ -207,24 +207,23 @@ def test_heat_is_latched_by_hardware_and_cleared_only_with_the_lamp_off(limit) -
     assert value(limit, "LED_LIMIT_CLEAR", "CLEAR_IN") == [10e3]
 
 
-def test_the_sensor_on_the_transistors_tab_goes_through_the_supervisor(limit) -> None:
-    """Too hot, wire broken, 3.3 V too low: all three pull COOL_N, and so set the latch that only a person ends. The sensor must not take anything from the supervisor's own job."""
+def test_the_supervisor_watches_the_3_volts_and_nothing_else(limit) -> None:
     chip = next(r for r in limit.refs() if limit.parts[r]["mpn"] == "TLV803EA29RDBZR")
-    assert [limit.net[(chip, p)] for p in "123"] == ["COOL_N", "GND", "TAB_COOL"]  # pinout R: RESET, GND, VDD
-    sensor = one(limit, sym="Thermistor_PTC")
-    assert {limit.net[(sensor, p)] for p in "12"} == {"+3V3", "TAB_COOL"} and limit.parts[sensor]["mpn"] == "PTCSL03T091DT1E"
-    (up,), (down,) = value(limit, "+3V3", "TAB_COOL"), value(limit, "TAB_COOL", "GND")
-    falls, rises = (2.93 * 0.98, 2.93 * 1.02), 2.93 * 1.02 * 1.015  # its sheet: 2 % and 0.9 to 1.5 % of hysteresis, -40 to 125 C
-    low, high = 3.29 * 0.973, 3.29 * 1.027  # the 3.3 V: 2.5 % of the regulator over everything, 0.2 % of its divider
+    assert [limit.net[(chip, p)] for p in "123"] == ["COOL_N", "GND", "+3V3"]  # pinout R: RESET, GND, VDD
 
-    def seen(supply: float, ptc: float | None, off: float) -> float:
-        top = up * (1 + off) if ptc is None else 1 / (1 / ptc + 1 / (up * (1 + off)))
-        return supply * down * (1 - off) / (down * (1 - off) + top)
-    assert seen(low, 250, 0.01) > rises  # cold, at most 250 Ohm up to 70 C: it starts, with every error one way
-    assert seen(low, 550, 0.01) > falls[1]  # 85 C at its tab: stays on
-    assert seen(high, 4000, -0.01) < falls[0]  # 105 C: dark, with every error the other way
-    assert 1.7 < seen(low, None, 0.01) and seen(high, None, -0.01) < falls[0]  # wire broken or never fitted: dark, and the supervisor is awake to say so
-    assert falls[0] < 2.95 and falls[1] * (1 + 250 / down) < 3.08  # as a guard of the 3.3 V it now acts between 2.87 and 3.06 V instead of 2.87 and 2.99: never later than before
+
+def test_the_sensor_on_the_transistors_tab_trips_the_heat_latch(limit) -> None:
+    """Too hot, or its wire broken: COOL_N low, the latch that only a person ends. And a wire of it that touches the tab, the driver's plus, may not read "cold" nor bring current to the LED."""
+    sensor = one(limit, sym="Thermistor_PTC")
+    assert {limit.net[(sensor, p)] for p in "12"} == {"TAB_HOT", "GND"} and limit.parts[sensor]["mpn"] == "PTCSL03T091DT1E"
+    q = next(r for r in limit.on("TAB_HOT", sym="Q_NMOS_GSD"))
+    assert [limit.net[(q, p)] for p in "123"] == ["TAB_HOT", "GND", "COOL_N"] and limit.parts[q]["mpn"] == "BSS138LT1G"  # 20 V at its gate: the tab stands at 15 V with a failed driver
+    (up,), low, high = value(limit, "+3V3", "TAB_HOT"), 3.29 * 0.973, 3.29 * 1.027
+    # its sheet: on between 0.85 and 1.5 V at 1 mA; here a third of that current is enough (0.1 V less), and at 60 C another 0.1 V less (ESTIMATE, both on the cautious side)
+    assert high * 550 / (550 + 0.99 * up) < 0.85 - 0.2  # 85 C at its tab: stays on
+    assert low * 4000 / (4000 + 1.01 * up) > 1.5 + 0.2  # 105 C: dark
+    assert low > 1.5 + 0.2  # its wire broken. The tab itself, at 2.3 V or more when the LED is lit, trips it as well: simulated, limit_runs.py cases
+    assert {limit.parts[r]["sym"] for r in limit.on("TAB_HOT")} == {"Thermistor_PTC", "Q_NMOS_GSD", "R", "C"}
 
 
 ANSWERS = {"LED_LIMIT_HOLD_N": "LED_LIMIT_HOLD_N_X", "LED_LIMIT_OVER_N": "OVER_N", "LED_LIMIT_HOT_N": "LED_LIMIT_HOT_N_X", "LED_OK": "LED_OK_X"}

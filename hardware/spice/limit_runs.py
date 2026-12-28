@@ -47,9 +47,13 @@ def drift(amps: float, kelvin: float) -> dict[str, float]:
             "INA299's error with the LED's voltage (80 dB, 0.6 V)": 100 * 0.6 * 10 ** (-80 / 20) / volts}
 
 
-def selftest(amps: float = 1.088, kelvin: float = 35.0) -> dict[str, float]:
+TEST_LIGHT = 5.0  # W/m2: the least the driver is asked for in the self-test. At 2 W/m2 a shorted transistor reads 0.250 V, inside what a sound board may read
+SEALED_LIGHT = 70.7  # W/m2 at the sealed current
+
+
+def selftest(amps: float = 1.088, kelvin: float = 35.0, asked: float = TEST_LIGHT) -> dict[str, float]:
     """What I_LED reads on J2 in the self-test (FULL low), V: as it should be, and the lowest and highest that a sound board gives, every part at its sheet's worst, all errors the same way.
-    COMPUTED. Below: no LED, or the transistor stays shut (0.20 V). Above: something passes current by the limiter. The main board's own reading errors come on top."""
+    `shorted`: the least that a transistor shorted through (or any dead limiter) reads, the driver at `asked` W/m2 and giving 10 % less than told. COMPUTED. Below: no LED, or the transistor stays shut (0.20 V). Above: something passes current by the limiter. The main board's own reading errors come on top."""
     top = 1e3 + lim.r_limit(amps)
     ref, foot = 2.5, 2.5 * 8.66 / 108.66
     want = (ref - foot) * 20 / 1020 * 10e3 / (10e3 + top - 1e3) / 20 / 0.075  # A: THR_TOP pulled down through 20 Ohm, then the threshold's own divider
@@ -58,7 +62,9 @@ def selftest(amps: float = 1.088, kelvin: float = 35.0) -> dict[str, float]:
     off_volts = 20 * 0.075 * off_amps + 20 * ina + 0.02 * 20 * 0.075 * want + 2e-3 + 2e-6 * kelvin + 0.003 * foot  # the measurement's own; TLV9062 1.6 mV and 2 uV/K, its divider
     load = 100 / 101  # 1 k here, 100 k to 0 V there
     middle = foot + 20 * 0.075 * want
-    return {"amps": want, "low": load * (middle - off_volts), "want": load * middle, "high": load * (middle + off_volts), "no current": load * (foot + 20 * ina + 2.5e-3)}
+    through = 0.9 * amps * asked / SEALED_LIGHT
+    dead = foot + 20 * 0.075 * through - (20 * ina + 0.02 * 20 * 0.075 * through + 2e-3 + 2e-6 * kelvin + 0.003 * foot)
+    return {"amps": want, "shorted": load * dead, "low": load * (middle - off_volts), "want": load * middle, "high": load * (middle + off_volts), "no current": load * (foot + 20 * ina + 2.5e-3)}
 
 
 # ---------------------------------------------------------------- peaks count only once the simulator's step no longer matters
@@ -105,6 +111,7 @@ def hold(parts: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- cases
+JOIN = "Vrk rk 0 PWL(0 0 0.5 0 0.500001 1)\n.model gone sw(vt=0.5 vh=0.1 ron=20m roff=1e9)\n"  # a switch closed by _close at 0.5 s
 CASES = {
     "start at the highest level": (Around(), {}),
     "the driver asks for 1.6 A": (Around(amps=1.6), {}),
@@ -124,6 +131,11 @@ CASES = {
     "too hot for 0.1 s at 0.5 s": (Around(hot="PWL(0 0 0.5 0 0.501 1 0.6 1 0.601 0)"), {}),
     "no CLEAR after power came on": (Around(clear="0"), {}),
     "the transistor's tab too hot at 0.5 s, cool again at 0.6 s": (Around(tab_hot="PWL(0 0 0.5 0 0.501 1 0.6 1 0.601 0)"), {}),
+    "the sensor's signal wire touches the tab at 0.5 s": (Around(bench=JOIN + "St led_drv tab_hot rk 0 gone\n"), {}),
+    "the sensor's 0 V wire touches the tab at 0.5 s": (Around(bench=JOIN + "St led_drv 0 rk 0 gone\n"), {}),
+    "signal wire on the tab from the start, driver shorted": (Around(driver="both", short_at="PWL(0 1)", bench="Rt led_drv tab_hot 0.05\n"), {}),
+    "signal wire on the tab at 0.5 s, driver shorted since 0.4 s": (replace(SHORT, bench=JOIN + "St led_drv tab_hot rk 0 gone\n"), {}),
+    "0 V wire on the tab from the start, driver shorted": (Around(driver="both", short_at="PWL(0 1)", bench="Rt led_drv 0 0.05\n"), {}),
     "the tab's sensor never fitted": (Around(tab_hot="1000"), {}),
     "CLEAR while the lamp is on, after heat": (Around(hot="PWL(0 0 0.5 0 0.501 1 0.55 1 0.551 0)", clear="PWL(0 0 6m 0 6.1m 3.3 9m 3.3 9.1m 0 0.6 0 0.601 3.3 0.7 3.3 0.701 0)"), {}),
     "J1-1 off for 0.1 s at 0.5 s": (Around(j1="PWL(0 0 12m 0 12.1m 1 0.5 1 0.5001 0 0.6 0 0.6001 1)"), {"stop": 1.6}),
@@ -276,7 +288,6 @@ def rails(parts: dict) -> list[dict]:
     return every(go, jobs)
 
 
-JOIN = "Vrk rk 0 PWL(0 0 0.5 0 0.500001 1)\n.model gone sw(vt=0.5 vh=0.1 ron=20m roff=1e9)\n"
 
 
 def bypass(parts: dict) -> list[dict]:
@@ -527,6 +538,9 @@ def main(argv: list[str]) -> int:
                 print(f"{amps} A, {kelvin} K from sealing: worst {sum(d.values()):.2f} %, by squares {sum(v * v for v in d.values()) ** 0.5:.2f} %", {k: round(v, 3) for k, v in d.items()})
         return 0
     if what == "selftest":
+        def least(ok) -> float:
+            return next((k / 1000 for k in range(200, 1400) if ok(selftest(k / 1000))), float("nan"))
+        print("a dead limiter reads above every sound one from a seal of", least(lambda s: s["shorted"] > s["high"] + 5e-3), "A on; a sound one reads above no current from", least(lambda s: s["low"] > s["no current"]), "A on")
         for amps in LEVELS:
             print(f"sealed at {amps} A:", {k: round(v, 4) for k, v in selftest(amps).items()})
         return 0

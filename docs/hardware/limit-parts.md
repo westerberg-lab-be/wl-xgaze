@@ -37,7 +37,8 @@ Before an order all of them are read again. COMPUTED, SIMULATED and ESTIMATE as 
 | **onsemi MMSZ5242BT1G** (12 V) and **MMSZ5231BT1G** (5.1 V) ([sheet](https://www.onsemi.com/pdf/datasheet/mmsz5221bt1-d.pdf)) | Watch the 10.5 V and the 3.3 V for that thyristor | 11.4 to 12.6 V and 4.85 to 5.36 V, both at 20 mA | 166,526; $0.17, and 120,610; $0.21 |
 | **TI TMP302CDRLR** ([SBOS488E](https://www.ti.com/lit/ds/symlink/tmp302.pdf)) | Heat switch beside the transistor's lead, 90 °C, + 5 and + 10 by two resistors | 1.4 to 3.6 V, open output | 3,994; $0.49 |
 | **Vishay PTCSL03T091DT1E** ([sheet](https://www.vishay.com/docs/29160/ptcsl03.pdf)); second source **TDK B59100M1090A070** ([sheet](https://www.tdk-electronics.tdk.com/inf/55/db/PTC/PTC_Motor_protection_M1100.pdf)) | Second heat sensor, 90 °C, glued to the lamp transistor's own tab | both: at most 550 Ω at 85 °C, at least 1.33 kΩ at 95 °C and 4 kΩ at 105 °C; 30 V. Vishay: leads 30 ± 3 mm, time constant 6 s in still air, its coating is not rated as insulation. TDK: insulated for 2.5 kV, 3 s | 2,048; $1.14, and no number; $4.57 |
-| **TI TLV803EA29RDBZR** ([SLVSES2J](https://www.ti.com/lit/ds/symlink/tlv803e.pdf)) | 3.3 V missing, transistor hot, or the sensor's wire broken: trips the heat latch | 2.93 V | 1,744; $0.63 |
+| **onsemi BSS138LT1G** ([sheet](https://www.onsemi.com/pdf/datasheet/bss138lt1-d.pdf)) | Turns that sensor's "hot" into a trip of the heat latch | on between 0.85 and 1.5 V; ±20 V at its gate, so it bears the 15 V of a failed driver | 697,614; $0.35 |
+| **TI TLV803EA29RDBZR** ([SLVSES2J](https://www.ti.com/lit/ds/symlink/tlv803e.pdf)) | 3.3 V missing: trips the heat latch | 2.93 V | 1,744; $0.63 |
 | **TI TPS7A4901DGNR** ([SBVS121E](https://www.ti.com/lit/ds/symlink/tps7a49.pdf)), two | 10.5 V and 3.3 V | 36 V, 150 mA; needs 2.2 µF on both sides | 9,453; $3.68 |
 | **TDK C3225X7R1H106K250AC**, six | 10 µF, 50 V, X7R, 1210 | see "Two in series" | 10,610; $1.02 |
 | **Murata GCM188R71E105KA64D**, **GCM188R71H104KA57D**, **GRM1885C1H102JA01D**, **GRM1885C1H103JA01D** | 1 µF, 100 nF, 1 nF and 10 nF (both C0G) | the loop's capacitor loses nothing with voltage | 200,904; $0.19 / 3,124,452; $0.20 / 2,673,374; $0.10 / no number; $0.13 |
@@ -80,12 +81,14 @@ Each is rated 50 V, so either stands the 15 V alone. **I keep two in series** at
 | **Clip** | Boyd MAX07NG, a spring with its own M3 screw, not a screw through the tab. A spring keeps its pressure when the pad settles; a screw doesn't | [catalog](https://info.boydcorp.com/hubfs/Thermal/Air-Cooling/Boyd-MaxClip-Extrusion-Profiles-Catalog.pdf), page 26: for TO-220, 12 mm wide, 50 N, presses on the plastic 16.5 and 22 mm from its screw. 35,959; $0.31 |
 | **Insulating pad** | Boyd 4880SG, for TO-220. The tab is the driver's plus and must not touch the case | 19,545; $2.39. Its heat resistance is UNVERIFIED; up to 2 K/W is enough (COMPUTED: 16.6 W on a wall of 60 °C is then 100 °C inside) |
 | **Screw of the clip** | M3 with a spring washer, 0.5 Nm | ESTIMATE for M3 in aluminum; the maker names none. If a screw through the tab is used after all: 1.13 Nm at most (the transistor's sheet, p. 1), an insulating sleeve and a cone spring washer, and the sensor then no longer fits on the tab |
-| **Sensor** | Glued to the tab's bare metal, over its empty hole, with a filled epoxy that does not conduct electricity | the glue is not chosen |
+| **Sensor and glue** | Glued to the tab's bare metal, over its empty hole, with MG Chemicals 8329TCM-6ML, no film between | [glue's sheet](https://www.mgchemicals.com/downloads/tds/tds-8329tcm-2parts.pdf): 1.3 W/(m·K), 9 × 10¹² Ω·cm, −40 to 150 °C, hard after 24 h at room temperature; softens from 46 °C on. 1,479; $28.71 |
 
-**Check after gluing (one line each, in the assembly page when it's written):** more than 1 MΩ from the tab to either wire; 20 to 120 Ω across the sensor when cold; the tab warmed to over 105 °C on the bench turns the lamp dark and it stays dark when cold again; one wire
+**If a wire of the sensor touches the tab.** Neither the sensor's coating nor the glue is a rated insulation, and the tab is the driver's plus. So the circuit takes care of it: the signal wire on the tab reads "hot", the 0 V wire shorts the driver's
+output; both are dark, with a sound driver and with a failed one (simulated by `limit_runs.py cases`). A film of polyimide between would insulate, but it makes the sensor some 4 s slower, and then it comes too late (ESTIMATE).
+
+**Check after gluing (one line each, in the assembly page when it's written):** more than 1 MΩ from the tab to either wire (less only means that the lamp won't light); 20 to 120 Ω across the sensor when cold; the tab warmed to over 105 °C on the bench turns the lamp dark and it stays dark when cold again; one wire
 lifted: dark. Then the bench test with the clip loose.
 
 ## Not chosen yet
 
-- The glue for the sensor.
 - **The cover of the whole board, and its seal.** Seven resistors are chosen at sealing, but R110, R113, R114, the test point THR and the holes BRIDGE A and B also set the limit or defeat it.
