@@ -41,12 +41,21 @@ DEAD = limit.Fault("short", "Q101", ("2", "3"))
 MUTE = limit.Fault("stuck", "U104", ("1",), 0.0)
 
 
+@pytest.mark.parametrize("stuck, deaf, shown", [(5.0, True, "off"), (2.0, True, "through"), (5.0, False, "off")], ids=["stuck at 5 W/m2", "stuck at 2 W/m2", "5 W/m2 too much"])
+def test_a_driver_that_gives_light_at_level_0_is_found_in_the_last_two_steps(parts, stuck, deaf, shown) -> None:
+    got, said = runs.tested(parts, stuck=stuck, deaf=deaf), runs.selftest()
+    assert 0.155 < got["zero"] < 0.24 and got["held"] < said["high"]  # the first two steps let it by
+    assert got["off"] > runs.OFF if shown == "off" else got["through"] < said["dead"]
+    assert got["peak at FULL's end"] < 1.12  # the flash stays at the limit
+
+
 @pytest.mark.parametrize("amps, fault, held, through", [(1.088, None, True, True), (0.511, None, True, True), (1.088, DEAD, False, True), (1.088, MUTE, True, False)],
                          ids=["sound", "sound, sealed low", "transistor shorted", "measurement dead"])
 def test_the_self_test_finds_a_dead_limiter_and_a_dead_measurement(parts, amps, fault, held, through) -> None:
     got, said = runs.tested(parts, amps, faults=(fault,) if fault else ()), runs.selftest(amps)
     assert (got["held"] < said["high"]) == held and (got["through"] > said["dead"]) == through
     assert got["peak at FULL's end"] < 0.005 and got["peak in the test"] < 0.2 and got["peak after"] < 0.2
+    assert abs(got["off"]) < 0.001
     if not fault:
         assert got["held"] == pytest.approx(said["board"], abs=5e-4)
 

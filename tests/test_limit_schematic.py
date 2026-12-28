@@ -351,8 +351,9 @@ def test_the_self_tests_limits_tell_a_dead_limiter_from_a_sound_one() -> None:
     page = (ROOT / "docs/hardware/limit-board.md").read_text()
     for amps in (0.511, 0.653, 0.87, 1.088, 1.305):
         at = limit_runs.selftest(amps, asked=10.0)
-        assert at["dead"] > 2 * at["high"] and at["board"] * 0.9 < at["high"]
+        assert at["dead"] > 1.8 * at["high"] and at["board"] * 0.9 < at["high"]
         assert f"| {amps:g} A | {1e3 * at['high']:.0f} mV | {1e3 * at['dead']:.0f} mV |" in page.replace("**", "")
+    assert limit_runs.OFF > 2 * limit_runs.Reader().step + 0.001  # a sound board passes the last step
     at = limit_runs.selftest(1.088, asked=10.0)
     assert abs(at["board"] - 0.0329) < 0.0005 and abs(at["amps"] - 0.0228) < 0.0004  # as simulated from the drawing
     assert f"{1e3 * at['zero low']:.0f} to {1e3 * at['zero high']:.0f} mV" in page

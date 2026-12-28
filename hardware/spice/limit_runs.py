@@ -48,6 +48,7 @@ def drift(amps: float, kelvin: float) -> dict[str, float]:
             "INA299's error with the LED's voltage (80 dB, 0.6 V)": 100 * 0.6 * 10 ** (-80 / 20) / volts}
 
 
+OFF = 0.015  # V, the last step: level 0 and FULL high may read this much over the zero; a sound board stays within the two readings' 12.9 mV and what is left of the light after 20 ms (0.4 mV SIMULATED)
 TEST_LIGHT = 10.0  # W/m2 the driver is asked for in the self-test (a proposal; 5 is computed too)
 SEALED_LIGHT = 70.7  # W/m2 at the sealed current
 
@@ -55,7 +56,7 @@ SEALED_LIGHT = 70.7  # W/m2 at the sealed current
 @dataclass(frozen=True)
 class Reader:
     """The main board's end of I_LED, at its worst: 1 k here, 100 k to 0 V and 10 k there, then the controller's input. Its sheet promises 100 k at least, 1 uA of leakage at most and 9 effective bits.
-    One step of 9 bits counts on the difference of two readings, each a mean of many samples: an ASSUMPTION, since the maker publishes no linearity."""
+    Step and nonlinearity count in full on each reading, so twice on a difference: the main board's builder's rule, since the maker publishes no linearity."""
 
     input_ohm: float = 100e3
     leak: float = 1e-6
@@ -68,6 +69,11 @@ class Reader:
         behind = 10e3 + self.input_ohm
         node = 1 / (1 / 100e3 + 1 / behind)
         return node / (1e3 + node) * self.input_ohm / behind, 100 / 101
+
+    @property
+    def apart(self) -> float:
+        """On a difference of two readings."""
+        return 2 * self.step
 
     @property
     def shift(self) -> float:
@@ -95,22 +101,26 @@ def selftest(amps: float = 1.088, kelvin: float = 35.0, asked: float = TEST_LIGH
     through = 0.9 * amps * asked / SEALED_LIGHT
     once = 20 * ina + 2e-3 + 2e-6 * kelvin + 0.003 * foot + 0.1 * per_amp * still  # one reading's: here offsets count in full; TLV9062 1.6 mV and 2 uV/K, its divider
     return {"amps": want, "board": per_amp * (want - still),
-            "low": past * (per_amp * 0.98 * (want - off_amps - still) - moved * 0.25) - reader.step, "high": big * (per_amp * 1.02 * (want + off_amps - still) + moved * 0.25) + reader.step,
-            "dead": past * (per_amp * 0.98 * through - moved * 0.45) - reader.step, "no current": big * moved * 0.25 + reader.step,
+            "low": past * (per_amp * 0.98 * (want - off_amps - still) - moved * 0.25) - reader.apart, "high": big * (per_amp * 1.02 * (want + off_amps - still) + moved * 0.25) + reader.apart,
+            "dead": past * (per_amp * 0.98 * through - moved * 0.45) - reader.apart, "no current": big * moved * 0.25 + reader.apart,
+            # light that level 0 leaves on and the last step does not see: the zero held it at the test's limit, and the last reading may be as much off as may be
+            "unseen": want + off_amps + (reader.apart + OFF) / (past * per_amp * 0.98),
             "zero low": small * (foot + per_amp * still - once) - reader.shift - reader.step, "zero high": big * (foot + per_amp * still + once) + reader.shift + reader.step}
 
 
-def tested(parts: dict, amps: float = 1.088, asked: float = TEST_LIGHT, faults: tuple = (), wait: float = 0.25) -> dict[str, float]:
-    """The self-test in ngspice, as the page gives it: FULL low; zero read; the test's light for 6 ms (`held`); level 0 for `wait`; FULL high; the same light for 6 ms again (`through`); level 0.
+def tested(parts: dict, amps: float = 1.088, asked: float = TEST_LIGHT, faults: tuple = (), wait: float = 0.25, stuck: float = 0.0, deaf: bool = False) -> dict[str, float]:
+    """The self-test in ngspice, as the page gives it: FULL low; zero read; the test's light for 6 ms (`held`); level 0 for `wait`; FULL high; the same light for 6 ms again (`through`); level 0, read 20 ms later (`off`).
     Differences to the zero, V at this board's output; light's peaks in A.
     The wait lets the damper empty: the driver, held back, has charged it to 13 V. FULL let go too early sends that through the LED (0.92 A for a moment after 20 ms, SIMULATED; the limiter still holds)."""
     on = 0.9 * amps * asked / SEALED_LIGHT if faults else amps * asked / SEALED_LIGHT
     a, b, c = 0.48, 0.486 + wait, 0.486 + wait + 0.005
-    level = f"PWL(0 0 {a} 0 {a + 1e-4} {on} {a + 6e-3} {on} {a + 6.1e-3} 0 {c} 0 {c + 1e-4} {on} {c + 6e-3} {on} {c + 6.1e-3} 0)"
-    w = run(deck(parts, Around(level=level, full=f"PWL(0 3.3 0.45 3.3 0.4501 0 {b} 0 {b + 1e-4} 3.3)"), Seal(amps), c + 0.02, faults=faults), *USUAL)
+    s = stuck * amps / SEALED_LIGHT  # W/m2 that the driver gives at level 0; `deaf`: always that, whatever it is told
+    on = s if deaf else on + s
+    level = f"PWL(0 {s} {a} {s} {a + 1e-4} {on} {a + 6e-3} {on} {a + 6.1e-3} {s} {c} {s} {c + 1e-4} {on} {c + 6e-3} {on} {c + 6.1e-3} {s})"
+    w = run(deck(parts, Around(level=level, full=f"PWL(0 3.3 0.45 3.3 0.4501 0 {b} 0 {b + 1e-4} 3.3)"), Seal(amps), c + 0.03, faults=faults), *USUAL)
     zero = mean(w, "v(i_led)", 0.465, 0.479)
     peak = lambda x, y: max(between(w, LIGHT, x, y))  # noqa: E731
-    return {"zero": zero, "held": mean(w, "v(i_led)", a + 3e-3, a + 6e-3) - zero, "through": mean(w, "v(i_led)", c + 3e-3, c + 6e-3) - zero, "before FULL": mean(w, "v(i_led)", b - 2e-3, b) - zero,
+    return {"zero": zero, "held": mean(w, "v(i_led)", a + 3e-3, a + 6e-3) - zero, "through": mean(w, "v(i_led)", c + 3e-3, c + 6e-3) - zero, "off": mean(w, "v(i_led)", c + 0.026, c + 0.029) - zero, "before FULL": mean(w, "v(i_led)", b - 2e-3, b) - zero,
             "asked": on, "peak in the test": peak(a, b), "peak at FULL's end": peak(b, c), "peak after": peak(c, c + 0.02)}
 
 

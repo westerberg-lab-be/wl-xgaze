@@ -60,6 +60,8 @@ Every single part broken, one by one: [limit-faults.md](limit-faults.md).
 | I_LED | About 0.2 V + 1.5 V per ampere. No current reads 0.2 V, not 0, so the program takes the zero off |
 | V_LIM | The threshold: 1.83 V (1.81 at the main board's input) at a seal of 1.088 A. A wrong resistor or reference shows here |
 
+**Q101's gate leg comes loose (an open joint).** The gate floats, so the light lies anywhere between dark and what the driver gives: no limit, as with the transistor shorted, which is the worst of it. In the self-test, held reads too high or through too low, and the lamp is refused; a gate that floats into the right place both times could pass, so the joint is checked at mounting too. If it opens while lit, only the driver holds the light and nothing shows until the next self-test, unless the driver fails as well; that case is the row "Q101 shorted" with the driver shorted in the fault table. The simulation shows this fault dark, which is its model's leakage and proves nothing.
+
 A plug pulled off J2 or a cut wire reads as the fault, never as "all well". **One exception:** if the 3.3 V of this board shorts to a neighbor in the plug, an answer may say "well" that isn't; so the program believes I_LED, not the answers.
 
 ## The self-test, before every lighting
@@ -70,21 +72,22 @@ The program judges **differences**, so the controller's leakage and the board's 
 2. **Ask the driver for 10 W/m² for 6 ms.** A sound limiter holds the LED near 0.02 A, about 1.5 W/m². Read the last 3 ms, less the zero: **held**.
 3. Level 0, and **wait 250 ms with FULL still low.** The driver, held back, has charged its side to about 13 V. FULL let go too early sends that through the LED, for a moment up to the limit.
 4. FULL high. Ask for the same 10 W/m² for 6 ms again, less the zero: **through**. This proves that the measurement itself is alive; a dead one would else read as a well-held limit.
+5. Level 0, FULL still high. After 20 ms read once more, less the zero: **off**, at most 15 mV. This finds a driver that gives light at level 0.
 
-| Sealed at | Held: at most | Through: at least |
-|---|---|---|
-| 0.511 A | 29 mV | 74 mV |
-| 0.653 A | 33 mV | 97 mV |
-| 0.87 A | 41 mV | 133 mV |
-| **1.088 A** | **48 mV** | **169 mV** |
-| 1.305 A | 56 mV | 205 mV |
+| Sealed at | Held: at most | Through: at least | Light at level 0 that step 5 may miss: up to |
+|---|---|---|---|
+| 0.511 A | 35 mV | 67 mV | 4.9 W/m² |
+| 0.653 A | 40 mV | 91 mV | 4.2 W/m² |
+| 0.87 A | 47 mV | 126 mV | 3.5 W/m² |
+| **1.088 A** | **55 mV** | **162 mV** | 3.1 W/m² |
+| 1.305 A | 63 mV | 198 mV | 2.9 W/m² |
 
-Both must be right, or the lamp stays dark. The row belongs to the seal and is written into its record; between two rows `limit_runs.py selftest` gives the figures.
+**The program uses both lines as they stand, not one between them.** Held above its line refuses the lamp; through below its line refuses it; so a value between the two refuses it in either step. The row belongs to the seal and is written into its record; for another seal `limit_runs.py selftest` gives the figures.
 
-COMPUTED over 5 to 60 °C: every part at its sheet's worst, all errors the same way, the driver 10 % under what it was told, the controller's input at its sheet's worst (100 kΩ, 1 µA, 9 effective bits; one step of those on each difference is ASSUMED, since the maker publishes no linearity). The sequence is
-SIMULATED: sound, transistor shorted, measurement dead.
+COMPUTED over 5 to 60 °C: every part at its sheet's worst, all errors the same way, the driver 10 % under what it was told, the controller's input at its sheet's worst (100 kΩ, 1 µA, 9 effective bits; step and nonlinearity count in full on each reading, 12.9 mV on a difference). The sequence is SIMULATED: sound, transistor shorted, measurement dead, driver stuck.
 
-- **Asked for 5 W/m² instead,** a dead limiter reads at least 79 mV at 1.088 A where a sound one reads at most 48; below a seal of 0.56 A it can't be told. With 10, any seal down to 0.21 A can be tested.
+- **Lowest seal that can be tested:** 0.31 A (5 mV between the lines). Asked for 5 W/m² instead it would be 0.82 A, and at 1.088 A the lines would stand at 55 and 73 mV.
+- **A driver stuck with light at level 0** isn't found by the zero: the limiter holds it at 0.02 A, only about 32 mV more, and that lies within the zero's own range. Step 2 can't see it either, since nothing changes. If it no longer obeys at all, step 4 finds it when it gives too little and step 5 when it gives enough. If it obeys but adds light, step 5 finds it above the last column. **Letting FULL go in step 4 then flashes:** about 1 ms at the limit, 0.09 J/m² (SIMULATED, stuck at 5 W/m²); after that the stuck level itself stays until step 5 ends it. The limit holds throughout.
 - What the lab head should know: a sound lamp gives about 1.5 W/m² for 6 ms and then **10 W/m² for 6 ms**, also when a lower level was chosen. A dead limiter gives 10 W/m² twice.
 
 ## Setting and sealing (no animal in the booth)
