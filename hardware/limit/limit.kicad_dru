@@ -1,0 +1,14 @@
+(version 1)
+# KiCad's report doesn't say which rules it read. This one warns on the first screw hole, so a report without it was made without this file.
+(rule "limit.kicad_dru in force"
+  (condition "A.Reference == 'MH1' && A.Type == 'Pad'")
+  (constraint assertion "A.Reference != 'MH1'")
+  (severity warning))
+# Metal of a screw's head and of a standoff: 7 mm across, 0.2 of play. Copper there could touch the case.
+(rule "under the screws"
+  (condition "A.Reference == 'MH*' && B.Type != 'Footprint'")
+  (constraint hole_clearance (min 2.2mm)))
+# The case and our 0 V meet nowhere on this board. The static clamp's own pins stand closer.
+(rule "case gap"
+  (condition "A.NetClass == 'SHIELD' && B.NetClass != 'SHIELD' && !A.intersectsCourtyard('D101') && !B.intersectsCourtyard('D101')")
+  (constraint clearance (min 0.4mm)))

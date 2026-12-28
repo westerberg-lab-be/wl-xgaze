@@ -35,9 +35,11 @@ def build(s: LimitSheet) -> None:
     s.regulator("E15V_IN", "+10V5", "78.7k", "V10")
     s.regulator("E15V_IN", "+3V3", "17.8k", "V33")
     # A broken divider or a shorted transistor in a regulator would lift its rail to the whole 15 V and spoil the limiter's own chips, whose limits are 13.2 and 4 to 6 V.
-    # Then the thyristor shorts this board's supply: every latch loses its power, so dark; the main board's self-resetting fuse opens; dark until J1-3 has been off.
-    # 1 Ohm, no more: the main board's 8.2 and its fuse let 0.8 to 1.3 A through, and the 3.3 V must sink under its watch's 2.93 V at once, not only when the fuse opens.
-    s.bought("Device", "R", "1", {"1": "E15V_IN", "2": "CROW"}, R2512, "R", "CRCW25121R00FKEGHP", "Vishay Dale", note="pulse-proof")
+    # Then the thyristor shorts this board's supply: every latch loses its power, so dark; the main board's self-resetting fuse opens; dark until a person has had the hand switch off.
+    # The plain diode shuts the lamp's transistor at that same moment, through no chip that the failure may have spoiled. 3.3 Ohm keep the first pulse, out of this board's own
+    # capacitors, under the 8 A that the thyristor bears, at 24 V too.
+    s.bought("Device", "R", "3.3", {"1": "E15V_IN", "2": "CROW"}, R2512, "R", "CRCW25123R30FKEGHP", "Vishay Dale", note="pulse-proof")
+    s.bought("Diode", "1N4148W", "1N4148W", {"1": "CROW", "2": "GATE"}, "Diode_SMD:D_SOD-123", "D", "1N4148W-7-F", "Diodes Incorporated")
     s.ti(MCR08B, {"2": "CROW", "3": "CROW_G", "1": "GND"}, "MCR08BT1G", maker="Littelfuse Inc.")
     s.zener("CROW_G", "+10V5", "12V", "MMSZ5242BT1G")
     s.zener("CROW_G", "+3V3", "5.1V", "MMSZ5231BT1G")

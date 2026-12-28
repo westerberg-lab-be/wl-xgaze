@@ -233,21 +233,27 @@ RAIL_FAULTS = {"10.5 V: divider's lower resistor shorted": _close("v10_fb", "0",
 
 
 def rails(parts: dict) -> list[dict]:
-    """A regulator fails at 0.5 s while the lamp stands at 65 W/m2: the light afterwards, the thyristor's and the fuse's current. With "limiter lost" the transistor's gate goes to the 15 V as well:
-    what a spoiled chip could do at worst."""
+    """A regulator fails at 0.5 s while the lamp stands at 65 W/m2: the light afterwards, the thyristor's and the fuse's current. With "lost" the output of the limiter's amplifier stands at the 15 V as well: the worst that a
+    spoiled chip could do."""
     jobs = [(n, x, volts, fuse, lost) for n, x in RAIL_FAULTS.items() for volts, fuse, lost in ((15.0, (9.55, 8.0), False), (15.0, (16.7, 8.0), False), (24.0, (9.55, 8.0), False), (15.0, (16.7, 8.0), True))]
 
     def go(job: tuple) -> dict:
         name, lines, volts, fuse, lost = job
-        bench = "Vrk rk 0 PWL(0 0 0.5 0 0.500001 1)\n.model gone sw(vt=0.5 vh=0.1 ron=0.3 roff=1e9)\n" + lines + (_close("e15v_fwd", "gate", "lost") if lost else "")
-        w = run(deck(parts, Around(volts=volts, fuse=fuse, bench=bench), Seal(), 1.0), *USUAL, "i(Vfuse)", "i(Vscr1)", timeout=40)
-        late = [(t, v) for t, v in zip(w["t"], w[LIGHT]) if t >= 0.5]
-        lit = [t for t, v in late if v > DARK]
-        fired = [(b - a, v) for a, b, v in zip(w["t"], w["t"][1:], w["i(Vscr1)"])]
-        return {"case": name, "volts": volts, "fuse": fuse[0], "lost": lost, "dark_after_ms": round(1e3 * (max(lit, default=0.5) - 0.5), 2), "peak_A": round(max(v for _, v in late), 3),
-                "dose_J_m2": round(sum((b[0] - a[0]) * (a[1] + b[1]) / 2 for a, b in zip(late, late[1:]) if b[0] < 0.75) * LIGHT_PER_AMP, 3), "end_W_m2": round(mean(w, LIGHT, 0.95, 1.0) * LIGHT_PER_AMP, 3),
-                "fuse_A": round(max(w["i(Vfuse)"]), 2), "scr_A": round(max(w["i(Vscr1)"]), 2), "scr_I2t": round(sum(dt * v * v for dt, v in fired), 4),
-                "rail10": round(max(w["v(p10v5)"]), 2), "rail33": round(max(w["v(p3v3)"]), 2)}
+        bench = "Vrk rk 0 PWL(0 0 0.5 0 0.500001 1)\n.model gone sw(vt=0.5 vh=0.1 ron=0.3 roff=1e9)\n" + lines + (_close("e15v_fwd", "ea_out", "lost") if lost else "")
+        before, held = None, None
+        for k in range(5):  # every step halved until nothing moves: the short ones after the fault, and the longest of all
+            w = run(deck(parts, Around(volts=volts, fuse=fuse, bench=bench + finely((0.5,), STEPS[0] / 2 ** k)), Seal(), 0.8, max_step=1e-4 / 2 ** k), *USUAL, "i(Vfuse)", "i(Vscr1)", timeout=90)
+            late = [(t, v) for t, v in zip(w["t"], w[LIGHT]) if t >= 0.5]
+            pieces = [(b[0] - a[0], (a[1] + b[1]) / 2) for a, b in zip(late, late[1:])]
+            now = {"dark_after_ms": 1e3 * (max((t for t, v in late if v > DARK), default=0.5) - 0.5), "peak_A": max(v for _, v in late), "over_71.4_ms": 1e3 * sum(dt for dt, v in pieces if v * LIGHT_PER_AMP > 71.4),
+                   "dose_over_level_mJ_m2": 1e3 * LIGHT_PER_AMP * sum(dt * (v - 1.0) for dt, v in pieces if v > 1.0), "scr_A": max(w["i(Vscr1)"]), "rail10": max(w["v(p10v5)"]), "rail33": max(w["v(p3v3)"])}
+            if before and all(abs(now[x] - before[x]) <= max(0.01 * abs(now[x]), {"dark_after_ms": 0.05, "over_71.4_ms": 0.002, "dose_over_level_mJ_m2": 0.1, "scr_A": 0.1}.get(x, 0.05)) for x in now):
+                held = k
+                break
+            before = now
+        return {"case": name, "volts": volts, "fuse": fuse[0], "lost": lost, **{k: round(v, 3) for k, v in now.items()}, "end_W_m2": round(mean(w, LIGHT, 0.75, 0.8) * LIGHT_PER_AMP, 3),
+                "fuse_A": round(max(w["i(Vfuse)"]), 2), "scr_I2t": round(sum((b - a) * v * v for a, b, v in zip(w["t"], w["t"][1:], w["i(Vscr1)"])), 4),
+                "step_ns": None if held is None else 40 / 2 ** held}
     return every(go, jobs)
 
 

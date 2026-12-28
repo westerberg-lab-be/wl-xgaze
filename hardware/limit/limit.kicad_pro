@@ -1,7 +1,154 @@
 {
+  "board": {
+    "design_settings": {
+      "rules": {
+        "min_clearance": 0.15,
+        "min_copper_edge_clearance": 0.5,
+        "min_hole_clearance": 0.25,
+        "min_hole_to_hole": 0.25,
+        "min_silk_clearance": 0.0,
+        "min_text_height": 0.8,
+        "min_text_thickness": 0.08,
+        "min_through_hole_diameter": 0.2,
+        "min_track_width": 0.15,
+        "min_via_annular_width": 0.15,
+        "min_via_diameter": 0.45
+      }
+    }
+  },
   "meta": {
     "filename": "limit.kicad_pro",
     "version": 3
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "clearance": 0.15,
+        "name": "Default",
+        "priority": 2147483647,
+        "track_width": 0.2,
+        "via_diameter": 0.5,
+        "via_drill": 0.2
+      },
+      {
+        "clearance": 0.15,
+        "name": "LAMP",
+        "priority": 0,
+        "track_width": 0.8,
+        "via_diameter": 0.8,
+        "via_drill": 0.4
+      },
+      {
+        "clearance": 0.15,
+        "name": "DRIVER",
+        "priority": 1,
+        "track_width": 0.8,
+        "via_diameter": 0.8,
+        "via_drill": 0.4
+      },
+      {
+        "clearance": 0.15,
+        "name": "CROWBAR",
+        "priority": 2,
+        "track_width": 0.8,
+        "via_diameter": 0.8,
+        "via_drill": 0.4
+      },
+      {
+        "clearance": 0.15,
+        "name": "SHIELD",
+        "priority": 3,
+        "track_width": 0.8,
+        "via_diameter": 0.8,
+        "via_drill": 0.4
+      },
+      {
+        "clearance": 0.15,
+        "name": "SUPPLY",
+        "priority": 4,
+        "track_width": 0.3,
+        "via_diameter": 0.6,
+        "via_drill": 0.3
+      }
+    ],
+    "meta": {
+      "version": 4
+    },
+    "netclass_assignments": null,
+    "netclass_patterns": [
+      {
+        "netclass": "SUPPLY",
+        "pattern": "+10V5"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "+3V3"
+      },
+      {
+        "netclass": "SHIELD",
+        "pattern": "CHASSIS"
+      },
+      {
+        "netclass": "CROWBAR",
+        "pattern": "CROW"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "DAMP1"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "DAMP2"
+      },
+      {
+        "netclass": "DRIVER",
+        "pattern": "DRV_15V"
+      },
+      {
+        "netclass": "DRIVER",
+        "pattern": "E15V_FWD"
+      },
+      {
+        "netclass": "CROWBAR",
+        "pattern": "E15V_IN"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "E15V_IN_CMID1"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "E15V_IN_CMID2"
+      },
+      {
+        "netclass": "CROWBAR",
+        "pattern": "E15V_LATCH"
+      },
+      {
+        "netclass": "DRIVER",
+        "pattern": "E15V_SW"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LED_A"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LED_DRV"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LED_K"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LED_M"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LED_S"
+      }
+    ]
   },
   "schematic": {}
 }

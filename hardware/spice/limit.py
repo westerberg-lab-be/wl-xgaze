@@ -155,6 +155,7 @@ MODELS = """
 .model pmeg d(is=5e-6 n=1.05 rs=30m cjo=300p eg=0.69 xti=2)
 .model bat54 d(is=2e-7 n=1.05 rs=1 cjo=10p eg=0.69 xti=2)
 .model bc817 npn(is=3e-14 bf=350 cjc=6p cje=40p tf=0.6n rb=20 rc=0.3 re=0.15 vaf=80)
+.model d4148 d(is=4e-9 n=1.9 rs=0.6 cjo=2p tt=4n)
 .model odio d(is=1e-14 n=0.2 rs=1 eg=0.1 xti=0)
 * a square law, a resistance, three capacitances and the body diode; type 1 or -1
 .subckt fet d g s vto=1 kp=60 rd=7m rs=7m cgs=600p cgd=80p cds=60p type=1
@@ -245,6 +246,8 @@ def part_lines(ref: str, p: Part, seal: Seal, tol: Tol, led_hot: bool, extra: di
         return f"Q{x} {n['3']} {n['1']} {n['2']} bc817\n"
     if p.sym == "D_Schottky":
         return f"D{x} {n['2']} {n['1']} pmeg\n"
+    if p.sym == "1N4148W":
+        return f"D{x} {n['2']} {n['1']} d4148\n"
     if p.sym == "BAT54":
         return f"D{x} {n['1']} {n['3']} bat54\n"
     if p.sym == "D_Zener":  # 0.7 V forward; a soft knee, as low-voltage ones have: 1 mA some 0.5 V under the nominal figure

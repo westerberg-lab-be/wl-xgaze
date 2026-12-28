@@ -225,7 +225,8 @@ def test_the_flags_reach_the_main_boards_inputs(limit, box) -> None:
     """The pull-ups work against the main board's 10k: they must still be a 1 there (74HC165 at 3.3 V: 2.3 V)."""
     for net, inner in ANSWERS.items():
         up, series, down = value(limit, "+3V3", inner)[0], value(limit, inner, net)[0], value(box, net, "GND")[0]
-        assert 3.2 * down / (down + up + series) >= 2.5
+        # worst: our 3.3 V at 3.17 (regulator 2.5 %, its two resistors 1 %), theirs at 3.4, whose 1 begins at 0.7 of it; every resistor 1 % off
+        assert 3.17 * 0.99 * down / (0.99 * down + 1.01 * (up + series)) > 0.7 * 3.4 + 0.05
     for net in ("LED_LIMIT_FULL", "LED_LIMIT_CLEAR"):
         assert value(box, net, "GND"), net
 
@@ -278,8 +279,10 @@ def test_a_rail_that_runs_away_shorts_the_boards_own_supply(limit):
     assert (limit.net[(scr, "1")], limit.net[(scr, "2")]) == ("GND", "CROW")
     gate = limit.net[(scr, "3")]
     assert {limit.net[(z, "1")]: limit.parts[z]["value"] for z in limit.refs(sym="D_Zener") if limit.net[(z, "2")] == gate} == {"+10V5": "12V", "+3V3": "5.1V"}
-    series = next(r for r in limit.on("CROW") if r != scr)
-    assert set(limit.ends(series)) == {"CROW", "E15V_IN"}
+    series = next(r for r in limit.on("CROW", sym="R"))
+    assert set(limit.ends(series)) == {"CROW", "E15V_IN"} and 23.0 / ohms(limit.parts[series]["value"]) < 8  # A, its half-cycle figure, with the 15 V at 24
+    quick = next(r for r in limit.on("CROW", sym="1N4148W"))
+    assert [limit.net[(quick, p)] for p in "12"] == ["CROW", "GATE"]  # shuts the lamp's transistor through no chip
 
 
 def test_without_the_comparators_supply_the_answer_is_no(limit):
