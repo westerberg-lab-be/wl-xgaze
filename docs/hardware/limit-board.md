@@ -60,7 +60,10 @@ Every single part broken, one by one: [limit-faults.md](limit-faults.md).
 | I_LED | About 0.2 V + 1.5 V per ampere. No current reads 0.2 V, not 0, so the program takes the zero off |
 | V_LIM | The threshold: 1.83 V (1.81 at the main board's input) at a seal of 1.088 A. A wrong resistor or reference shows here |
 
-**Q101's gate leg comes loose (an open joint).** The gate floats, so the light lies anywhere between dark and what the driver gives: no limit, as with the transistor shorted, which is the worst of it. In the self-test, held reads too high or through too low, and the lamp is refused; a gate that floats into the right place both times could pass, so the joint is checked at mounting too. If it opens while lit, only the driver holds the light and nothing shows until the next self-test, unless the driver fails as well; that case is the row "Q101 shorted" with the driver shorted in the fault table. The simulation shows this fault dark, which is its model's leakage and proves nothing.
+**Q101's gate leg comes loose (an open joint): dark.** A 100 kΩ resistor soldered to the transistor's own gate and source legs (R129) takes the gate to the source (SIMULATED, with a sound driver and a shorted one). It changes nothing in normal use: the held current is the same, and the self-test's readings move by 0.1 mV.
+
+- **Joint and resistor both open:** the gate floats, so the light lies anywhere between dark and what the driver gives, with no limit. The worst of it is the row "Q101 short 2-3" in the fault table. The self-test finds that only if the gate happens to float at a wrong place. A missing resistor alone shows nowhere, so mounting measures it.
+- **The resistor touches the middle leg:** the limiter no longer controls the test's current. Held reads 181 mV instead of 55 at most, so the self-test refuses the lamp (SIMULATED at 1.088 A).
 
 A plug pulled off J2 or a cut wire reads as the fault, never as "all well". **One exception:** if the 3.3 V of this board shorts to a neighbor in the plug, an answer may say "well" that isn't; so the program believes I_LED, not the answers.
 

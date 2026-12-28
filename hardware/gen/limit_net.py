@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 LIMIT = Path(__file__).resolve().parent.parent / "limit"
 SHEETS = ("lamp", "check", "guard")
@@ -33,6 +34,21 @@ def kids(node: list, key: str) -> list:
 def val(node: list, key: str) -> str:
     found = kids(node, key)
     return found[0][1] if found and len(found[0]) > 1 else ""
+
+
+def on_the_legs(sch: Path = LIMIT / "limit.kicad_sch") -> dict[str, dict]:
+    """ref -> value, mpn, pins of what is drawn but stands on no pad ("on board: no"). KiCad 10.0.5 leaves these parts out of the netlist that the rest here reads; its XML one has them."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "x.xml"
+        subprocess.run(["kicad-cli", "sch", "export", "netlist", "--format", "kicadxml", "-o", str(out), str(sch)], check=True, capture_output=True)
+        root = ElementTree.parse(out).getroot()
+    found = {c.get("ref"): {"value": c.findtext("value"), "mpn": next((f.text for f in c.iter("field") if f.get("name") == "MPN"), ""), "pins": {}}
+             for c in root.iter("comp") if any(p.get("name") == "exclude_from_board" for p in c.iter("property"))}
+    for net in root.find("nets"):
+        for n in net:
+            if n.get("ref") in found:
+                found[n.get("ref")]["pins"][n.get("pin")] = net.get("name")
+    return found
 
 
 class Net:

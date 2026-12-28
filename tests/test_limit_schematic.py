@@ -364,6 +364,16 @@ def test_the_self_tests_limits_tell_a_dead_limiter_from_a_sound_one() -> None:
     assert abs(small - 0.892) < 0.001 and abs(big - 0.990) < 0.001
 
 
+def test_a_resistor_on_the_legs_shuts_the_transistor_when_its_gate_joint_opens(limit) -> None:
+    """Soldered to Q101's gate and source legs themselves: on the board it would sit on the wrong side of that joint."""
+    from limit_net import on_the_legs
+
+    [(ref, legs)] = on_the_legs().items()
+    q = one(limit, mpn="IXTP15N50L2")
+    assert legs == {"value": "100k", "mpn": "MBA02040C1003FCT00", "pins": {"1": limit.net[(q, "1")], "2": limit.net[(q, "3")]}}
+    assert ref not in limit.parts and {legs["pins"]["1"], legs["pins"]["2"]} == {"GATE", "LED_S"}
+
+
 # ---------------------------------------------------------------- every pin and every value
 # Each part with a direction or more than two pins, by its maker's own pin order: the independent review checked these pins against the makers' tables (2026-12-28). "-" is a pin that stays empty.
 WIRED = """

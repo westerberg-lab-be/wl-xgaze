@@ -8115,5 +8115,77 @@
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 	)
+	(text "ON THE LEGS OF THE TRANSISTOR, not on the board (docs/hardware/limit-mounting.md): it shuts the transistor if the gate's joint to the board opens. A sleeve keeps it off the middle leg."
+		(at 25.4 429.26 0)
+		(effects (font (size 1.27 1.27)))
+		(uuid "ef2a0894-4df5-5eb1-b27e-04d36ae84fe3")
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 27.94 452.12 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board no)
+		(dnp no)
+		(uuid "ebd0e256-42c7-526a-ace3-9323126ca1bd")
+		(property "Reference" "R129"
+			(at 29.972 452.12 0)
+			(effects (font (size 1.27 1.27)))
+		)
+		(property "Value" "100k"
+			(at 29.972 454.66 0)
+			(effects (font (size 1.27 1.27)))
+		)
+		(property "Footprint" ""
+			(at 27.94 452.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Datasheet" ""
+			(at 27.94 452.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "MPN" "MBA02040C1003FCT00"
+			(at 27.94 452.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Manufacturer" "Vishay Beyschlag"
+			(at 27.94 452.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Note" "Q101: soldered across its gate and source legs by hand"
+			(at 27.94 452.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(pin "1" (uuid "a6c4f12e-9338-5a16-8426-a5b7aaaaa20b"))
+		(pin "2" (uuid "ca263ef7-5214-5d7e-92be-b95c3c758a47"))
+		(instances
+			(project "limit"
+				(path "/9ed7165e-ea39-5899-a6d3-34f98598eb69/954bcc79-dc2b-5e14-9c1a-34389ec3fecf"
+					(reference "R129") (unit 1)
+				)
+			)
+		)
+	)
+	(global_label "GATE"
+		(shape bidirectional)
+		(at 27.94 448.31 0)
+		(effects (font (size 1.27 1.27)) (justify left))
+		(uuid "ec6d233d-e511-5739-bf6c-4f1162f45de5")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 27.94 448.31 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+	)
+	(global_label "LED_S"
+		(shape bidirectional)
+		(at 27.94 455.93 0)
+		(effects (font (size 1.27 1.27)) (justify left))
+		(uuid "54e50712-8ace-566e-873b-24d72e0418d8")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 27.94 455.93 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+	)
 	(embedded_fonts no)
 )

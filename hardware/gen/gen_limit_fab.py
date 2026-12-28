@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 import export_fab as fab
+from limit_net import on_the_legs
 
 LIMIT = Path(__file__).resolve().parents[1] / "limit"
 BOARD, SCH = LIMIT / "limit.kicad_pcb", LIMIT / "limit.kicad_sch"
@@ -30,6 +31,7 @@ MOUNT = "docs/hardware/limit-mounting.md"
 #: left off the assembler's list although they are fitted -> why
 BY_HAND = {"Q101": f"NOT FITTED BY THE ASSEMBLER. Glued to its sensor first; its legs are soldered when the clip holds it on the wall ({MOUNT})",
            "TH1": f"NOT FITTED BY THE ASSEMBLER. Glued to Q101's tab by hand, sleeves on both wires ({MOUNT})"}
+BY_HAND |= {r: f"NOT FITTED BY THE ASSEMBLER, not on the board: soldered in a sleeve across Q101's gate and source legs ({MOUNT})" for r in on_the_legs(SCH)}
 #: not on the board at all; per assembled board
 BESIDE = (("Boyd", "MAX07NG", 1, "Clip that presses Q101 on the wall"), ("Bergquist (Henkel)", "SPK10-0.006-00-104", 1, "Insulating pad between Q101 and the wall"),
           ("MG Chemicals", "9460TC-3ML", 1, "Glue for the sensor; hardens at 80 C"))

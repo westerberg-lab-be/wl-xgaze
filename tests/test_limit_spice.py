@@ -41,6 +41,17 @@ DEAD = limit.Fault("short", "Q101", ("2", "3"))
 MUTE = limit.Fault("stuck", "U104", ("1",), 0.0)
 
 
+OPEN_GATE = limit.Fault("open", "Q101", ("1",))
+
+
+@pytest.mark.parametrize("driver", ["healthy", "short"])
+def test_an_open_gate_joint_goes_dark(parts, driver) -> None:
+    """Dark but for the LED's 1 mA, once its check is over. By the resistor on the legs: without it the model still goes dark, by its own leakage alone: so the gate's leg must sit at its source."""
+    w = limit.run(limit.deck(parts, limit.Around(amps=1.0, driver=driver), limit.Seal(1.088), 0.7, faults=(OPEN_GATE,)), "v(cut0_1)", "v(led_s)", limit.LIGHT)
+    assert max(limit.between(w, limit.LIGHT, 0.6, 0.7)) < 0.002
+    assert abs(limit.mean(w, "v(cut0_1)", 0.6, 0.7) - limit.mean(w, "v(led_s)", 0.6, 0.7)) < 0.05
+
+
 @pytest.mark.parametrize("stuck, deaf, shown", [(5.0, True, "off"), (2.0, True, "through"), (5.0, False, "off")], ids=["stuck at 5 W/m2", "stuck at 2 W/m2", "5 W/m2 too much"])
 def test_a_driver_that_gives_light_at_level_0_is_found_in_the_last_two_steps(parts, stuck, deaf, shown) -> None:
     got, said = runs.tested(parts, stuck=stuck, deaf=deaf), runs.selftest()

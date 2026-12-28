@@ -61,6 +61,25 @@ def ways(b: kp.Board) -> list[tuple[str, str, float, list]]:
             ("LED_K", "In2.Cu", 2.6, [dk, (dk[0], 34.75), (113.75, 34.75), (113.75, k[1]), k])]
 
 
+def helped(b: kp.Board) -> tuple[list[tuple[str, str, float, list]], list[tuple[str, tuple[float, float], float, float]]]:
+    """Ways for two nets that the router left open once the lamp's copper lay fixed: their long runs go on the second inner layer, in the +3V3 plane. (as `ways`), (net, via, size, drill)."""
+    def at(ref: str, pin: str) -> tuple[float, float]:
+        return b.pad_pos(ref, pin)
+    y, left, right, up = 32.2, 54.0, 76.4, (50.0, 19.2)
+    plug, tp, r1, q1, r5 = at("J1", "1"), at("TP301", "1"), at("R201", "1"), at("Q201", "2"), at("R205", "1")
+    u, r3 = at("U307", "5"), at("R314", "1")
+    lines = [("E15V_SW", "B.Cu", 1.2, [plug, (left, y)]), ("E15V_SW", "F.Cu", 0.8, [tp, (left, y - 0.2), (left, y), (left + 1.2, y)]),
+             ("E15V_SW", "In2.Cu", 0.8, [(left, y), (right, y)]), ("E15V_SW", "F.Cu", 0.6, [r1, (right, y), q1]),
+             ("E15V_SW", "In2.Cu", 0.8, [(left, y), (up[0] - 1.0, y - 6.0), (up[0] - 1.0, up[1] + 1.0), up]), ("E15V_SW", "F.Cu", 0.8, [up, r5]),
+             ("HOT_OK", "F.Cu", 0.2, [u, (u[0], 8.9)]), ("HOT_OK", "In2.Cu", 0.2, [(u[0], 8.9), (r3[0] - 1.7, 8.9), (r3[0], 7.2)]), ("HOT_OK", "F.Cu", 0.2, [(r3[0], 7.2), r3])]
+    return lines, [("E15V_SW", p, 0.8, 0.4) for p in ((left, y), (left + 1.2, y), (right, y), up)] + [("HOT_OK", p, 0.5, 0.2) for p in ((u[0], 8.9), (r3[0], 7.2))]
+
+
+def through(code: int, at: tuple[float, float], size: float, drill: float) -> str:
+    return (f'\t(via\n\t\t(at {kp._fmt(at[0])} {kp._fmt(at[1])})\n\t\t(size {size})\n\t\t(drill {drill})\n\t\t(layers "F.Cu" "B.Cu")\n\t\t(locked yes)\n'
+            f'\t\t(net {code})\n\t\t(uuid "{kp.uid()}")\n\t)\n')
+
+
 def sense(b: kp.Board) -> list[tuple[str, tuple[float, float], tuple[float, float]]]:
     """The four-wire measurement: each amplifier's two inputs go to the inner sides of its resistor's pads, by tracks that carry nothing else. (net, from, to)."""
     out = []
@@ -128,7 +147,8 @@ def board(filled: bool = True, poured: bool = True) -> str:
             codes[name] = int(k)
     end = text.rindex("\t(embedded_fonts no)")
     tracks = "".join(track(codes[net], p, q) for net, p, q in sense(b))
-    tracks += "".join(track(codes[net], p, q, wide, layer) for net, layer, wide, line in ways(b) for p, q in zip(line, line[1:], strict=False) if p != q)
+    tracks += "".join(track(codes[net], p, q, wide, layer) for net, layer, wide, line in [*ways(b), *helped(b)[0]] for p, q in zip(line, line[1:], strict=False) if p != q)
+    tracks += "".join(through(codes[net], p, size, drill) for net, p, size, drill in helped(b)[1])
     return text[:end] + tracks + "".join(zone(net, codes[net], layer, pts, rank, solid) for net, layer, pts, rank, solid in areas(b) if poured or not (net == "GND" and layer != "In1.Cu")) + text[end:]
 
 

@@ -24,6 +24,7 @@ Its inputs bear only -0.3 V: a Schottky at the plug, 10 Ohm, and a second one at
 
 from __future__ import annotations
 
+import hub_common
 from box_lib import SOT23
 from limit_lib import INA299, INA301, OPA192, R2512, TLV9062, LimitSheet
 
@@ -105,3 +106,18 @@ def build(s: LimitSheet) -> None:
         s.tp(net)
     for net, name in (("LED_DRV", "BRIDGE A"), ("LED_S", "BRIDGE B")):
         s.part("Connector", "TestPoint", name, {"1": net}, "TestPoint:TestPoint_THTPad_D3.0mm_Drill1.5mm", "TP")
+    on_the_legs(s)
+
+
+def on_the_legs(s: LimitSheet) -> None:
+    """The one part that no pad holds: a person solders it to the transistor's own gate and source legs, above the board. If the gate's joint to the board opens, the gate goes to its source: dark.
+    Drawn last and with uuids of its own, so the board's other parts keep theirs. KiCad's "on board: no" keeps it off the layout."""
+    was = hub_common._prefix[0], hub_common._counter[0]
+    hub_common.restart("wl-xgaze/limit/on-the-legs")
+    s.newline()
+    s.note("ON THE LEGS OF THE TRANSISTOR, not on the board (docs/hardware/limit-mounting.md): it shuts the transistor if the gate's joint to the board opens. A sleeve keeps it off the middle leg.")
+    ref = s.part("Device", "R", "100k", {"1": "GATE", "2": "LED_S"}, "", "R", {"MPN": "MBA02040C1003FCT00", "Manufacturer": "Vishay Beyschlag", "Note": "Q101: soldered across its gate and source legs by hand"})
+    hub_common._prefix[0], hub_common._counter[0] = was
+    mine = next(i for i, text in enumerate(s.sch.body) if f'(property "Reference" "{ref}"' in text)
+    assert s.sch.body[mine].count("(on_board yes)") == 1
+    s.sch.body[mine] = s.sch.body[mine].replace("(on_board yes)", "(on_board no)")

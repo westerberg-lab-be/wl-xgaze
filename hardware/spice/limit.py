@@ -18,9 +18,13 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gen"))
+from limit_net import on_the_legs  # noqa: E402
 
 LIMIT = Path(__file__).resolve().parent.parent / "limit" / "limit.kicad_sch"
 
@@ -56,6 +60,7 @@ class Part:
     mpn: str
     dnp: bool
     pins: dict[str, str] = field(default_factory=dict)  # pin -> net
+    legs: bool = False  # not on the board: soldered to the transistor's own legs
 
 
 def drawing(sch: Path = LIMIT) -> dict[str, Part]:
@@ -72,6 +77,7 @@ def drawing(sch: Path = LIMIT) -> dict[str, Part]:
     for n in _kids(_kids(tree, "nets")[0], "net"):
         for x in _kids(n, "node"):
             parts[_val(x, "ref")].pins[_val(x, "pin")] = _val(n, "name")
+    parts.update({r: Part(p["value"], "R", p["mpn"], False, p["pins"], legs=True) for r, p in on_the_legs(sch).items()})
     return parts
 
 
@@ -315,8 +321,8 @@ def _schmitt(x: str, a: str, y: str, vcc: str, extra: dict) -> str:
 
 
 def faulted(parts: dict[str, Part], faults: tuple[Fault, ...]) -> tuple[dict[str, Part], str]:
-    """The drawing with its faults in: a lifted pin gets a node of its own, a short a milliohm, a stuck output a source of 5 Ohm."""
-    parts = {r: Part(p.value, p.sym, p.mpn, p.dnp, dict(p.pins)) for r, p in parts.items()}
+    """The drawing with its faults in: a lifted pin is its joint to the board, so what is soldered to the same leg goes with it. It gets a node of its own, a short a milliohm, a stuck output a source of 5 Ohm."""
+    parts = {r: Part(p.value, p.sym, p.mpn, p.dnp, dict(p.pins), p.legs) for r, p in parts.items()}
     more = ""
     for i, f in enumerate(faults):
         p = parts[f.ref]
@@ -324,6 +330,9 @@ def faulted(parts: dict[str, Part], faults: tuple[Fault, ...]) -> tuple[dict[str
             for k in f.pins or ("1",):
                 net = p.pins[k]
                 p.pins[k] = f"cut{i}_{k}"
+                for q in parts.values():
+                    if q.legs and f.ref == "Q101":
+                        q.pins.update({a: f"cut{i}_{k}" for a, n in q.pins.items() if n == net})
                 more += f"Rcut{i}{k} cut{i}_{k} {'0' if net == 'GND' else nn(net)} 1e9\n"
         elif f.kind == "short":
             a, b = (nn(p.pins[k]) for k in (f.pins or ("1", "2")))
@@ -346,7 +355,7 @@ TRACK, OWN = 0.8e-9, 1e-9  # H per mm of track; H of a ceramic by itself
 
 def laid(parts: dict[str, Part], mm: float) -> tuple[dict[str, Part], str]:
     """The drawing with tracks: from the clamp to the capacitor `mm`, from there to the chip's pin `mm` again. Each coil has 20 Ohm beside it for its losses."""
-    parts = {r: Part(p.value, p.sym, p.mpn, p.dnp, dict(p.pins)) for r, p in parts.items()}
+    parts = {r: Part(p.value, p.sym, p.mpn, p.dnp, dict(p.pins), p.legs) for r, p in parts.items()}
     more = ""
 
     def coil(name: str, a: str, b: str, henry: float) -> None:

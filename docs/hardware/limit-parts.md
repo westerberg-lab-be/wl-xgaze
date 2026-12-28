@@ -11,6 +11,7 @@ Before an order all of them are read again. COMPUTED, SIMULATED and ESTIMATE as 
 | Part | Does what | Read | Stock, price |
 |---|---|---|---|
 | **IXTP15N50L2** (Littelfuse/IXYS, sheet DS100054B; read from a dealer's copy, the maker's page did not answer) | Holds the current: 16.6 W at most in a fault. Its tab is the driver's plus, so it stands insulated on the case's wall | made for linear use, SOA to 75 °C guaranteed; 0.48 Ω at 10 V; opens fully at 2.5 to 4.5 V plus drive; 0.42 K/W inside; lead order gate, drain, source | 1,004; $12.84 |
+| **Vishay Beyschlag MBA02040C1003FCT00**, 100 kΩ ([sheet](https://www.vishay.com/docs/28766/mbxsma.pdf)) | Soldered by hand across the transistor's gate and source legs: shuts it if the gate's joint to the board opens | 3.6 × 1.6 mm at most, wires 0.5 mm; lacquer bears 75 V all the time | 5,631; $0.23 (2026-12-28) |
 | **TI INA299A1IDBVR** ([SBOSAK1A](https://www.ti.com/lit/ds/symlink/ina299.pdf)), two | Read 0.075 Ω each: one for the limiter, one for the main board | gain 20; its output is promised only down to 80 mV, so both stand on 0.2 V | 4,963; $2.42 |
 | **TI OPA192IDBVR** ([SBOS620E](https://www.ti.com/lit/ds/symlink/opa192.pdf)) | The control amplifier | 4.5 to 36 V, 10 MHz, output and inputs to both rails, 25 µV | 17,906; $4.60 |
 | **TI REF3425TIDBVR** ([SBAS804G](https://www.ti.com/lit/pdf/SBAS804)) | 2.5 V for every threshold | 0.05 %, 6 ppm/K at most; wants 0.1 to 10 µF | 4,645; $4.32 |
