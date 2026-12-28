@@ -207,7 +207,27 @@ def test_heat_is_latched_by_hardware_and_cleared_only_with_the_lamp_off(limit) -
     assert value(limit, "LED_LIMIT_CLEAR", "CLEAR_IN") == [10e3]
 
 
-ANSWERS = {"LED_LIMIT_HOLD_N": "HOLD_N", "LED_LIMIT_OVER_N": "OVER_N", "LED_LIMIT_HOT_N": "LED_LIMIT_HOT_N_X", "LED_OK": "LED_OK_X"}
+def test_the_sensor_on_the_transistors_tab_goes_through_the_supervisor(limit) -> None:
+    """Too hot, wire broken, 3.3 V too low: all three pull COOL_N, and so set the latch that only a person ends. The sensor must not take anything from the supervisor's own job."""
+    chip = next(r for r in limit.refs() if limit.parts[r]["mpn"] == "TLV803EA29RDBZR")
+    assert [limit.net[(chip, p)] for p in "123"] == ["COOL_N", "GND", "TAB_COOL"]  # pinout R: RESET, GND, VDD
+    sensor = one(limit, sym="Thermistor_PTC")
+    assert {limit.net[(sensor, p)] for p in "12"} == {"+3V3", "TAB_COOL"} and limit.parts[sensor]["mpn"] == "PTCSL03T091DT1E"
+    (up,), (down,) = value(limit, "+3V3", "TAB_COOL"), value(limit, "TAB_COOL", "GND")
+    falls, rises = (2.93 * 0.98, 2.93 * 1.02), 2.93 * 1.02 * 1.015  # its sheet: 2 % and 0.9 to 1.5 % of hysteresis, -40 to 125 C
+    low, high = 3.29 * 0.973, 3.29 * 1.027  # the 3.3 V: 2.5 % of the regulator over everything, 0.2 % of its divider
+
+    def seen(supply: float, ptc: float | None, off: float) -> float:
+        top = up * (1 + off) if ptc is None else 1 / (1 / ptc + 1 / (up * (1 + off)))
+        return supply * down * (1 - off) / (down * (1 - off) + top)
+    assert seen(low, 250, 0.01) > rises  # cold, at most 250 Ohm up to 70 C: it starts, with every error one way
+    assert seen(low, 550, 0.01) > falls[1]  # 85 C at its tab: stays on
+    assert seen(high, 4000, -0.01) < falls[0]  # 105 C: dark, with every error the other way
+    assert 1.7 < seen(low, None, 0.01) and seen(high, None, -0.01) < falls[0]  # wire broken or never fitted: dark, and the supervisor is awake to say so
+    assert falls[0] < 2.95 and falls[1] * (1 + 250 / down) < 3.08  # as a guard of the 3.3 V it now acts between 2.87 and 3.06 V instead of 2.87 and 2.99: never later than before
+
+
+ANSWERS = {"LED_LIMIT_HOLD_N": "LED_LIMIT_HOLD_N_X", "LED_LIMIT_OVER_N": "OVER_N", "LED_LIMIT_HOT_N": "LED_LIMIT_HOT_N_X", "LED_OK": "LED_OK_X"}
 
 
 @pytest.mark.parametrize("bad, good", [(a, b) for a in ANSWERS for b in ANSWERS if a != b])
@@ -223,9 +243,13 @@ def test_every_answer_is_pulled_low_by_an_open_output(limit) -> None:
     for line, inner in ANSWERS.items():
         ends = [(r, p) for (r, p), n in limit.net.items() if n == inner and r[0] in "UQ"]
         assert len(ends) == 1, line
-    for net, line in (("TESTING", "LED_OK_X"), ("HOT", "LED_LIMIT_HOT_N_X")):
+    for net, line in (("TESTING", "LED_OK_X"), ("HOT", "LED_LIMIT_HOT_N_X"), ("HOLDS", "LED_LIMIT_HOLD_N_X")):
         q = next(r for r in limit.on(line, sym="Q_NMOS_GSD"))
         assert [limit.net[(q, p)] for p in "123"] == [net, "GND", line]
+        if net == "HOLDS":  # high while the limiter's amplifier has come down from its rail; and high too if the comparator has lost its supply
+            u = one(limit, sym="TLV1702")
+            assert [limit.net[(u, p)] for p in "567"] == ["V_HOLD_TOP", "EA_OUT", "HOLDS"] and value(limit, "+3V3", "HOLDS") == [10e3]
+            continue
         latch = next(r for r in limit.refs(sym="SN74LVC1G74") if limit.net.get((r, "3")) == net)
         assert limit.net[(latch, "5")] == {"TESTING": "LED_GOOD", "HOT": "HOT_OK"}[net]
 

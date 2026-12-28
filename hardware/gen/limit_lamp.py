@@ -65,7 +65,7 @@ def build(s: LimitSheet) -> None:
     s.bought("Transistor_BJT", "Q_NPN_BEC", "BC817-40", {"1": "PEAK_B", "2": "LED_A", "3": "GATE"}, SOT23, "Q", "BC817-40LT1G", "onsemi")
     s.newline()
 
-    s.note("THE THRESHOLD, and its zero of 0.2 V. The two empty places are the ones a person fills at sealing: empty is dark.")
+    s.note("THE THRESHOLD, and its zero of 0.2 V. The two empty places are the ones a person fills at sealing: empty is dark. The seal is on the cover of the WHOLE board: many parts here set the limit (R110, R113, R114, THR, BRIDGE).")
     s.r01("1k", "REF25", "THR_TOP")
     s.chosen("R_LIMIT_A", "THR_TOP", "THR_MID", SEAL)
     s.chosen("R_LIMIT_B", "THR_MID", "THR", SEAL)

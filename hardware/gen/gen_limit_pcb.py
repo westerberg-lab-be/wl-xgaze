@@ -6,6 +6,7 @@ The nets come from KiCad's own netlist of the drawing, the places from hardware/
 from __future__ import annotations
 
 import json
+import math
 
 import kicad_pcb as kp
 from limit_net import LIMIT, Net
@@ -27,6 +28,10 @@ def areas(b: kp.Board) -> list[tuple[str, str, list, int, bool]]:
     out.append(("LED_K", "In2.Cu", [(19.5, 33.0), (112.0, 33.0), (112.0, minus - 2.3), (122.0, minus - 2.3), (122.0, minus + 2.3), (115.5, minus + 2.3), (115.5, 36.5), (28.5, 36.5), (28.5, 43.0), (19.5, 43.0)], 5, True))
     # From the driver's plug along the left edge to the transistor's middle pin, on the same layer
     out.append(("LED_DRV", "In2.Cu", [(10.2, 43.0), (18.0, 43.0), (18.0, 27.0), (10.0, 27.0), (6.0, 23.0), (6.0, 9.5), (10.5, 5.0), (37.6, 5.0), (37.6, 1.0), (8.6, 1.0), (1.0, 8.6), (1.0, 37.4), (10.2, 37.4)], 5, True))
+    # Copper of the drain lead round the heat switch, on three layers: the lead is the way by which the transistor's heat reaches it if its tab does not touch the wall
+    d = b.pad_pos("Q101", "2")[0]
+    for layer in ("F.Cu", "In1.Cu", "In2.Cu"):
+        out.append(("LED_DRV", layer, [(d - 1.2, 1.0), (d + 1.2, 1.0), (d + 1.2, 4.4), (39.7, 4.4), (39.7, 8.3), (33.4, 8.3), (33.4, 4.4), (d - 1.2, 4.4)], 7, True))
     # The areas end at the middle of the two resistors' pads, so the four-wire tracks (`sense`) leave from the free inner side
     s1, m1, m2, a2 = (b.pad_pos(r, p)[0] for r, p in (("R103", "1"), ("R103", "2"), ("R104", "1"), ("R104", "2")))
     q = b.pad_pos("Q101", "3")[0] - 1.0
@@ -86,6 +91,7 @@ def board(filled: bool = True, poured: bool = True) -> str:
     for i, (x, y) in enumerate(HOLES):
         b.place("MountingHole", "MountingHole_3.2mm_M3", f"MH{i + 1}", "M3", x, y, board_only=True)
         b.footprints_text[-1] = b.footprints_text[-1].replace('(layer "F.SilkS")', '(layer "F.Fab")', 1)
+        b.keepout_poly([(x + 3.85 * math.cos(k * math.pi / 12), y + 3.85 * math.sin(k * math.pi / 12)) for k in range(24)], f"under the screw MH{i + 1}", ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"))
     for text, x, y, _ in labels(b.courtyards):
         b.silk_text(text, x, y, 1.0)
     text = b.render()

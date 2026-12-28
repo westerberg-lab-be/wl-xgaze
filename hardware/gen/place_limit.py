@@ -10,23 +10,29 @@ Takes about a minute; gen_limit_pcb.py only reads the result, so the same places
 from __future__ import annotations
 
 import json
+import re
 import sys
+from functools import cache, partial
 
 import kicad_pcb as kp
 import numpy as np
 from limit_net import LIMIT, Net, order
+from limit_rules import class_of
 
 W, H = 130.0, 46.0  # mm; y = 0 is the edge at the case's rear wall, y = H looks at the main board
-STEP, CELL, GAP, EDGE = 0.5, 0.25, 0.15, 1.0
+STEP, CELL, GAP, EDGE = 0.5, 0.25, 0.25, 1.0
 HOLES = ((4.5, 4.5), (4.5, 41.5), (125.5, 41.5))  # and H101, the one that joins the shield to the case
 FIXED = {"H101": (125.5, 4.5, 0), "J5": (W - 10.0, 29.0, 90), "J4": (11.5, 41.1, 0), "J3": (33.0, 41.1, 0), "J1": (54.0, 37.5, 0), "J2": (66.0, 41.1, 0),
-         "Q101": (34.0, 3.1, 0), "R103": (49.0, 11.0, 0), "R104": (60.0, 11.0, 0), "U101": (49.0, 5.5, 0), "U104": (60.0, 5.5, 0), "U304": (36.5, 9.0, 0),
+         "Q101": (34.0, 3.1, 0), "R103": (49.0, 11.0, 0), "R104": (60.0, 11.0, 0), "U101": (49.0, 5.5, 0), "U104": (60.0, 5.5, 0), 
+         # the heat switch at the transistor's drain lead (its middle one), and the two holes for the sensor that is glued to its tab
+         "U304": (36.54, 5.9, 0), "TH1": (26.5, 7.0, 0),
          # each regulator with its two ceramics in series, at right angles, 10 mm from edges and plugs
          "U301": (77.0, 15.5, 0), "C301": (83.0, 14.5, 0), "C302": (87.5, 16.5, 270), "U302": (77.0, 24.0, 0), "C305": (83.0, 23.0, 0), "C306": (87.5, 25.0, 270)}
-COVER = (96.0, 10.0, 114.0, 33.0)  # the parts a person chooses stand here, under one cover that can be sealed
+COVER = (96.0, 10.0, 114.0, 33.0)  # the seven resistors a person chooses at sealing stand together here. The seal itself is on the cover of the whole board
 CHOSEN = ("R_LIMIT_A", "R_LIMIT_B", "R_OVER", "R_LOW_A", "R_LOW_B", "R_HIGH_A", "R_HIGH_B")
 QUIET = {"GND", "CHASSIS"}
 RAILS = {"+3V3", "+10V5"}
+PLUS, V15, APART = {"TAP"}, {"DRIVER", "CROWBAR", "INPUT"}, 1.0  # net classes, and the mm of bare board between them: 15 V on the LED's plus would go round the limiter
 PLUGS = ("J1", "J2", "J3", "J4", "J5")
 FAR = 10.0  # mm that a ceramic in a pair across 15 V keeps from screws, edges and plugs: a bent board cracks it. The other large ceramics keep 5.
 LABELS = {"J3": "DRIVER: 15 V", "J4": "DRIVER: LED", "J1": "POWER", "J2": "SIGNALS", "J5": "LED"}
@@ -132,6 +138,21 @@ def shape_of(n: Net, r: str) -> dict:
     return out
 
 
+def pad_boxes(n: Net, r: str, x: float, y: float, rot: int) -> list[tuple[str, tuple[float, float, float, float]]]:
+    """(net, its copper's box) of every pad of a part set down there."""
+    lib, mod = n.parts[r]["fp"].split(":")
+    out = []
+    for child in kp._split_children(kp.extract_footprint(lib, mod)):
+        num = re.match(r'\(pad "([^"]*)"', child)
+        if num and (net := n.net.get((r, num[1]))):
+            px, py, turn = kp._child_at(child)
+            w, h = (float(v) for v in re.search(r"\(size ([\d.]+) ([\d.]+)\)", child).groups())
+            w, h = (h, w) if (turn + rot) % 180 else (w, h)
+            cx, cy = kp.place_point(x, y, rot, px, py)
+            out.append((net, (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)))
+    return out
+
+
 def labels(boxes: dict) -> list[tuple[str, float, float, tuple[float, float, float, float]]]:
     """What is printed at each plug, where, and the room it needs."""
     out = []
@@ -147,6 +168,7 @@ def keep_free(n: Net) -> list[tuple[float, float, float, float]]:
     """Under the screws, where the lamp's current runs in filled areas, and where the four-wire tracks leave the two resistors."""
     out = [(x - 3.6, y - 3.6, x + 3.6, y + 3.6) for x, y in HOLES]
     out += [(41.8, 1.0, 45.4, 13.0), (52.8, 9.0, 56.2, 13.0), (63.6, 1.0, 66.3, 13.0), (63.6, 1.0, 119.0, 4.0), (115.6, 1.0, 119.0, 21.0)]
+    out += [(33.4, 4.4, 39.7, 8.3)]  # the drain lead's copper round the heat switch
     out += [(47.3, 7.2, 50.7, 9.4), (58.3, 7.2, 61.7, 9.4)]
     return out
 
@@ -165,6 +187,7 @@ def main() -> int:
     for r, (x, y, rot) in FIXED.items():
         fl.add(r, shapes[r], x, y, rot)
     walls = keep_free(n) + [b for *_, b in labels(fl.boxes)]
+    copper = {r: cache(partial(pad_boxes, n, r)) for r in parts}
     pad_of = {r: {rot: {num: (px, py) for _, px, py, num in s[rot][1]} for rot in s} for r, s in shapes.items()}
 
     def cost(r, rot, xs, ys):
@@ -196,6 +219,14 @@ def main() -> int:
         if near:
             for q in [(x, y, x, y) for x, y in (*HOLES, FIXED["H101"][:2])] + [fl.boxes[p] for p in PLUGS]:
                 bad = bad | ((xs[None, :] + b[2] > q[0] - near) & (xs[None, :] + b[0] < q[2] + near) & (ys[:, None] + b[3] > q[1] - near) & (ys[:, None] + b[1] < q[3] + near))
+        for net, a in pad_boxes(n, r, 0.0, 0.0, rot):
+            foe = V15 if class_of(net) in PLUS else PLUS if class_of(net) in V15 else set()
+            for other in fl.at if foe else ():
+                for net2, c in copper[other](*fl.at[other]):
+                    if class_of(net2) in foe:
+                        dx = np.maximum(0, np.maximum(c[0] - xs - a[2], xs + a[0] - c[2]))
+                        dy = np.maximum(0, np.maximum(c[1] - ys - a[3], ys + a[1] - c[3]))
+                        bad = bad | (np.hypot(dx[None, :], dy[:, None]) < APART + 0.05)
         return ~bad
 
     def best(r):

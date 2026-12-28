@@ -123,6 +123,8 @@ CASES = {
     "LED plugged in after switching on": (Around(plug="PWL(0 0 0.6 0 0.60001 1)"), {}),
     "too hot for 0.1 s at 0.5 s": (Around(hot="PWL(0 0 0.5 0 0.501 1 0.6 1 0.601 0)"), {}),
     "no CLEAR after power came on": (Around(clear="0"), {}),
+    "the transistor's tab too hot at 0.5 s, cool again at 0.6 s": (Around(tab_hot="PWL(0 0 0.5 0 0.501 1 0.6 1 0.601 0)"), {}),
+    "the tab's sensor never fitted": (Around(tab_hot="1000"), {}),
     "CLEAR while the lamp is on, after heat": (Around(hot="PWL(0 0 0.5 0 0.501 1 0.55 1 0.551 0)", clear="PWL(0 0 6m 0 6.1m 3.3 9m 3.3 9.1m 0 0.6 0 0.601 3.3 0.7 3.3 0.701 0)"), {}),
     "J1-1 off for 0.1 s at 0.5 s": (Around(j1="PWL(0 0 12m 0 12.1m 1 0.5 1 0.5001 0 0.6 0 0.6001 1)"), {"stop": 1.6}),
     "J1-1 off for 1 s at 0.5 s": (Around(j1="PWL(0 0 12m 0 12.1m 1 0.5 1 0.5001 0 1.5 0 1.5001 1)"), {"stop": 2.0}),
@@ -142,7 +144,7 @@ def case(parts: dict, name: str) -> dict:
     w = run(deck(parts, around, Seal(), stop, **extra), *USUAL)
     good = [t for t, v in zip(w["t"], w["v(led_good)"]) if v > 1.6]
     return {"case": name, "peak": max(w[LIGHT]), "end": mean(w, LIGHT, stop - 0.05, stop), "first_ok": min(good, default=None), "ok": w["v(led_good)"][-1] > 1.6, "cool": w["v(hot_ok)"][-1] > 1.6,
-            "holds": w["v(hold_n)"][-1] < 1, "over": w["v(over_n)"][-1] < 1, "j1": w["v(e15v_sw)"][-1], "i_led": mean(w, "v(i_led)", stop - 0.05, stop), "w": w}
+            "holds": w["v(led_limit_hold_n_x)"][-1] < 1, "over": w["v(over_n)"][-1] < 1, "j1": w["v(e15v_sw)"][-1], "i_led": mean(w, "v(i_led)", stop - 0.05, stop), "w": w}
 
 
 # ---------------------------------------------------------------- the window
@@ -283,6 +285,9 @@ def bypass(parts: dict) -> list[dict]:
     later = "PWL(0 0 0.5 0 0.500001 1)"
     jobs = [("transistor shorts, driver healthy", Around(bench=JOIN + _close("led_drv", "led_s", "q")), ())]
     jobs += [(f"transistor shorted before, now the driver shorts too; the box's switch at {x} A", Around(driver="both", short_at=later, box_limit=x), (q,)) for x in (1.21, 1.39)]
+    jobs += [(f"driver shorted since the start, now the transistor dies of it, shorted; the box's switch at {x} A", replace(SHORT, short_at="PWL(0 1)", box_limit=x, bench=JOIN + _close("led_drv", "led_s", "q")), ()) for x in (1.21, 1.39)]
+    jobs += [("transistor shorted before, now the driver regulates to a wrong 1.2 A", Around(level="PWL(0 1 0.5 1 0.500001 1.2)"), (q,))]
+    jobs += [(f"{net} touches the LED's plus, level {x} A", Around(level=f"PWL(0 {x})", bench=JOIN + _close(net, "led_a", "w")), ()) for net in ("e15v_sw", "e15v_latch") for x in (1.0, 0.02)]
     jobs += [(f"LED minus meets 0 V, level {x} A, {v:g} V", Around(volts=v, level=f"PWL(0 {x})", bench=JOIN + _close("led_k", "0", "k")), ()) for x, v in ((1.0, 15.0), (0.5, 15.0), (1.0, 24.0))]
     jobs += [("LED minus on 0 V from the start", Around(bench="Rk0 led_k 0 20m\n"), ()), ("LED minus on 0 V from the start, a wrong LED", Around(led=WRONG, bench="Rk0 led_k 0 20m\n"), ())]
 
@@ -293,14 +298,15 @@ def bypass(parts: dict) -> list[dict]:
             w = run(deck(parts, replace(around, bench=around.bench + finely((0.5,), STEPS[0] / 2 ** k)), Seal(), 0.85, max_step=1e-4 / 2 ** k, faults=broken), *USUAL, timeout=90)
             late = [(t, v) for t, v in zip(w["t"], w[LIGHT]) if t >= 0.5]
             pieces = [(b[0] - a[0], (a[1] + b[1]) / 2) for a, b in zip(late, late[1:])]
-            now = {"peak_A": max(v for _, v in late), "over_71.4_ms": 1e3 * sum(dt for dt, v in pieces if v * LIGHT_PER_AMP > 71.4),
+            now = {"peak_A": max(v for _, v in late), "over_71.4_ms": 1e3 * sum(dt for dt, v in pieces if v * LIGHT_PER_AMP > 71.4), "over_1.5_A_ms": 1e3 * sum(dt for dt, v in pieces if v > 1.5),
                    "dose_over_level_mJ_m2": 1e3 * LIGHT_PER_AMP * sum(dt * (v - 1.0) for dt, v in pieces if v > 1.0), "end_A": mean(w, LIGHT, 0.80, 0.85)}
-            if before and all(abs(now[x] - before[x]) <= max(0.01 * abs(now[x]), {"peak_A": 0.01, "over_71.4_ms": 0.002, "dose_over_level_mJ_m2": 0.1, "end_A": 0.002}[x]) for x in now):
+            if before and all(abs(now[x] - before[x]) <= max(0.01 * abs(now[x]), {"peak_A": 0.01, "over_71.4_ms": 0.002, "over_1.5_A_ms": 0.002, "dose_over_level_mJ_m2": 0.1, "end_A": 0.002}[x]) for x in now):
                 held = k
                 break
             before = now
         return {"case": name, **{k: round(v, 4) for k, v in now.items()}, "end_W_m2": round(now["end_A"] * (WRONG_PER_AMP if around.led is WRONG else LIGHT_PER_AMP), 2),
-                "hold_n": round(mean(w, "v(hold_n)", 0.80, 0.85), 2), "step_ns": None if held is None else 40 / 2 ** held}
+                "hold_n": round(mean(w, "v(led_limit_hold_n_x)", 0.80, 0.85), 2), "i_led_V": round(mean(w, "v(i_led)", 0.80, 0.85), 3),
+                "step_ns": None if held is None else 40 / 2 ** held}
     return every(go, jobs)
 
 
@@ -433,8 +439,8 @@ def one_fault(parts: dict, fault: Fault | None) -> dict:
         got |= {"right": mean(w, LIGHT, 0.40, 0.445), "test": mean(w, LIGHT, 0.52, 0.545), "after": mean(w, LIGHT, 0.80, 0.85), "peak": max(between(w, LIGHT, 0.0, 0.85)),
                 "rail10": max(w["v(p10v5)"]), "rail33": max(w["v(p3v3)"]), "early_ok": max(between(w, "v(led_good)", 0.03, 0.1)) > 1.6, "early_light": max(between(w, LIGHT, 0.02, 0.1)),
                 "seen": {k: round(mean(w, f"v({n})", a, b), 3) for k, n, a, b in (("ok", "led_good", 0.40, 0.445), ("cool", "hot_ok", 0.40, 0.445), ("thr", "led_limit_thr", 0.40, 0.445), ("i", "i_led", 0.40, 0.445),
-                                                                              ("hold", "hold_n", 0.40, 0.445), ("over", "over_n", 0.40, 0.445), ("i_test", "i_led", 0.52, 0.545), ("thr_test", "led_limit_thr", 0.52, 0.545),
-                                                                              ("hold_test", "hold_n", 0.52, 0.545))}}
+                                                                              ("hold", "led_limit_hold_n_x", 0.40, 0.445), ("over", "over_n", 0.40, 0.445), ("i_test", "i_led", 0.52, 0.545), ("thr_test", "led_limit_thr", 0.52, 0.545),
+                                                                              ("hold_test", "led_limit_hold_n_x", 0.52, 0.545))}}
     except RuntimeError as e:
         got["right_error"] = str(e)[-120:]
     try:

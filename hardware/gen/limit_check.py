@@ -31,7 +31,7 @@ def build(s: LimitSheet) -> None:
     s.high_side("E15V_SW", "TEST_A", "TESTING", "Q10MA")
     s.r("619", "TEST_A", "TEST_B", R0805)
     s.r("619", "TEST_B", "LED_S", R0805)
-    s.r("12.4k", "E15V_SW", "LED_S")
+    s.bought("Device", "R", "12.4k", {"1": "E15V_SW", "2": "LED_S"}, "Resistor_SMD:R_1206_3216Metric", "R", "RC1206FR-0712K4L", "Yageo", note="this size for the 1 mm between the 15 V and the LED's plus")
     s.nmos("TESTING", "LED_K", "GND")
     s.newline()
 
@@ -63,10 +63,10 @@ def build(s: LimitSheet) -> None:
     s.r("10k", "V_ON", "GND")
     s.r("10k", "+10V5", "V_HOLD_TOP")
     s.r("348k", "V_HOLD_TOP", "GND")  # 97 % of the 10.5 V: while it does not hold, the amplifier stands at its rail
-    s.ti(TLV1702, {"3": "J1_SEEN", "2": "V_ON", "1": "ON_RAW", "5": "EA_OUT", "6": "V_HOLD_TOP", "7": "HOLD_N", "8": "+10V5", "4": "GND"}, "TLV1702AIDGKR")
+    s.ti(TLV1702, {"3": "J1_SEEN", "2": "V_ON", "1": "ON_RAW", "5": "V_HOLD_TOP", "6": "EA_OUT", "7": "HOLDS", "8": "+10V5", "4": "GND"}, "TLV1702AIDGKR")
     s.c("100n", "+10V5", "GND")
-    s.r("2.7k", "+3V3", "HOLD_N")
-    s.r("820", "HOLD_N", "LED_LIMIT_HOLD_N")
+    s.r("10k", "+3V3", "HOLDS")
+    s.says("HOLDS", "LED_LIMIT_HOLD_N")
     s.r("10k", "+3V3", "ON_RAW")
     s.diode("ON_RAW", "ON_CAP")
     s.r("270k", "ON_CAP", "ON_RAW")

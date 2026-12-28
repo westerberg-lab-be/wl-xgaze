@@ -6,8 +6,10 @@ away from what bends it, and the two four-wire measurements carry nothing but th
 
 from __future__ import annotations
 
+import json
 import math
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -128,7 +130,76 @@ def _apart(p: tuple[float, float], lines: list) -> float:
     return min(out)
 
 
-def test_the_chosen_resistors_stand_together_under_one_cover(net, placed) -> None:
+def test_the_heat_switch_stands_at_the_drain_lead_in_that_leads_copper(net, placed) -> None:
+    lead = placed.pads["Q101", "2"][0]
+    chip = next(r for r, d in net.parts.items() if d["sym"] == "TMP302")
+    assert lead[2] == net.net["Q101", "2"] == "LED_DRV"
+    gap = min(math.dist(lead[:2], p[:2]) for (r, _), ps in placed.pads.items() if r == chip for p in ps) - 0.4 - 0.34  # the lead's own half and the pad's
+    assert gap <= 2.0
+    round_it = set()
+    for z in kids(placed.tree, "zone"):
+        if val(z, "net_name") == "LED_DRV" or placed.net_of(z) == "LED_DRV":
+            pts = [(float(a), float(b)) for _, a, b in kids(kids(z, "polygon")[0], "pts")[0][1:]]
+            if all(_inside(p, pts) for p in (lead[:2], (placed.at[chip][0] - 1.5, placed.at[chip][1]), (placed.at[chip][0] + 1.5, placed.at[chip][1]))):
+                round_it.add(val(z, "layer"))
+    assert {"F.Cu", "In1.Cu", "In2.Cu"} <= round_it
+
+
+def _inside(p, pts) -> bool:
+    odd = False
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True):
+        if (y1 > p[1]) != (y2 > p[1]) and p[0] < x1 + (p[1] - y1) * (x2 - x1) / (y2 - y1):
+            odd = not odd
+    return odd
+
+
+def test_the_tabs_sensor_reaches_its_holes(net, placed) -> None:
+    """Its wires are 27 mm at least; its place is the hole in the tab, 18 mm over the board at most (the transistor's leads bend for none of it)."""
+    sensor = next(r for r, d in net.parts.items() if d["sym"] == "Thermistor_PTC")
+    for pin in "12":
+        assert math.hypot(math.dist(placed.pads[sensor, pin][0][:2], placed.pads["Q101", "2"][0][:2]), 18) < 25
+
+
+V15 = {"E15V_SW", "E15V_FWD", "E15V_COOL", "DRV_15V", "E15V_LATCH", "E15V_IN", "CROW"}
+PLUS = {"LED_A", "LED_M", "LED_S"}
+
+
+def test_no_15_volts_within_a_millimeter_of_the_leds_plus(net, placed) -> None:
+    """A bridge there goes round the limiter. The pads here; every track and area by KiCad's rule, which the next test proves."""
+    from limit_rules import CLASSES, class_of
+    assert V15 <= set(net.net.values()) and PLUS <= set(net.net.values())
+    assert {class_of(n) for n in PLUS} == {"TAP"} and {class_of(n) for n in V15} <= {"DRIVER", "CROWBAR", "INPUT"} and len(CLASSES) == 7
+    boxes = [(r, *b) for r, at in placed.at.items() if r in net.parts for b in pl.pad_boxes(net, r, *at)]
+    near = []
+    for r, n, a in boxes:
+        for q, m, b in boxes:
+            if n in PLUS and m in V15:
+                gap = math.hypot(max(0, a[0] - b[2], b[0] - a[2]), max(0, a[1] - b[3], b[1] - a[3]))
+                near += [(r, n, q, m, round(gap, 2))] if gap < 1.0 else []
+    assert near == []
+    for plug in pl.PLUGS:  # and no plug has both
+        have = {net.net.get((plug, str(p))) for p in range(1, 13)}
+        assert not (have & PLUS and have & V15), plug
+
+
+def test_kicad_itself_refuses_a_15_volt_track_by_the_leds_plus(placed, tmp_path) -> None:
+    for name in ("limit.kicad_pro", "limit.kicad_dru"):
+        (tmp_path / name).write_text((LIMIT / name).read_text())
+    x, y, _ = placed.pads["J5", "1"][0]
+    text, codes = (LIMIT / "limit.kicad_pcb").read_text(), {v: k for k, v in placed.names.items()}
+    code = codes.get("E15V_SW", '"E15V_SW"')
+    line = f'\t(segment (start {x - 4} {y - 1.9}) (end {x + 4} {y - 1.9}) (width 0.2) (layer "B.Cu") (net {code}) (uuid "00000000-0000-4000-8000-000000000001"))\n'
+    end = text.rindex("\t(embedded_fonts no)")
+
+    def says(board: str) -> list:
+        (tmp_path / "limit.kicad_pcb").write_text(board)
+        subprocess.run(["kicad-cli", "pcb", "drc", "--format", "json", "--severity-error", "-o", str(tmp_path / "drc.json"), str(tmp_path / "limit.kicad_pcb")], check=True, capture_output=True)
+        return [v for v in json.loads((tmp_path / "drc.json").read_text())["violations"] if "15 V by the LED's plus" in v["description"]]
+    assert says(text) == []
+    assert says(text[:end] + line + text[end:])
+
+
+def test_the_chosen_resistors_stand_together(net, placed) -> None:
     x1, y1, x2, y2 = pl.COVER
     chosen = [r for r, d in net.parts.items() if re.match(r"R_(LIMIT|OVER|LOW|HIGH)", d["value"])]
     assert len(chosen) == 7

@@ -31,18 +31,19 @@ def check(pcb: Path, report: Path) -> dict:
 def tell(found: dict) -> int:
     real = [v for v in found["violations"] if v["type"] not in ("lib_footprint_issues", "lib_footprint_mismatch")]
     print("KiCad:", len(found["unconnected_items"]), "connections open;", dict(collections.Counter((v["severity"], v["type"]) for v in real)))
-    for v in [*found["unconnected_items"][:40], *(v for v in real if v["severity"] == "error")][:60]:
+    for v in [*found["unconnected_items"], *(v for v in real if v["severity"] == "error")][:60]:
         print("  ", v["type"], " -- ".join(f"{i['description']} ({i['pos']['x']:.1f}, {i['pos']['y']:.1f})" for i in v["items"]))
     return len(found["unconnected_items"]) + sum(v["severity"] == "error" for v in real)
 
 
 def poured(text: str) -> str:
-    """0 V on both outer layers too, now that every 0 V pin has its own way to the inner plane."""
-    code = next(int(x[6:].split(" ")[0]) for x in text.splitlines() if x.startswith("\t(net ") and x.endswith('"GND")'))
+    """0 V on both outer layers too, now that every 0 V pin has its own way to the inner plane. The router writes KiCad 10's own form: nets by name, no numbers."""
     kp.seed_uuids("wl-xgaze/limit/pour")
     e = gen_limit_pcb.OUTER
-    end = text.rindex("\t(embedded_fonts no)") if "\t(embedded_fonts no)" in text else text.rindex(")")
-    return text[:end] + "".join(gen_limit_pcb.zone("GND", code, layer, gen_limit_pcb._pts(e, e, W - e, H - e), 0, False) for layer in ("F.Cu", "B.Cu")) + text[end:]
+    zones = "".join(gen_limit_pcb.zone("GND", 0, layer, gen_limit_pcb._pts(e, e, W - e, H - e), 0, False) for layer in ("F.Cu", "B.Cu"))
+    zones = zones.replace('(net 0)\n\t\t(net_name "GND")', '(net "GND")')
+    end = text.rindex(")")
+    return text[:end] + zones + text[end:]
 
 
 def main() -> int:
@@ -58,13 +59,14 @@ def main() -> int:
     for end in ("kicad_pro", "kicad_dru"):
         for p in (src, raw, done):
             shutil.copy(LIMIT / f"limit.{end}", p.with_suffix(f".{end}"))
-    tell(check(src, a.out / "start.json"))
+    check(src, a.out / "start.json")
     with (a.out / "router.log").open("w") as log:
         run = subprocess.run([str(krt / ".venv/bin/python"), str(krt / "py_router/route.py"), str(src), str(raw), "--nets", "*", "--escalation", "off", "--no-fix-drc-settings",
                               "--same-net-pad-clearance", "0.1", "--no-power-tap-neckdown", "--layers", "F.Cu", "B.Cu"], cwd=krt, stdout=log, stderr=subprocess.STDOUT)
     print("router's exit code", run.returncode)
     if not raw.exists():
         return 1
+    print("router done", flush=True)
     done.write_text(poured(raw.read_text()))
     faults = tell(check(done, a.out / "limit.json"))
     if a.keep and not faults:

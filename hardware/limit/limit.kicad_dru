@@ -8,6 +8,10 @@
 (rule "under the screws"
   (condition "A.Reference == 'MH*' && B.Type != 'Footprint'")
   (constraint hole_clearance (min 2.2mm)))
+# The board measures the lamp's current in the LED's plus. 15 V that touched it would go round the limiter: up to 90 W/m2 for 0.15 s (SIMULATED), the box's switch ends it.
+(rule "15 V by the LED's plus"
+  (condition "A.NetClass == 'TAP' && (B.NetClass == 'DRIVER' || B.NetClass == 'CROWBAR' || B.NetClass == 'INPUT')")
+  (constraint clearance (min 1.0mm)))
 # The case and our 0 V meet nowhere on this board. The static clamp's own pins stand closer.
 (rule "case gap"
   (condition "A.NetClass == 'SHIELD' && B.NetClass != 'SHIELD' && !A.intersectsCourtyard('D101') && !B.intersectsCourtyard('D101')")
