@@ -38,7 +38,7 @@ def build(s: LimitSheet) -> None:
     # Then the thyristor shorts this board's supply: every latch loses its power, so dark; the main board's self-resetting fuse opens; dark until a person has had the hand switch off.
     # The plain diode shuts the lamp's transistor at that same moment, through no chip that the failure may have spoiled. 3.3 Ohm keep the first pulse, out of this board's own
     # capacitors, under the 8 A that the thyristor bears, at 24 V too.
-    s.bought("Device", "R", "3.3", {"1": "E15V_IN", "2": "CROW"}, R2512, "R", "CRCW25123R30FKEGHP", "Vishay Dale", note="pulse-proof")
+    s.power_r("3.3", "E15V_IN", "CROW", R2512, "CRCW25123R30FKEGHP", "Vishay Dale", "pulse-proof")
     s.bought("Diode", "1N4148W", "1N4148W", {"1": "CROW", "2": "GATE"}, "Diode_SMD:D_SOD-123", "D", "1N4148W-7-F", "Diodes Incorporated")
     s.ti(MCR08B, {"2": "CROW", "3": "CROW_G", "1": "GND"}, "MCR08BT1G", maker="Littelfuse Inc.")
     s.zener("CROW_G", "+10V5", "12V", "MMSZ5242BT1G")
@@ -64,8 +64,8 @@ def build(s: LimitSheet) -> None:
     # The second sensor is glued to the transistor's own tab, not held by its clip: a transistor that does not touch the wall passes 150 C inside before the switch on this board has
     # felt it. 100 Ohm at most when cold, 1.3k at 95 C, over 4k at 105 C; its wire broken or never fitted is "hot" too. It stands at 0 V, not at the 3.3 V, so that a wire touching the
     # tab (the driver's plus) can only make dark: the one reads "hot", the other shorts the driver's output. The gate stands the 15 V of a failed driver then.
-    s.bought("Device", "Thermistor_PTC", "PTC 90C on the transistor", {"1": "TAB_HOT", "2": "GND"}, "Connector_Wire:SolderWire-0.25sqmm_1x02_P4.2mm_D0.65mm_OD1.7mm", "TH", "PTCSL03T091DT1E",
-             "Vishay", note="or TDK B59100M1090A070, same curve")
+    s.bought("Device", "Thermistor_PTC", "PTC 90C on the transistor", {"1": "TAB_HOT", "2": "GND"}, "Connector_Wire:SolderWire-0.25sqmm_1x02_P4.2mm_D0.65mm_OD1.7mm", "TH", "B59100M1090A070",
+             "TDK", note="insulated; or Vishay PTCSL03T091DT1E, same curve")
     s.r("2.7k", "+3V3", "TAB_HOT")
     s.c("100n", "TAB_HOT", "GND")
     s.bought("Transistor_FET", "Q_NMOS_GSD", "BSS138", {"1": "TAB_HOT", "2": "GND", "3": "COOL_N"}, "Package_TO_SOT_SMD:SOT-23", "Q", "BSS138LT1G", "onsemi", note="20 V at its gate")

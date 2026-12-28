@@ -31,7 +31,7 @@ def build(s: LimitSheet) -> None:
     s.high_side("E15V_SW", "TEST_A", "TESTING", "Q10MA")
     s.r("619", "TEST_A", "TEST_B", R0805)
     s.r("619", "TEST_B", "LED_S", R0805)
-    s.bought("Device", "R", "12.4k", {"1": "E15V_SW", "2": "LED_S"}, "Resistor_SMD:R_1206_3216Metric", "R", "RC1206FR-0712K4L", "Yageo", note="this size for the 1 mm between the 15 V and the LED's plus")
+    s.power_r("12.4k", "E15V_SW", "LED_S", "Resistor_SMD:R_1206_3216Metric", "RC1206FR-0712K4L", "YAGEO", "this size for the 1 mm between the 15 V and the LED's plus")
     s.nmos("TESTING", "LED_K", "GND")
     s.newline()
 

@@ -62,6 +62,10 @@ def test_the_files_are_the_generators() -> None:
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+def test_the_case_stud_carries_the_shield(limit) -> None:
+    assert limit.net[(one(limit, value="CASE STUD"), "1")] == "CHASSIS"
+
+
 def test_no_two_parts_share_a_reference(limit) -> None:
     found = [r for f in LIMIT.glob("*.kicad_sch") for r in re.findall(r'\(reference "([A-Z]+\d+)"\)', f.read_text())]
     assert len(found) == len(set(found)) and set(limit.parts) <= set(found)
@@ -215,7 +219,7 @@ def test_the_supervisor_watches_the_3_volts_and_nothing_else(limit) -> None:
 def test_the_sensor_on_the_transistors_tab_trips_the_heat_latch(limit) -> None:
     """Too hot, or its wire broken: COOL_N low, the latch that only a person ends. And a wire of it that touches the tab, the driver's plus, may not read "cold" nor bring current to the LED."""
     sensor = one(limit, sym="Thermistor_PTC")
-    assert {limit.net[(sensor, p)] for p in "12"} == {"TAB_HOT", "GND"} and limit.parts[sensor]["mpn"] == "PTCSL03T091DT1E"
+    assert {limit.net[(sensor, p)] for p in "12"} == {"TAB_HOT", "GND"} and limit.parts[sensor]["mpn"] == "B59100M1090A070"
     q = next(r for r in limit.on("TAB_HOT", sym="Q_NMOS_GSD"))
     assert [limit.net[(q, p)] for p in "123"] == ["TAB_HOT", "GND", "COOL_N"] and limit.parts[q]["mpn"] == "BSS138LT1G"  # 20 V at its gate: the tab stands at 15 V with a failed driver
     (up,), low, high = value(limit, "+3V3", "TAB_HOT"), 3.29 * 0.973, 3.29 * 1.027
@@ -347,3 +351,166 @@ def test_the_self_tests_window_for_i_led_leaves_out_both_faults() -> None:
     at = limit_runs.selftest(1.088)
     assert at["no current"] + 0.010 < at["low"] < at["want"] < at["high"] < 0.25
     assert abs(at["want"] - 0.2314) < 0.0005 and abs(at["amps"] - 0.0228) < 0.0004  # as simulated from the drawing
+
+
+# ---------------------------------------------------------------- every pin and every value
+# Each part with a direction or more than two pins, by its maker's own pin order: the independent review checked these pins against the makers' tables (2026-12-28). "-" is a pin that stays empty.
+WIRED = """
+IXTP15N50L2     GATE LED_DRV LED_S                                            | gate drain source: the driver's plus comes in at the tab
+BC817-40LT1G    PEAK_B LED_A GATE                                             | base emitter collector: takes the gate down when the two 0.075 Ohm drop more than its base needs
+INA299A1IDBVR   I_LIM GND LED_S LED_M VOFS +10V5                              | out gnd in+ in- ref vs: the limiter's own measurement
+INA299A1IDBVR   I_MON GND LED_M LED_A VOFS +3V3                               | the same, for the main board
+OPA192IDBVR     EA_OUT GND THR EA_IN +10V5                                    | out v- in+ in- v+
+TLV9062IDR      VOFS VOFS VOFS_DIV GND THR THR_BUF THR_BUF +3V3               | out1 in1- in1+ v- in2+ in2- out2 v+
+INA301A1IDGKR   +3V3 - OVER_SET GND GND OVER_N OVER_M OVER_P                  | vs out limit gnd reset(low: follows) alert in- in+
+AO3400A         FULL_G GND LOWER                                              | gate source drain
+AO3400A         LOWER VOFS LOWER_D                                            | FULL low: the threshold is pulled down
+AO3400A         TESTING GND Q10MA_PULL                                        | 10 mA only in the test
+AO3400A         TESTING GND LED_K                                             | and its way to 0 V, only in the test
+AO3400A         HOLDS GND LED_LIMIT_HOLD_N_X                                  |
+AO3400A         TESTING GND LED_OK_X                                          |
+AO3400A         HOT GND LED_LIMIT_HOT_N_X                                     |
+AO3400A         LED_GOOD GND QGOOD_PULL                                       |
+AO3400A         HOT_OK GND QCOOL_PULL                                         |
+AO3400A         ON GND CLEAR_IN                                               | no CLEAR while the lamp's supply is on
+BSS138LT1G      TAB_HOT GND COOL_N                                            |
+AO3401A         Q10MA_G E15V_SW TEST_A                                        | gate source drain
+AO3401A         QCOOL_G E15V_FWD E15V_COOL                                    |
+AO3401A         QGOOD_G E15V_COOL DRV_15V                                     |
+TLV1704AIPWR    WINDOW WINDOW +10V5 V_LOW HALF HALF V_HIGH HALF V_OPEN REF25 J1_SEEN GND WINDOW PLUGGED | out2 out1 v+ in1- in1+ in2- in2+ in3- in3+ in4- in4+ v- out4 out3
+TLV1702AIDGKR   ON_RAW V_ON J1_SEEN GND V_HOLD_TOP EA_OUT HOLDS +10V5         | out1 in1- in1+ v- in2+ in2- out2 v+
+SN74LVC2G17DBVR ON_CAP GND WAIT_CAP ASK +3V3 ON                               | 1a gnd 2a 2y vcc 1y
+SN74LVC1G17DBVR - CLEAR_IN GND CLEAR +3V3                                     | nc a gnd y vcc
+SN74LVC1G11DBVR ON GND PLUGGED KEEP +3V3 HOT_OK                               | a gnd b y vcc c
+SN74LVC1G74DCUR ASK WINDOW TESTING GND LED_GOOD KEEP +3V3 +3V3                | clk d q- gnd q clr- pre- vcc: Q- is "testing"
+SN74LVC1G74DCUR CLEAR +3V3 HOT GND HOT_OK COOL_N +3V3 +3V3                    |
+TPS7A4901DGNR   +10V5 V10_FB - GND E15V_IN V10_NR - E15V_IN GND               | out fb nc gnd en nr dnc in pad
+TPS7A4901DGNR   +3V3 V33_FB - GND E15V_IN V33_NR - E15V_IN GND                |
+REF3425TIDBVR   - GND - +10V5 - REF25                                         | nc gnd nc in nc out: the T pinout
+TMP302CDRLR     TRIP0 GND COOL_N GND +3V3 TRIP1                               | tripset0 gnd out- hystset(low: 5 K) vs tripset1
+TLV803EA29RDBZR COOL_N GND +3V3                                               | reset- gnd vdd: the R pinout
+MCR08BT1G       GND CROW CROW_G                                               | cathode anode gate
+ESD2CAN24DBZRQ1 LED_A LED_K CHASSIS                                           | strikes go to the case, not to 0 V
+PMEG6030EP      LED_A GND                                                     | cathode anode
+PMEG6030EP      DRV_15V GND                                                   |
+PMEG6030EP      E15V_IN E15V_LATCH                                            |
+PMEG6030EP      E15V_FWD E15V_SW                                              |
+BAT54LT1G       GND - OVER_P                                                  | anode, empty, cathode
+BAT54LT1G       GND - OVER_M                                                  |
+BAT54LT1G       ON_RAW - ON_CAP                                               | on at once, off slowly
+BAT54LT1G       WAIT_CAP - ON                                                 | the wait begins anew each time
+1N4148W-7-F     CROW GATE                                                     | cathode anode
+MMSZ5242BT1G    +10V5 CROW_G                                                  | cathode anode
+MMSZ5231BT1G    +3V3 CROW_G                                                   |
+B6B-XH-A        DRV_15V DRV_15V - - GND GND                                   |
+B7B-XH-A        LED_DRV LED_DRV LED_DRV - LED_K LED_K LED_K                   |
+1757268         LED_A LED_K - CHASSIS                                         |
+"""
+FREE = {("TPS7A4901DGNR", 3)}  # not connected inside by its sheet; the drawing ties it to 0 V
+
+
+def test_every_pin_goes_where_its_maker_says(limit) -> None:
+    want = sorted(tuple(line.split("|")[0].split()) for line in WIRED.strip().splitlines())
+    pins: dict = {}
+    for (r, p), n in limit.net.items():
+        pins.setdefault(r, {})[int(p)] = "-" if n.startswith("unconnected-") or (limit.parts[r]["mpn"], int(p)) in FREE else n
+    have = sorted((limit.parts[r]["mpn"], *(n for _, n in sorted(at.items()))) for r, at in pins.items() if limit.parts[r]["mpn"] in {w[0] for w in want} or r[0] in "UQD" or r.startswith("SCR"))
+    assert have == want
+
+
+def cap(net: Net, a: str, b: str = "GND") -> list[float]:
+    return sorted(farads(net.parts[r]["value"]) for r in net.between(a, b, "C"))
+
+
+def test_the_limiters_loop_and_what_takes_the_first_peak(limit) -> None:
+    """The loop was simulated with these values. Slower, and the first peak grows; faster, and it may swing."""
+    assert cap(limit, "EA_OUT", "EA_Z") == pytest.approx([1e-9])
+    assert "C0G" in limit.parts[limit.between("EA_OUT", "EA_Z", "C")[0]]["value"]
+    assert value(limit, "EA_Z", "EA_IN") == [100] and value(limit, "LED_S", "PEAK_B") == [100]
+    for shunt in (limit.between("LED_S", "LED_M", "R"), limit.between("LED_M", "LED_A", "R")):
+        assert [limit.parts[r]["value"] for r in shunt] == ["75m"]
+    dampers = [r for r in limit.on("LED_DRV") if limit.parts[r]["value"] == "2.2"]
+    assert len(dampers) == 2
+    for r in dampers:
+        (mid,) = limit.ends(r) - {"LED_DRV"}
+        assert cap(limit, mid) == pytest.approx([47e-6])
+        (c,) = limit.between(mid, "GND", "C")
+        assert limit.net[(c, "1")] == mid  # its plus
+
+
+def test_the_two_test_currents(limit) -> None:
+    """10 mA for the question, 1 mA for as long as the lamp's supply is on. Through resistors only: no chip can make them more, and the 10 mA have a transistor of their own."""
+    led = 2.5
+    (a,), (b,), (small,) = value(limit, "TEST_A", "TEST_B"), value(limit, "TEST_B", "LED_S"), value(limit, "E15V_SW", "LED_S")
+    assert 9.5e-3 < (15 - led) / (a + b) < 10.5e-3 and 0.9e-3 < (15 - led) / small < 1.1e-3
+    assert {limit.parts[r]["sym"] for r in limit.on("TEST_A")} == {"R", "Q_PMOS_GSD"} and {limit.parts[r]["sym"] for r in limit.on("TEST_B")} == {"R"}
+    assert (15 - led) ** 2 / (a + b) / 2 < 0.125 * 0.6  # W in each, 0805
+
+
+def test_the_windows_dividers_and_waits(limit) -> None:
+    for a, b in (("LED_A", "HALF"), ("HALF", "GND"), ("REF25", "V_LOW"), ("V_HIGH", "GND")):
+        assert value(limit, a, b) == [10e3], (a, b)
+    (a,), (b,) = value(limit, "REF25", "V_OPEN"), value(limit, "V_OPEN", "GND")
+    assert 4.4 < 2 * 2.5 * b / (a + b) < 4.6  # over the LED's voltage when lit, under what an open plug shows
+    assert cap(limit, "HALF") == pytest.approx([1e-6])  # with 5k: 5 ms, so a strike on the cable is no "plug pulled"
+    assert value(limit, "+3V3", "ON_RAW") == [10e3]
+    assert 0.2 < value(limit, "ON_RAW", "ON_CAP")[0] * cap(limit, "ON_CAP")[0] < 0.35
+    assert 0.25 < value(limit, "ON", "WAIT_CAP")[0] * cap(limit, "WAIT_CAP")[0] < 0.4  # long enough for the window's filter and every rail
+    (a,), (b,) = value(limit, "+10V5", "V_HOLD_TOP"), value(limit, "V_HOLD_TOP", "GND")
+    assert 0.96 < b / (a + b) < 0.98
+
+
+def test_the_rails_and_what_watches_them(limit) -> None:
+    for rail, fb, nr, volts in (("+10V5", "V10_FB", "V10_NR", 10.5), ("+3V3", "V33_FB", "V33_NR", 3.3)):
+        (a,), (b,) = value(limit, rail, fb), value(limit, fb, "GND")
+        assert 1.185 * (1 + a / b) == pytest.approx(volts, rel=0.01), rail
+        assert cap(limit, nr) == pytest.approx([10e-9])
+        assert cap(limit, rail)[-1] == pytest.approx(10e-6)  # its own output capacitor, 2.2 uF at least by its sheet
+    mids = {n for n in limit.nodes if "CMID" in n}
+    assert len(mids) == 2
+    for mid in mids:
+        assert cap(limit, "E15V_IN", mid) == cap(limit, mid) == pytest.approx([10e-6])
+    assert cap(limit, "REF25") == pytest.approx([1e-6])  # 0.1 to 10 uF by its sheet
+    # the thyristor's gate: 1k takes the Zeners' leakage, 10 nF the spikes
+    assert value(limit, "CROW_G", "GND") == [1e3] and cap(limit, "CROW_G") == pytest.approx([10e-9])
+    assert value(limit, "E15V_IN", "CROW") == [3.3]
+
+
+def test_every_supply_pin_has_its_100_nanofarads(limit) -> None:
+    for rail, more in (("+10V5", [1e-6]), ("+3V3", [])):  # 1 uF beside the reference's own input
+        chips = [r for r in limit.on(rail) if r[0] == "U" and not limit.parts[r]["mpn"].startswith("TPS7A49")]
+        assert len(chips) >= 5
+        assert [c for c in cap(limit, rail) if c < 5e-6] == pytest.approx([100e-9] * len(chips) + more), rail
+
+
+def test_the_small_resistors_and_filters(limit) -> None:
+    """Pull-ups and gates at 10k and 100k: far from what a chip's leakage moves (microamperes), and far from what a chip's output can't carry (milliamperes)."""
+    for a, b in (("REF25", "WINDOW"), ("REF25", "PLUGGED"), ("+3V3", "COOL_N"), ("GND", "TRIP0"), ("GND", "TRIP1"), ("LED_GOOD", "GND"), ("HOT_OK", "GND")):
+        assert value(limit, a, b) == [10e3], (a, b)
+    assert value(limit, "TESTING", "GND") == value(limit, "HOT", "GND") == [100e3]
+    assert value(limit, "E15V_SW", "Q10MA_G") == [10e3] and value(limit, "Q10MA_G", "Q10MA_PULL") == [15e3]
+    # what leaves on J2 stands behind 1k: a short there takes nothing from the limiter
+    assert value(limit, "THR_BUF", "LED_LIMIT_THR") == value(limit, "I_MON", "I_LED") == value(limit, "LED_LIMIT_FULL", "FULL_G") == [1e3]
+    for net in ("THR", "VOFS_DIV", "TAB_HOT", "CLEAR_IN"):
+        assert cap(limit, net) == pytest.approx([100e-9]), net
+    # OVER warns at 1.39 A while its chosen resistor is missing: 80 uA into this one, gain 20, 0.075 Ohm
+    (fixed,) = value(limit, "OVER_SET", "GND")
+    assert 80e-6 * fixed / 20 / 0.075 == pytest.approx(1.39, rel=0.01)
+    assert [limit.parts[r]["value"] for r in limit.between("OVER_SET", "GND", "R") if limit.parts[r]["dnp"]] == ["R_OVER"]
+    for trip in ("TRIP0", "TRIP1"):  # the empty places that would raise the trip by 5 and 10 K
+        (r,) = limit.between("+3V3", trip, "R")
+        assert limit.parts[r]["dnp"] and limit.parts[r]["value"] == "0"
+
+
+def test_no_node_of_the_simulations_bench_has_a_nets_name(limit) -> None:
+    """ngspice does not tell capitals apart: a source named like a net would hold that net. One did (`tab_hot`, 2026-12-28), and the runs it spoiled looked right. Only the plugs' nets are shared."""
+    import limit as model
+    import limit_runs as runs
+    from dataclasses import replace
+    parts = model.drawing()
+    nets = {n.lower() for p in parts.values() for n in p.pins.values()} - {"0"}
+    plugs = {n.lower() for (r, _), n in limit.net.items() if r in ("J1", "J2", "J3", "J4", "J5")}
+    for name, (around, extra) in runs.CASES.items():
+        text = model.deck({}, replace(around, bench=""), runs.Seal(), 0.1, **{k: v for k, v in extra.items() if k != "stop"}).lower()
+        lines = [x for x in text.splitlines() if not x.startswith("*")]
+        assert set(re.findall(r"[a-z_0-9+]+", "\n".join(lines))) & nets <= plugs, name

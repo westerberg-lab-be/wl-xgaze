@@ -3997,6 +3997,10 @@
 			(at 386.08 71.12 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
+		(property "Tolerance" "1%"
+			(at 386.08 71.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
 		(property "Note" "pulse-proof"
 			(at 386.08 71.12 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
@@ -4124,6 +4128,10 @@
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 		(property "Manufacturer" "Vishay Dale"
+			(at 497.84 71.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Tolerance" "1%"
 			(at 497.84 71.12 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
@@ -4335,6 +4343,10 @@
 			(at 673.1 71.12 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
+		(property "Tolerance" "1%"
+			(at 673.1 71.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
 		(property "Note" "1 %, 1 W, 75 ppm/K; four-wire at its pads"
 			(at 673.1 71.12 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
@@ -4399,6 +4411,10 @@
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 		(property "Manufacturer" "Vishay Dale"
+			(at 27.94 106.68 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Tolerance" "1%"
 			(at 27.94 106.68 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)

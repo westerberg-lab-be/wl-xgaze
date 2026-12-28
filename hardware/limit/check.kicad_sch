@@ -2717,7 +2717,11 @@
 			(at 378.46 71.12 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "Manufacturer" "Yageo"
+		(property "Manufacturer" "YAGEO"
+			(at 378.46 71.12 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Tolerance" "1%"
 			(at 378.46 71.12 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)

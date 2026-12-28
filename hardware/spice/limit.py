@@ -280,9 +280,9 @@ def part_lines(ref: str, p: Part, seal: Seal, tol: Tol, led_hot: bool, extra: di
         return (f"B{x} {x}_t 0 V = min(1.185-v({n['2']}), 0.05)*{_step(n['5'], '2')}\nB{x}o 0 {n['1']} I = 0.15*(1+tanh(400*v({x}_t)))*0.5*(1+tanh(8*(v({n['8']})-v({n['1']})-0.3)))\n"
                 f"B{x}i {n['8']} 0 I = 0.15*(1+tanh(400*v({x}_t)))*0.5*(1+tanh(8*(v({n['8']})-v({n['1']})-0.3)))\n")
     if p.sym == "TMP302":
-        return f"B{x} {n['3']} 0 I = v({n['3']})/60*0.5*(1+tanh(12*(v(hot)-0.5)))*{_step(n['5'], '1.4', 8)}\n"
-    if p.sym == "Thermistor_PTC":  # on the transistor's tab; a run may heat it: v(tab_hot) 0 cold, 1 at 105 C
-        return f"B{x} {n['1']} {n['2']} I = v({n['1']},{n['2']})/(100+4000*v(tab_hot))\n"
+        return f"B{x} {n['3']} 0 I = v({n['3']})/60*0.5*(1+tanh(12*(v(x_heat_board)-0.5)))*{_step(n['5'], '1.4', 8)}\n"
+    if p.sym == "Thermistor_PTC":  # on the transistor's tab; a run may heat it: v(x_heat_tab) 0 cold, 1 at 105 C
+        return f"B{x} {n['1']} {n['2']} I = v({n['1']},{n['2']})/(100+4000*v(x_heat_tab))\n"
     if p.sym == "TLV803E_R":  # its 200 ms are shortened to 2 ms here: only the start waits for them
         return (f"B{x} 0 {x}_t I = 1u*(1.01*{_step(n['3'], '2.93', 50)} - 100*(1-{_step(n['3'], '2.93', 50)})*v({x}_t))\nC{x} {x}_t 0 1n\nD{x} {x}_t {x}_5 odio\nV{x} {x}_5 0 3\nR{x} {x}_t 0 1e12\n"
                 f"B{x}o {n['1']} 0 I = v({n['1']})/60*0.5*(1-tanh(12*(v({x}_t)-2)))*{_step(n['3'], '0.8', 8)}\n")
@@ -445,8 +445,8 @@ Rm3 led_limit_hold_n 0 33k
 Rm4 led_limit_hot_n 0 33k
 Rm5 led_limit_over_n 0 33k
 Rm6 led_ok 0 33k
-Vhot hot 0 {a.hot}
-Vtabh tab_hot 0 {a.tab_hot}
+Vhot x_heat_board 0 {a.hot}
+Vtabh x_heat_tab 0 {a.tab_hot}
 """
     text += f"Cin drv_in 0 {a.cin}\nRin drv_in 0 1.5k\nCout drv_out 0 {a.farad}\nRk led_k drv_m {'10m' if a.grounded else '0.1'}\nRm drv_m 0 {'1u' if a.grounded else '10m'}\n"
     if a.driver in ("healthy", "both"):  # steers the current through its own 0.1 Ohm in LED minus; so whatever leads current past that resistor makes it give more

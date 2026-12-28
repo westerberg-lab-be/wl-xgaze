@@ -42,7 +42,7 @@ def build(s: LimitSheet) -> None:
     s.part("Mechanical", "MountingHole_Pad", "CASE STUD", {"1": "CHASSIS"}, "MountingHole:MountingHole_3.2mm_M3_Pad_Via", "H")  # else the cable's shield would end at nothing
     s.schottky("GND", "LED_A")  # a short in the LED's lead, let go, swings LED_A under 0 V; one chip here bears no more than -0.3 V
     for i in (1, 2):
-        s.bought("Device", "R", "2.2", {"1": "LED_DRV", "2": f"DAMP{i}"}, R2512, "R", "CRCW25122R20FKEGHP", "Vishay Dale", note="pulse-proof")
+        s.power_r("2.2", "LED_DRV", f"DAMP{i}", R2512, "CRCW25122R20FKEGHP", "Vishay Dale", "pulse-proof")
         s.bought("Device", "C_Polarized", "47u 35V", {"1": f"DAMP{i}", "2": "GND"}, "Capacitor_SMD:CP_Elec_6.3x5.8", "C", "EEH-ZA1V470P", "Panasonic Electronic Components")
     s.bought("Transistor_FET", "Q_NMOS_GDS", "IXTP15N50L2", {"1": "GATE", "2": "LED_DRV", "3": "LED_S"}, "Package_TO_SOT_THT:TO-220-3_Vertical", "Q", "IXTP15N50L2",
              "Littelfuse/IXYS", note="its tab is the driver's plus: insulating pad and sleeve to the case's wall")

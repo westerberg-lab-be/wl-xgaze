@@ -73,13 +73,17 @@ class LimitSheet(BoxSheet):
             return self.part("Device", "R", value, {"1": a, "2": b}, footprint, "R", {"MPN": mpn, "Manufacturer": "YAGEO", "Tolerance": tol, **(props or {})}, dnp=dnp)
         return super().r(value, a, b, footprint, props, dnp)
 
+    def power_r(self, value: str, a: str, b: str, footprint: str, mpn: str, maker: str, note: str) -> str:
+        """A resistor that is not one of the usual small ones: its own number, all of them 1 %."""
+        return self.part("Device", "R", value, {"1": a, "2": b}, footprint, "R", {"MPN": mpn, "Manufacturer": maker, "Tolerance": "1%", "Note": note})
+
     def chosen(self, name: str, a: str, b: str, note: str) -> str:
         """A place for a resistor that a person picks at sealing: 0.1 %, 0805, empty when the board arrives. **Every such
         place but R_OVER's, which only warns, is dark while empty.**"""
         return self.part("Device", "R", name, {"1": a, "2": b}, R0805, "R", {"Note": note}, dnp=True)
 
     def shunt(self, a: str, b: str) -> str:
-        return self.bought("Device", "R", "75m", {"1": a, "2": b}, R2512, "R", "WSL2512R0750FEA", "Vishay Dale", note="1 %, 1 W, 75 ppm/K; four-wire at its pads")
+        return self.power_r("75m", a, b, R2512, "WSL2512R0750FEA", "Vishay Dale", "1 %, 1 W, 75 ppm/K; four-wire at its pads")
 
     def nmos(self, gate: str, drain: str, source: str) -> str:
         return self.bought("Transistor_FET", "Q_NMOS_GSD", "AO3400A", {"1": gate, "2": source, "3": drain}, SOT23, "Q", "AO3400A", _AOS)
