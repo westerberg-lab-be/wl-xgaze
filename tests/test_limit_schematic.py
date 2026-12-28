@@ -364,6 +364,16 @@ def test_the_self_tests_limits_tell_a_dead_limiter_from_a_sound_one() -> None:
     assert abs(small - 0.892) < 0.001 and abs(big - 0.990) < 0.001
 
 
+def test_every_part_number_fits_its_value(limit) -> None:
+    """Value, tolerance, size, voltage and maker, read out of the number itself (part_numbers.py)."""
+    from part_numbers import faults
+
+    assert faults(limit.parts) == []
+    r = one(limit, value="8.66k")
+    wrong = {**limit.parts, r: {**limit.parts[r], "mpn": limit.parts[one(limit, value="26.1k")]["mpn"]}}
+    assert any(f.startswith(f"{r} 8.66k") and "the number says 2.61e+04" in f for f in faults(wrong))
+
+
 def test_a_resistor_on_the_legs_shuts_the_transistor_when_its_gate_joint_opens(limit) -> None:
     """Soldered to Q101's gate and source legs themselves: on the board it would sit on the wrong side of that joint."""
     from limit_net import on_the_legs
