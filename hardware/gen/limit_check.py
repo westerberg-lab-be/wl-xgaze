@@ -65,7 +65,7 @@ def build(s: LimitSheet) -> None:
     s.r("348k", "V_HOLD_TOP", "GND")  # 97 % of the 10.5 V: while it does not hold, the amplifier stands at its rail
     s.ti(TLV1702, {"3": "J1_SEEN", "2": "V_ON", "1": "ON_RAW", "5": "EA_OUT", "6": "V_HOLD_TOP", "7": "HOLD_N", "8": "+10V5", "4": "GND"}, "TLV1702AIDGKR")
     s.c("100n", "+10V5", "GND")
-    s.r("1.8k", "+3V3", "HOLD_N")
+    s.r("2.7k", "+3V3", "HOLD_N")
     s.r("820", "HOLD_N", "LED_LIMIT_HOLD_N")
     s.r("10k", "+3V3", "ON_RAW")
     s.diode("ON_RAW", "ON_CAP")

@@ -4539,7 +4539,7 @@
 			(at 385.572 226.06 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "1.8k"
+		(property "Value" "2.7k"
 			(at 385.572 228.6 0)
 			(effects (font (size 1.27 1.27)))
 		)
@@ -4551,7 +4551,7 @@
 			(at 383.54 226.06 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "MPN" "RC0603FR-071K8L"
+		(property "MPN" "RC0603FR-072K7L"
 			(at 383.54 226.06 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
@@ -5807,7 +5807,7 @@
 			(at 413.512 314.96 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "1.8k"
+		(property "Value" "2.7k"
 			(at 413.512 317.5 0)
 			(effects (font (size 1.27 1.27)))
 		)
@@ -5819,7 +5819,7 @@
 			(at 411.48 314.96 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "MPN" "RC0603FR-071K8L"
+		(property "MPN" "RC0603FR-072K7L"
 			(at 411.48 314.96 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)

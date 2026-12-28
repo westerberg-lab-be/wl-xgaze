@@ -132,8 +132,8 @@ class LimitSheet(BoxSheet):
         return self.ti(BAT54, {"1": a, "2": None, "3": k}, "BAT54LT1G", maker="onsemi")
 
     def says(self, bad_when_high: str, line: str) -> None:
-        """An answer to the main board on which low wins and means "no": 1.8 k up, a transistor down, 820 Ohm to the plug. Any two of the four lines joined then both read "no"."""
-        self.r("1.8k", "+3V3", f"{line}_X")
+        """An answer to the main board on which low wins and means "no": 2.7 k up, a transistor down, 820 Ohm to the plug. Any two of the four lines joined then both read "no"."""
+        self.r("2.7k", "+3V3", f"{line}_X")
         self.nmos(bad_when_high, f"{line}_X", "GND")
         self.r("820", f"{line}_X", line)
 

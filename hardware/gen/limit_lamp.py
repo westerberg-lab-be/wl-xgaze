@@ -97,7 +97,7 @@ def build(s: LimitSheet) -> None:
         s.diode("GND", pin)
     s.r01("26.1k", "OVER_SET", "GND")
     s.chosen("R_OVER", "OVER_SET", "GND", "chosen at sealing, 105 % of the limit; empty it warns from 1.39 A on")
-    s.r("1.8k", "+3V3", "OVER_N")
+    s.r("2.7k", "+3V3", "OVER_N")
     s.r("820", "OVER_N", "LED_LIMIT_OVER_N")
     s.newline()
     s.note("TEST POINTS, and the two holes for the bridge of the sealing's step B: a wire there takes the limiter out. Never with an animal in the booth.")

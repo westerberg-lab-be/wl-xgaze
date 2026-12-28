@@ -429,11 +429,11 @@ Vj1c j1_cl 0 1.2
 Rj1t j1_tim 0 1e9
 Bj1l j1_lat 0 V = 0.5*(1+tanh(50*(v(j1_tim)-1)))
 Vfull full_s 0 {a.full}
-Rfull full_s led_limit_full 50
+Rfull full_s led_limit_full 1k
 Vclear clear_s 0 {a.clear}
-Rclear clear_s led_limit_clear 50
-Rf1 led_limit_full 0 8.2k
-Rf2 led_limit_clear 0 8.2k
+Rclear clear_s led_limit_clear 1k
+Rf1 full_s 0 8.2k
+Rf2 clear_s 0 8.2k
 Rm1 i_led 0 100k
 Rm2 led_limit_thr 0 100k
 Rm3 led_limit_hold_n 0 33k

@@ -1,6 +1,7 @@
 """What the limit board does (WELFARE ITEM 2), case by case, in ngspice: `limit.py` has the circuit and says what its models are.
 
     python3 hardware/spice/limit_runs.py drift     # how far the sealed limit moves (COMPUTED, no ngspice)
+    python3 hardware/spice/limit_runs.py selftest  # between which limits I_LED must lie in the self-test (COMPUTED)
     python3 hardware/spice/limit_runs.py hold      # the limit held: levels, temperatures, driver's coil, damper, transistor
     python3 hardware/spice/limit_runs.py cases     # start, steps, plug, wrong LED, heat, self-test, the box's switch
     python3 hardware/spice/limit_runs.py window    # what passes the check of the LED; the proof resistor
@@ -44,6 +45,20 @@ def drift(amps: float, kelvin: float) -> dict[str, float]:
             "REF3425, 6 ppm/K": 6e-4 * kelvin, "threshold's resistors, 25 ppm/K apart both ways": 50e-4 * kelvin * top / (top + 10e3),
             "OPA192 offset, 0.5 uV/K": 100 * 0.5e-6 * kelvin / (20 * volts), "TLV9062 offset, 2 uV/K": 100 * 2e-6 * kelvin / 2.3,
             "INA299's error with the LED's voltage (80 dB, 0.6 V)": 100 * 0.6 * 10 ** (-80 / 20) / volts}
+
+
+def selftest(amps: float = 1.088, kelvin: float = 35.0) -> dict[str, float]:
+    """What I_LED reads on J2 in the self-test (FULL low), V: as it should be, and the lowest and highest that a sound board gives, every part at its sheet's worst, all errors the same way.
+    COMPUTED. Below: no LED, or the transistor stays shut (0.20 V). Above: something passes current by the limiter. The main board's own reading errors come on top."""
+    top = 1e3 + lim.r_limit(amps)
+    ref, foot = 2.5, 2.5 * 8.66 / 108.66
+    want = (ref - foot) * 20 / 1020 * 10e3 / (10e3 + top - 1e3) / 20 / 0.075  # A: THR_TOP pulled down through 20 Ohm, then the threshold's own divider
+    ina = 150e-6 + 0.5e-6 * kelvin + 0.6 * 10 ** (-80 / 20)  # V at an INA299's input: offset, its drift, the LED's voltage
+    off_amps = 0.04 * want + (ina + (25e-6 + 0.5e-6 * kelvin) / 20) / 0.075  # 1 % resistors, the shunt; the limiter's amplifiers
+    off_volts = 20 * 0.075 * off_amps + 20 * ina + 0.02 * 20 * 0.075 * want + 2e-3 + 2e-6 * kelvin + 0.003 * foot  # the measurement's own; TLV9062 1.6 mV and 2 uV/K, its divider
+    load = 100 / 101  # 1 k here, 100 k to 0 V there
+    middle = foot + 20 * 0.075 * want
+    return {"amps": want, "low": load * (middle - off_volts), "want": load * middle, "high": load * (middle + off_volts), "no current": load * (foot + 20 * ina + 2.5e-3)}
 
 
 # ---------------------------------------------------------------- peaks count only once the simulator's step no longer matters
@@ -196,7 +211,7 @@ def _pin_cases() -> dict[str, Around]:
         "main cable: J1-3 shorted, let go into 100 A": replace(full, bench=_short("latch_m") + "Csurge latch_m sur 10u\nRsurge sur 0 5m\n"),
         "the main cable's 15 V, both contacts, at -3.5 V for 10 us": replace(full, bench="Vneg neg 0 -3.5\nVpin pin_on 0 PWL(0 0 0.4 0 0.4000001 1 0.40001 1 0.4000101 0)\nSp1 j1_m neg pin_on 0 pins\n"
                                                                              "Sp2 latch_m neg pin_on 0 pins\n.model pins sw(vt=0.5 vh=0.1 ron=50m roff=1e8)\n"),
-        "the same at +17.7 V": replace(full, bench="Vneg neg 0 17.7\nVpin pin_on 0 PWL(0 0 0.4 0 0.4000001 1 0.40001 1 0.4000101 0)\nSp1 j1_m neg pin_on 0 pins\n"
+        "the same at +19.1 V for 50 us": replace(full, bench="Vneg neg 0 19.1\nVpin pin_on 0 PWL(0 0 0.4 0 0.4000001 1 0.40005 1 0.4000501 0)\nSp1 j1_m neg pin_on 0 pins\n"
                                                    "Sp2 latch_m neg pin_on 0 pins\n.model pins sw(vt=0.5 vh=0.1 ron=50m roff=1e8)\n"),
         "LED's plug pulled at the highest level": replace(full, plug="PWL(0 1 0.4 1 0.40000001 0)"),
         "J1 pulled at the highest level": replace(full, j1="PWL(0 0 12m 0 12.1m 1 0.4 1 0.4000001 0)"),
@@ -504,6 +519,10 @@ def main(argv: list[str]) -> int:
             for kelvin in (20, 35):
                 d = drift(amps, kelvin)
                 print(f"{amps} A, {kelvin} K from sealing: worst {sum(d.values()):.2f} %, by squares {sum(v * v for v in d.values()) ** 0.5:.2f} %", {k: round(v, 3) for k, v in d.items()})
+        return 0
+    if what == "selftest":
+        for amps in LEVELS:
+            print(f"sealed at {amps} A:", {k: round(v, 4) for k, v in selftest(amps).items()})
         return 0
     parts = lim.drawing()
     if what == "hold":

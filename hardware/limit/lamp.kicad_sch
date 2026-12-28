@@ -7401,7 +7401,7 @@
 			(at 29.972 342.9 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "1.8k"
+		(property "Value" "2.7k"
 			(at 29.972 345.44 0)
 			(effects (font (size 1.27 1.27)))
 		)
@@ -7413,7 +7413,7 @@
 			(at 27.94 342.9 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "MPN" "RC0603FR-071K8L"
+		(property "MPN" "RC0603FR-072K7L"
 			(at 27.94 342.9 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)

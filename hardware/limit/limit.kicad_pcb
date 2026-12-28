@@ -19802,7 +19802,7 @@
 			(uuid "ba59fa50-5b2f-5aa0-83da-d8fd7a923037")
 			(effects (font (size 0.59 0.59) (thickness 0.089)))
 		)
-		(property "Value" "1.8k"
+		(property "Value" "2.7k"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -19823,7 +19823,7 @@
 			(uuid "aede6688-4327-5328-a4e7-b2861d2cf818")
 			(effects (font (size 1 1) (thickness 0.15)))
 		)
-		(property "MPN" "RC0603FR-071K8L"
+		(property "MPN" "RC0603FR-072K7L"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -23296,7 +23296,7 @@
 			(uuid "54f7e0a8-6d98-51dd-bf9f-930c069b5b8b")
 			(effects (font (size 0.59 0.59) (thickness 0.089)))
 		)
-		(property "Value" "1.8k"
+		(property "Value" "2.7k"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -23317,7 +23317,7 @@
 			(uuid "b094f7c0-1de5-598f-a309-6c222cbdecf2")
 			(effects (font (size 1 1) (thickness 0.15)))
 		)
-		(property "MPN" "RC0603FR-071K8L"
+		(property "MPN" "RC0603FR-072K7L"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -24290,7 +24290,7 @@
 			(uuid "54a4dfab-fde6-5ddb-b7c4-6e9bad370f86")
 			(effects (font (size 0.59 0.59) (thickness 0.089)))
 		)
-		(property "Value" "1.8k"
+		(property "Value" "2.7k"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -24311,7 +24311,7 @@
 			(uuid "9661ff13-f66d-5f32-825a-36d4d19e7551")
 			(effects (font (size 1 1) (thickness 0.15)))
 		)
-		(property "MPN" "RC0603FR-071K8L"
+		(property "MPN" "RC0603FR-072K7L"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -26704,7 +26704,7 @@
 			(uuid "f7043782-5297-5dd1-8246-0ab46e9dc1b0")
 			(effects (font (size 0.59 0.59) (thickness 0.089)))
 		)
-		(property "Value" "1.8k"
+		(property "Value" "2.7k"
 			(at 0 0 90)
 			(layer "F.Fab")
 			(hide yes)
@@ -26725,7 +26725,7 @@
 			(uuid "5abdb9b6-1b1a-552d-97b2-0bb13a028d96")
 			(effects (font (size 1 1) (thickness 0.15)))
 		)
-		(property "MPN" "RC0603FR-071K8L"
+		(property "MPN" "RC0603FR-072K7L"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)

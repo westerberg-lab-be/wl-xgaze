@@ -47,6 +47,11 @@ def plug(net: Net, name: str) -> dict[str, str]:
     return {p: n for (r, p), n in net.net.items() if r == ref}
 
 
+def far(limit: Net, box: Net, net: str) -> str:
+    """What the main board calls the contact on which this board has that net: its plug's side may stand behind a resistor and have a name of its own."""
+    return {here: plug(box, "LIMIT: SIGNALS")[p] for p, here in plug(limit, "LIMIT: SIGNALS").items()}[net]
+
+
 def value(net: Net, a: str, b: str) -> list[float]:
     """The fitted resistors between two nets, in Ohm, but for the two 0.075."""
     return sorted(ohms(net.parts[r]["value"]) for r in net.between(a, b, "R") if not net.parts[r]["dnp"] and net.parts[r]["value"] != "75m")
@@ -78,9 +83,13 @@ def test_erc_is_clean(limit, tmp_path) -> None:
 def test_both_ends_of_a_plug_agree(limit, box, name) -> None:
     """Contact for contact, from the two generated drawings; and the same header, so a straight cable fits."""
     here, there = plug(limit, name), plug(box, name)
-    if box.parts[one(box, value=name)]["mpn"] == "1757255":
-        pytest.xfail("waits for the main board's drawing with 4 contacts at the LED's pair (3 empty, 4 the shield), asked for on 2026-12-28")
-    assert here == there and len(here) >= 3
+    assert set(here) == set(there) and len(here) >= 3
+    for p, net in here.items():
+        if net.startswith("unconnected-"):
+            assert there[p].startswith("unconnected-"), p
+        elif there[p] != net:  # the main board's own name before its resistor: behind that one resistor the net has ours, and no other contact leads there
+            assert len(value(box, there[p], net)) == 1 and value(box, there[p], net)[0] in (1e3, 10e3), (p, net, there[p])
+            assert [q for q, n in there.items() if n != "GND" and value(box, n, net)] == [p], net
     assert limit.parts[one(limit, value=name)]["mpn"] == box.parts[one(box, value=name)]["mpn"] != ""
 
 
@@ -206,8 +215,8 @@ def test_two_answers_joined_both_read_no(limit, box, bad, good) -> None:
     """A loose strand between two of the four lines: the one that says "no" (at most 120 Ohm to 0 V) pulls the other under the 0.9 V that a 74HC165 at 3.3 V takes for a 0."""
     down = 120 + 1.01 * value(limit, ANSWERS[bad], bad)[0]  # every resistor 1 % off, the worse way
     up = 0.99 * (value(limit, "+3V3", ANSWERS[good])[0] + value(limit, ANSWERS[good], good)[0])
-    loads = sum(1 / value(box, n, "GND")[0] for n in (bad, good))
-    assert 3.4 / up / (1 / up + 1 / down + loads) < 0.9
+    loads = sum(1 / value(box, far(limit, box, n), "GND")[0] for n in (bad, good))
+    assert 3.4 / up / (1 / up + 1 / down + loads) < 0.75
 
 
 def test_every_answer_is_pulled_low_by_an_open_output(limit) -> None:
@@ -224,7 +233,7 @@ def test_every_answer_is_pulled_low_by_an_open_output(limit) -> None:
 def test_the_flags_reach_the_main_boards_inputs(limit, box) -> None:
     """The pull-ups work against the main board's 33k: they must still be a 1 there, with 0.3 V to spare."""
     for net, inner in ANSWERS.items():
-        up, series, down = value(limit, "+3V3", inner)[0], value(limit, inner, net)[0], value(box, net, "GND")[0]
+        up, series, down = value(limit, "+3V3", inner)[0], value(limit, inner, net)[0], value(box, far(limit, box, net), "GND")[0]
         # worst: our 3.3 V at 3.17 (regulator 2.5 %, its two resistors 1 %), theirs at 3.4, whose 1 begins at 0.7 of it; every resistor 1 % off
         assert 3.17 * 0.99 * down / (0.99 * down + 1.01 * (up + series)) > 0.7 * 3.4 + 0.3
     for net in ("LED_LIMIT_FULL", "LED_LIMIT_CLEAR"):
@@ -305,3 +314,13 @@ def test_no_strand_joins_the_leds_minus_to_the_shield(limit) -> None:
     j = one(limit, value="LAMP'S PAIR")
     assert [limit.net[(j, p)] for p in ("1", "2", "4")] == ["LED_A", "LED_K", "CHASSIS"]
     assert limit.net[(j, "3")].startswith("unconnected-")
+
+
+def test_the_self_tests_window_for_i_led_leaves_out_both_faults() -> None:
+    """docs/hardware/limit-board.md gives these limits to the main board's program: under them no current flows, over them something passes by the limiter (1.69 V with the transistor shorted)."""
+    sys.path.insert(0, str(ROOT / "hardware/spice"))
+    import limit_runs
+
+    at = limit_runs.selftest(1.088)
+    assert at["no current"] + 0.010 < at["low"] < at["want"] < at["high"] < 0.25
+    assert abs(at["want"] - 0.2314) < 0.0005 and abs(at["amps"] - 0.0228) < 0.0004  # as simulated from the drawing
