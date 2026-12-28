@@ -219,7 +219,7 @@ def test_the_supervisor_watches_the_3_volts_and_nothing_else(limit) -> None:
 def test_the_sensor_on_the_transistors_tab_trips_the_heat_latch(limit) -> None:
     """Too hot, or its wire broken: COOL_N low, the latch that only a person ends. And a wire of it that touches the tab, the driver's plus, may not read "cold" nor bring current to the LED."""
     sensor = one(limit, sym="Thermistor_PTC")
-    assert {limit.net[(sensor, p)] for p in "12"} == {"TAB_HOT", "GND"} and limit.parts[sensor]["mpn"] == "B59100M1090A070"
+    assert {limit.net[(sensor, p)] for p in "12"} == {"TAB_HOT", "GND"} and limit.parts[sensor]["mpn"] == "PTCSL03T091DT1E"
     q = next(r for r in limit.on("TAB_HOT", sym="Q_NMOS_GSD"))
     assert [limit.net[(q, p)] for p in "123"] == ["TAB_HOT", "GND", "COOL_N"] and limit.parts[q]["mpn"] == "BSS138LT1G"  # 20 V at its gate: the tab stands at 15 V with a failed driver
     (up,), low, high = value(limit, "+3V3", "TAB_HOT"), 3.29 * 0.973, 3.29 * 1.027
@@ -406,7 +406,7 @@ B6B-XH-A        DRV_15V DRV_15V - - GND GND                                   |
 B7B-XH-A        LED_DRV LED_DRV LED_DRV - LED_K LED_K LED_K                   |
 1757268         LED_A LED_K - CHASSIS                                         |
 """
-FREE = {("TPS7A4901DGNR", 3)}  # not connected inside by its sheet; the drawing ties it to 0 V
+FREE = {("TPS7A4901DGNR", 3)}  # "Not internally connected. This pin can either be left open or tied to GND" (SBVS121E, pin functions): the only fault of 1123 that no test here sees
 
 
 def test_every_pin_goes_where_its_maker_says(limit) -> None:

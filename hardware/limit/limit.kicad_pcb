@@ -28897,21 +28897,21 @@
 			(uuid "115b324a-bd13-5762-afbc-2584778bc5f3")
 			(effects (font (size 1 1) (thickness 0.15)))
 		)
-		(property "MPN" "B59100M1090A070"
+		(property "MPN" "PTCSL03T091DT1E"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
 			(uuid "df273022-53ea-5f08-84aa-baec584d0e9b")
 			(effects (font (size 1 1) (thickness 0.15)))
 		)
-		(property "Manufacturer" "TDK"
+		(property "Manufacturer" "Vishay"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
 			(uuid "a92fd078-87b0-5316-9622-2e9e907e846f")
 			(effects (font (size 1 1) (thickness 0.15)))
 		)
-		(property "Note" "insulated; or Vishay PTCSL03T091DT1E, same curve"
+		(property "Note" "glued on by hand, sleeves on its leads; better, if it can be had: TDK B59100M1090A070, insulated, same curve"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)

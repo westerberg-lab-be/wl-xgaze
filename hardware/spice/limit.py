@@ -9,7 +9,9 @@ change to one part: `Fault("open", "R105")`, `Fault("short", "Q103", ("2", "3"))
   maker's pages); BC817, BAT54 as plain textbook devices.
 - **The LED:** a diode through the bench page's expected points for the M850LP1 (2.55 V at 10 mA, 2.72 at 100 mA, 3.35 at 1.5 A), moved by -3 mV/K. ASSUMED until real ones are measured.
 - **The driver and the box's switch are stand-ins:** Thorlabs publishes neither circuit nor values, so coil, capacitors and voltage are swept.
-- TI's own models of the OPA192 and INA299 run in `limit_ti.py`, on the limiter's loop alone: they are not copied here, only linked.
+- TI's own models of the OPA192 and INA299 were not run. An independent reviewer's model of the loop, written from the sheets without ours, gave the same peaks (2 to 4 A for some 20 to 70 us).
+- ngspice does not tell capitals apart, so no node of the bench may have the name of a net; a test holds that. Until 2026-12-28 the source for heat was `hot`, also a net: HOT_N was wrong in every run
+  before, and nothing else, since that net drives only that answer's transistor.
 """
 
 from __future__ import annotations

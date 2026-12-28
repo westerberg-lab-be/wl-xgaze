@@ -19,6 +19,7 @@ Light: this LED is taken to need 1.00 A for 65 W/m2, and the limit is sealed at 
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -529,6 +530,15 @@ def table(path: Path) -> str:
     return "\n".join(out) + "\n"
 
 
+def source() -> str:
+    """The commit that last changed the drawing or the models, for the tables; "+" if a file of them is not committed."""
+    here = Path(__file__).resolve().parent
+    of = [str(here), *map(str, (here.parent / "limit").glob("*.kicad_sch"))]
+    def git(*a: str) -> str:
+        return subprocess.run(["git", *a, "--", *of], cwd=here, capture_output=True, text=True).stdout.strip()
+    return git("log", "-1", "--format=%h") + ("+" if git("status", "--porcelain") else "")
+
+
 def main(argv: list[str]) -> int:
     what = argv[0] if argv else ""
     if what == "drift":
@@ -545,6 +555,7 @@ def main(argv: list[str]) -> int:
             print(f"sealed at {amps} A:", {k: round(v, 4) for k, v in selftest(amps).items()})
         return 0
     parts = lim.drawing()
+    print("drawing and models of commit", source(), flush=True)
     if what == "hold":
         for r in hold(parts):
             print(f"{r['case']:40s} held {r['held']:.4f} ({100 * (r['held'] / r['want'] - 1):+.2f} %) ripple {1e3 * r['ripple']:.1f} mA, peak {r['peak']:.2f} A, over for {r['over_us']:.0f} us", flush=True)

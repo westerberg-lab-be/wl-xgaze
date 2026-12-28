@@ -6616,15 +6616,15 @@
 			(at 520.7 274.32 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "MPN" "B59100M1090A070"
+		(property "MPN" "PTCSL03T091DT1E"
 			(at 520.7 274.32 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "Manufacturer" "TDK"
+		(property "Manufacturer" "Vishay"
 			(at 520.7 274.32 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "Note" "insulated; or Vishay PTCSL03T091DT1E, same curve"
+		(property "Note" "glued on by hand, sleeves on its leads; better, if it can be had: TDK B59100M1090A070, insulated, same curve"
 			(at 520.7 274.32 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)

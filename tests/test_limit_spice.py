@@ -1,0 +1,60 @@
+"""WELFARE ITEM 2: the limit board's drawing in ngspice, a few of the cases that hardware/spice/limit_runs.py runs in full. SIMULATED with our own models; no board exists.
+
+The drawing itself is simulated, so a changed value or wire changes these too. Light at 65 W/m2 per ampere is ASSUMED until the bench has measured it.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "hardware/spice"), str(ROOT / "hardware/gen")]
+
+import limit  # noqa: E402
+import limit_runs as runs  # noqa: E402
+
+pytestmark = [pytest.mark.kicad, pytest.mark.ngspice]
+
+
+@pytest.fixture(scope="module")
+def parts() -> dict:
+    return limit.drawing()
+
+
+def test_it_lights_only_after_the_check_and_gives_what_the_driver_gives(parts) -> None:
+    got = runs.case(parts, "start at the highest level")
+    assert got["ok"] and 0.12 < got["first_ok"] < 0.6
+    assert got["end"] == pytest.approx(1.0, abs=0.005) and got["peak"] < 1.10 and not got["holds"]
+
+
+def test_a_failed_driver_is_held_at_the_limit(parts) -> None:
+    got = runs.case(parts, "the same, box's switch at 1.39 A")
+    assert got["end"] == pytest.approx(1.088, rel=4e-3) and got["holds"] and got["peak"] < 4.5
+    late = [(t, v) for t, v in zip(got["w"]["t"], got["w"][runs.LIGHT], strict=True) if t > 0.4]
+    assert sum(b[0] - a[0] for a, b in zip(late, late[1:], strict=False) if a[1] > 71.4 / 65) < 200e-6
+
+
+def test_the_self_test_reads_what_the_page_says(parts) -> None:
+    got, said = runs.case(parts, "self-test: FULL low from 0.5 s"), runs.selftest()
+    assert got["end"] < 0.03 and said["low"] < got["i_led"] < said["high"]
+
+
+@pytest.mark.parametrize("name", ["wrong LED", "no LED", "the tab's sensor never fitted"])
+def test_what_must_not_light_does_not(parts, name) -> None:
+    got = runs.case(parts, name)
+    assert not got["ok"] and got["end"] < 0.03 and got["peak"] < 0.03
+
+
+@pytest.mark.parametrize("name", ["too hot for 0.1 s at 0.5 s", "the transistor's tab too hot at 0.5 s, cool again at 0.6 s", "the sensor's signal wire touches the tab at 0.5 s"])
+def test_heat_makes_dark_and_stays_so(parts, name) -> None:
+    got = runs.case(parts, name)
+    assert not got["cool"] and got["end"] < 0.03
+    assert max(v for t, v in zip(got["w"]["t"], got["w"][runs.LIGHT], strict=True) if 0.3 < t < 0.49) > 0.95  # it was lit
+
+
+def test_a_plug_pulled_and_put_back_stays_dark(parts) -> None:
+    got = runs.case(parts, "plug pulled at 0.5 s, back at 0.6 s")
+    assert not got["ok"] and got["end"] < 0.03

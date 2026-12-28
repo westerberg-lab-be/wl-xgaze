@@ -64,8 +64,8 @@ def build(s: LimitSheet) -> None:
     # The second sensor is glued to the transistor's own tab, not held by its clip: a transistor that does not touch the wall passes 150 C inside before the switch on this board has
     # felt it. 100 Ohm at most when cold, 1.3k at 95 C, over 4k at 105 C; its wire broken or never fitted is "hot" too. It stands at 0 V, not at the 3.3 V, so that a wire touching the
     # tab (the driver's plus) can only make dark: the one reads "hot", the other shorts the driver's output. The gate stands the 15 V of a failed driver then.
-    s.bought("Device", "Thermistor_PTC", "PTC 90C on the transistor", {"1": "TAB_HOT", "2": "GND"}, "Connector_Wire:SolderWire-0.25sqmm_1x02_P4.2mm_D0.65mm_OD1.7mm", "TH", "B59100M1090A070",
-             "TDK", note="insulated; or Vishay PTCSL03T091DT1E, same curve")
+    s.bought("Device", "Thermistor_PTC", "PTC 90C on the transistor", {"1": "TAB_HOT", "2": "GND"}, "Connector_Wire:SolderWire-0.25sqmm_1x02_P4.2mm_D0.65mm_OD1.7mm", "TH", "PTCSL03T091DT1E",
+             "Vishay", note="glued on by hand, sleeves on its leads; better, if it can be had: TDK B59100M1090A070, insulated, same curve")
     s.r("2.7k", "+3V3", "TAB_HOT")
     s.c("100n", "TAB_HOT", "GND")
     s.bought("Transistor_FET", "Q_NMOS_GSD", "BSS138", {"1": "TAB_HOT", "2": "GND", "3": "COOL_N"}, "Package_TO_SOT_SMD:SOT-23", "Q", "BSS138LT1G", "onsemi", note="20 V at its gate")
