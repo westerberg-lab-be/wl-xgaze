@@ -273,3 +273,21 @@ def test_the_lamps_current_runs_in_filled_areas(placed, name, layer, a, b) -> No
     cut[:, x - 2:x + 3] = False
     cut[rows[0]:rows[0] + 10, x - 2:x + 3] = area[rows[0]:rows[0] + 10, x - 2:x + 3]
     assert not joined(cut, p[:2], q[:2], WIDE)
+
+
+def shared_out_by_chance(zones: list[tuple[str, str, int, list]]) -> list:
+    """Pairs of areas of two nets, (net, layer, priority, outline), on one layer and with one priority, whose outlines overlap or come within 0.5 mm."""
+    near = round(0.5 / GRID)
+    maps = [raster([pts]) for *_, pts in zones]
+    wide = [np.logical_or.reduce([np.roll(m, (dy, dx), (0, 1)) for dy in range(-near, near + 1) for dx in range(-near, near + 1)]) for m in maps]
+    return [(a[:3], b[:3]) for i, a in enumerate(zones) for j, b in enumerate(zones) if i < j and a[0] != b[0] and a[1:3] == b[1:3] and (wide[i] & maps[j]).any()]
+
+
+def test_neighboring_areas_of_two_nets_have_two_priorities(placed) -> None:
+    """KiCad 10 shares the copper of two such areas out by their uuids: made anew, the copper changes and its check stays clean (found on another board of the lab)."""
+    zones = [(placed.net_of(z), layer, int(val(z, "priority") or 0), [(float(x), float(y)) for _, x, y in kids(kids(z, "polygon")[0], "pts")[0][1:]])
+             for z in kids(placed.tree, "zone") if not kids(z, "keepout") for layer in [val(z, "layer")]]
+    assert len(zones) >= 10 and all(layer.endswith(".Cu") for _, layer, _, _ in zones)
+    assert shared_out_by_chance(zones) == []
+    # and it would tell: every area with the priority of the ground pour
+    assert {("GND", "F.Cu", 0), ("LED_A", "F.Cu", 0)} in [set(pair) for pair in shared_out_by_chance([(n, layer, 0, pts) for n, layer, _, pts in zones])]

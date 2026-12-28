@@ -37,6 +37,10 @@ def tell(found: dict) -> int:
     return len(found["unconnected_items"]) + sum(v["severity"] == "error" for v in real)
 
 
+#: how often the router may try again for what KiCad finds open, and move what is not locked
+PASSES = 4
+
+
 def set_apart(text: str) -> str:
     """For the router only: each four-wire measuring track, with its amplifier's pin, is a net of its own, so nothing may join it. In a trial the router tied other parts to these tracks, the
     transistor of the fast limit among them, and their current would have been read as the lamp's. `poured` gives the nets their names back. The board as KiCad saves it: nets by name."""
@@ -79,25 +83,41 @@ def main() -> int:
     ap.add_argument("--krt", type=Path, required=True, help="a checkout of KiCadRoutingTools, its router built")
     ap.add_argument("--out", type=Path, required=True, help="a folder outside the repository")
     ap.add_argument("--keep", action="store_true", help="put a faultless result into the repository")
+    ap.add_argument("--go-on", type=Path, metavar="BOARD", help="not from the start: finish this routed board of an earlier run")
     a = ap.parse_args()
     krt = a.krt.expanduser().resolve()
     a.out.mkdir(parents=True, exist_ok=True)
     src, raw, done = (a.out / f"{n}.kicad_pcb" for n in ("start", "routed", "limit"))
+    if a.go_on:
+        raw.write_text(a.go_on.read_text())
     src.write_text(gen_limit_pcb.board(poured=False))
     for end in ("kicad_pro", "kicad_dru"):
         for p in (src, raw, done):
             shutil.copy(LIMIT / f"limit.{end}", p.with_suffix(f".{end}"))
     check(src, a.out / "start.json")
     src.write_text(set_apart(src.read_text()))
-    with (a.out / "router.log").open("w") as log:
-        run = subprocess.run([str(krt / ".venv/bin/python"), str(krt / "py_router/route.py"), str(src), str(raw), "--nets", "*", "--escalation", "off", "--no-fix-drc-settings",
-                              "--same-net-pad-clearance", "0.1", "--no-power-tap-neckdown", "--layers", "F.Cu", "B.Cu"], cwd=krt, stdout=log, stderr=subprocess.STDOUT)
-    print("router's exit code", run.returncode)
-    if not raw.exists():
-        return 1
-    print("router done", flush=True)
-    done.write_text(poured(raw.read_text()))
-    faults = tell(check(done, a.out / "limit.json"))
+    def route(board: Path, *nets: str) -> None:
+        with (a.out / "router.log").open("a") as log:
+            run = subprocess.run([str(krt / ".venv/bin/python"), str(krt / "py_router/route.py"), str(board), str(raw), *nets, "--escalation", "off", "--no-fix-drc-settings",
+                                  "--same-net-pad-clearance", "0.1", "--no-power-tap-neckdown", "--layers", "F.Cu", "B.Cu"], cwd=krt, stdout=log, stderr=subprocess.STDOUT)
+        print("router's exit code", run.returncode, flush=True)
+
+    if not a.go_on:
+        route(src, "--nets", "*")
+        if not raw.exists():
+            return 1
+    for left in range(PASSES, -1, -1):
+        done.write_text(poured(raw.read_text()))
+        found = check(done, a.out / "limit.json")
+        faults = tell(found)
+        still = sorted({n for v in found["unconnected_items"] for i in v["items"] for n in re.findall(r"\[([^\]]+)\]", i["description"])} - {"GND", "+3V3"})
+        if not still or not left:
+            break
+        print("once more, for", *still, flush=True)
+        before = a.out / "before.kicad_pcb"
+        before.write_text(raw.read_text())
+        shutil.copy(raw.with_suffix(".kicad_pro"), before.with_suffix(".kicad_pro"))
+        route(before, "--nets", *still, "--rip-existing-nets", "*")
     if a.keep and not faults:
         shutil.copy(done, LIMIT / "limit.kicad_pcb")
         print("kept")
