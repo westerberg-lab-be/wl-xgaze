@@ -22,7 +22,7 @@ import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -48,24 +48,70 @@ def drift(amps: float, kelvin: float) -> dict[str, float]:
             "INA299's error with the LED's voltage (80 dB, 0.6 V)": 100 * 0.6 * 10 ** (-80 / 20) / volts}
 
 
-TEST_LIGHT = 5.0  # W/m2: the least the driver is asked for in the self-test. At 2 W/m2 a shorted transistor reads 0.250 V, inside what a sound board may read
+TEST_LIGHT = 10.0  # W/m2 the driver is asked for in the self-test (a proposal; 5 is computed too)
 SEALED_LIGHT = 70.7  # W/m2 at the sealed current
 
 
-def selftest(amps: float = 1.088, kelvin: float = 35.0, asked: float = TEST_LIGHT) -> dict[str, float]:
-    """What I_LED reads on J2 in the self-test (FULL low), V: as it should be, and the lowest and highest that a sound board gives, every part at its sheet's worst, all errors the same way.
-    `shorted`: the least that a transistor shorted through (or any dead limiter) reads, the driver at `asked` W/m2 and giving 10 % less than told. COMPUTED. Below: no LED, or the transistor stays shut (0.20 V). Above: something passes current by the limiter. The main board's own reading errors come on top."""
+@dataclass(frozen=True)
+class Reader:
+    """The main board's end of I_LED, at its worst: 1 k here, 100 k to 0 V and 10 k there, then the controller's input. Its sheet promises 100 k at least, 1 uA of leakage at most and 9 effective bits.
+    One step of 9 bits counts on the difference of two readings, each a mean of many samples: an ASSUMPTION, since the maker publishes no linearity."""
+
+    input_ohm: float = 100e3
+    leak: float = 1e-6
+    step: float = 3.3 / 512
+    settled: float = 0.99  # of the difference; the main board's builder promises it
+
+    @property
+    def share(self) -> tuple[float, float]:
+        """The least and the most of this board's voltage that arrives."""
+        behind = 10e3 + self.input_ohm
+        node = 1 / (1 / 100e3 + 1 / behind)
+        return node / (1e3 + node) * self.input_ohm / behind, 100 / 101
+
+    @property
+    def shift(self) -> float:
+        """The leakage's, on each reading alike: gone from the difference."""
+        return self.leak * 11e3
+
+
+def selftest(amps: float = 1.088, kelvin: float = 35.0, asked: float = TEST_LIGHT, reader: Reader = Reader()) -> dict[str, float]:
+    """The self-test judged by a DIFFERENCE, V as the main board's program reads it: I_LED in the test less I_LED just before, both with FULL low and the LED's 1 mA flowing. COMPUTED, every part at
+    its sheet's worst and all errors the same way; `kelvin` from the 25 C at which offsets are given (5 to 60 C: 35).
+    `low` to `high`: a sound board. `dead`: the least with a transistor shorted through, or any dead limiter, the driver giving 10 % less than told;
+    a sound board reads at least this too when the same light is asked for again with FULL high. `no current`: the most when the test's light never
+    flows. `zero low`, `zero high`: what the first reading may be on a sound board. `amps`: the current held in the test, `board`: the difference at this board's own output, without errors."""
     top = 1e3 + lim.r_limit(amps)
     ref, foot = 2.5, 2.5 * 8.66 / 108.66
     want = (ref - foot) * 20 / 1020 * 10e3 / (10e3 + top - 1e3) / 20 / 0.075  # A: THR_TOP pulled down through 20 Ohm, then the threshold's own divider
+    still = 1.02e-3  # A, through 12.4 k; it is in both readings, and in what the limiter holds
+    per_amp = 20 * 0.075
     ina = 150e-6 + 0.5e-6 * kelvin + 0.6 * 10 ** (-80 / 20)  # V at an INA299's input: offset, its drift, the LED's voltage
     off_amps = 0.04 * want + (ina + (25e-6 + 0.5e-6 * kelvin) / 20) / 0.075  # 1 % resistors, the shunt; the limiter's amplifiers
-    off_volts = 20 * 0.075 * off_amps + 20 * ina + 0.02 * 20 * 0.075 * want + 2e-3 + 2e-6 * kelvin + 0.003 * foot  # the measurement's own; TLV9062 1.6 mV and 2 uV/K, its divider
-    load = 100 / 101  # 1 k here, 100 k to 0 V there
-    middle = foot + 20 * 0.075 * want
+    # The measuring chip's own offset cancels, but for what the LED's higher voltage does to it: under 2.5 V its sheet promises 65 dB only. 0.25 V more in the test, 0.45 with a dead limiter
+    moved = 20 * 10 ** (-65 / 20)
+    small, big = reader.share
+    past = small * reader.settled
     through = 0.9 * amps * asked / SEALED_LIGHT
-    dead = foot + 20 * 0.075 * through - (20 * ina + 0.02 * 20 * 0.075 * through + 2e-3 + 2e-6 * kelvin + 0.003 * foot)
-    return {"amps": want, "shorted": load * dead, "low": load * (middle - off_volts), "want": load * middle, "high": load * (middle + off_volts), "no current": load * (foot + 20 * ina + 2.5e-3)}
+    once = 20 * ina + 2e-3 + 2e-6 * kelvin + 0.003 * foot + 0.1 * per_amp * still  # one reading's: here offsets count in full; TLV9062 1.6 mV and 2 uV/K, its divider
+    return {"amps": want, "board": per_amp * (want - still),
+            "low": past * (per_amp * 0.98 * (want - off_amps - still) - moved * 0.25) - reader.step, "high": big * (per_amp * 1.02 * (want + off_amps - still) + moved * 0.25) + reader.step,
+            "dead": past * (per_amp * 0.98 * through - moved * 0.45) - reader.step, "no current": big * moved * 0.25 + reader.step,
+            "zero low": small * (foot + per_amp * still - once) - reader.shift - reader.step, "zero high": big * (foot + per_amp * still + once) + reader.shift + reader.step}
+
+
+def tested(parts: dict, amps: float = 1.088, asked: float = TEST_LIGHT, faults: tuple = (), wait: float = 0.25) -> dict[str, float]:
+    """The self-test in ngspice, as the page gives it: FULL low; zero read; the test's light for 6 ms (`held`); level 0 for `wait`; FULL high; the same light for 6 ms again (`through`); level 0.
+    Differences to the zero, V at this board's output; light's peaks in A.
+    The wait lets the damper empty: the driver, held back, has charged it to 13 V. FULL let go too early sends that through the LED (0.92 A for a moment after 20 ms, SIMULATED; the limiter still holds)."""
+    on = 0.9 * amps * asked / SEALED_LIGHT if faults else amps * asked / SEALED_LIGHT
+    a, b, c = 0.48, 0.486 + wait, 0.486 + wait + 0.005
+    level = f"PWL(0 0 {a} 0 {a + 1e-4} {on} {a + 6e-3} {on} {a + 6.1e-3} 0 {c} 0 {c + 1e-4} {on} {c + 6e-3} {on} {c + 6.1e-3} 0)"
+    w = run(deck(parts, Around(level=level, full=f"PWL(0 3.3 0.45 3.3 0.4501 0 {b} 0 {b + 1e-4} 3.3)"), Seal(amps), c + 0.02, faults=faults), *USUAL)
+    zero = mean(w, "v(i_led)", 0.465, 0.479)
+    peak = lambda x, y: max(between(w, LIGHT, x, y))  # noqa: E731
+    return {"zero": zero, "held": mean(w, "v(i_led)", a + 3e-3, a + 6e-3) - zero, "through": mean(w, "v(i_led)", c + 3e-3, c + 6e-3) - zero, "before FULL": mean(w, "v(i_led)", b - 2e-3, b) - zero,
+            "asked": on, "peak in the test": peak(a, b), "peak at FULL's end": peak(b, c), "peak after": peak(c, c + 0.02)}
 
 
 # ---------------------------------------------------------------- peaks count only once the simulator's step no longer matters
@@ -548,11 +594,13 @@ def main(argv: list[str]) -> int:
                 print(f"{amps} A, {kelvin} K from sealing: worst {sum(d.values()):.2f} %, by squares {sum(v * v for v in d.values()) ** 0.5:.2f} %", {k: round(v, 3) for k, v in d.items()})
         return 0
     if what == "selftest":
-        def least(ok) -> float:
-            return next((k / 1000 for k in range(200, 1400) if ok(selftest(k / 1000))), float("nan"))
-        print("a dead limiter reads above every sound one from a seal of", least(lambda s: s["shorted"] > s["high"] + 5e-3), "A on; a sound one reads above no current from", least(lambda s: s["low"] > s["no current"]), "A on")
-        for amps in LEVELS:
-            print(f"sealed at {amps} A:", {k: round(v, 4) for k, v in selftest(amps).items()})
+        for asked in (5.0, 10.0, 20.0):
+            def least(ok, asked=asked) -> float:
+                return next((k / 1000 for k in range(200, 1391) if all(ok(selftest(x / 1000, asked=asked)) for x in range(k, 1391, 10))), float("nan"))
+            print(f"asked for {asked:g} W/m2: a dead limiter reads 5 mV above every sound one from a seal of", least(lambda s: s["dead"] > s["high"] + 5e-3),
+                  "A on; a sound one 5 mV above no current from", least(lambda s: s["low"] > s["no current"] + 5e-3), "A on")
+            for amps in (0.511, 0.653, 0.75, 0.87, 1.0, 1.088, 1.2, 1.305, 1.39):
+                print(f"  sealed at {amps} A, mV:", {k: round(1e3 * v, 1) for k, v in selftest(amps, asked=asked).items()})
         return 0
     parts = lim.drawing()
     print("drawing and models of commit", source(), flush=True)

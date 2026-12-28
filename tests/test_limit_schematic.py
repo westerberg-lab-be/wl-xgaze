@@ -343,14 +343,24 @@ def test_no_strand_joins_the_leds_minus_to_the_shield(limit) -> None:
     assert limit.net[(j, "3")].startswith("unconnected-")
 
 
-def test_the_self_tests_window_for_i_led_leaves_out_both_faults() -> None:
-    """docs/hardware/limit-board.md gives these limits to the main board's program: under them no current flows, over them something passes by the limiter (1.69 V with the transistor shorted)."""
+def test_the_self_tests_limits_tell_a_dead_limiter_from_a_sound_one() -> None:
+    """docs/hardware/limit-board.md gives these limits to the main board's program, as differences: light asked for with FULL low (held), and again with FULL high (through)."""
     sys.path.insert(0, str(ROOT / "hardware/spice"))
     import limit_runs
 
-    at = limit_runs.selftest(1.088)
-    assert at["no current"] + 0.010 < at["low"] < at["want"] < at["high"] < 0.25
-    assert abs(at["want"] - 0.2314) < 0.0005 and abs(at["amps"] - 0.0228) < 0.0004  # as simulated from the drawing
+    page = (ROOT / "docs/hardware/limit-board.md").read_text()
+    for amps in (0.511, 0.653, 0.87, 1.088, 1.305):
+        at = limit_runs.selftest(amps, asked=10.0)
+        assert at["dead"] > 2 * at["high"] and at["board"] * 0.9 < at["high"]
+        assert f"| {amps:g} A | {1e3 * at['high']:.0f} mV | {1e3 * at['dead']:.0f} mV |" in page.replace("**", "")
+    at = limit_runs.selftest(1.088, asked=10.0)
+    assert abs(at["board"] - 0.0329) < 0.0005 and abs(at["amps"] - 0.0228) < 0.0004  # as simulated from the drawing
+    assert f"{1e3 * at['zero low']:.0f} to {1e3 * at['zero high']:.0f} mV" in page
+    # with 5 W/m2 instead, or an input of the controller that lets twice as much leak: the first is tighter, the second changes nothing in a difference
+    assert limit_runs.selftest(1.088, asked=5.0)["dead"] < 0.5 * at["dead"]
+    assert limit_runs.selftest(1.088, reader=limit_runs.Reader(leak=2e-6))["high"] == at["high"]
+    small, big = limit_runs.Reader().share
+    assert abs(small - 0.892) < 0.001 and abs(big - 0.990) < 0.001
 
 
 # ---------------------------------------------------------------- every pin and every value

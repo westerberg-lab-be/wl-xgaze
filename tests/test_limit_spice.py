@@ -37,9 +37,18 @@ def test_a_failed_driver_is_held_at_the_limit(parts) -> None:
     assert sum(b[0] - a[0] for a, b in zip(late, late[1:], strict=False) if a[1] > 71.4 / 65) < 200e-6
 
 
-def test_the_self_test_reads_what_the_page_says(parts) -> None:
-    got, said = runs.case(parts, "self-test: FULL low from 0.5 s"), runs.selftest()
-    assert got["end"] < 0.03 and said["low"] < got["i_led"] < said["high"]
+DEAD = limit.Fault("short", "Q101", ("2", "3"))
+MUTE = limit.Fault("stuck", "U104", ("1",), 0.0)
+
+
+@pytest.mark.parametrize("amps, fault, held, through", [(1.088, None, True, True), (0.511, None, True, True), (1.088, DEAD, False, True), (1.088, MUTE, True, False)],
+                         ids=["sound", "sound, sealed low", "transistor shorted", "measurement dead"])
+def test_the_self_test_finds_a_dead_limiter_and_a_dead_measurement(parts, amps, fault, held, through) -> None:
+    got, said = runs.tested(parts, amps, faults=(fault,) if fault else ()), runs.selftest(amps)
+    assert (got["held"] < said["high"]) == held and (got["through"] > said["dead"]) == through
+    assert got["peak at FULL's end"] < 0.005 and got["peak in the test"] < 0.2 and got["peak after"] < 0.2
+    if not fault:
+        assert got["held"] == pytest.approx(said["board"], abs=5e-4)
 
 
 @pytest.mark.parametrize("name", ["wrong LED", "no LED", "the tab's sensor never fitted"])
