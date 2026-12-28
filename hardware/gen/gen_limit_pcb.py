@@ -62,7 +62,7 @@ def ways(b: kp.Board) -> list[tuple[str, str, float, list]]:
 
 
 def helped(b: kp.Board) -> tuple[list[tuple[str, str, float, list]], list[tuple[str, tuple[float, float], float, float]]]:
-    """Ways for what the router left open in one trial or another once the lamp's copper lay fixed, and room at the main plug: the long runs go on the second inner layer, in the +3V3 plane. (as `ways`), (net, via, size, drill)."""
+    """Ways for two nets that the router left open once the lamp's copper lay fixed, and room at the main plug: the long runs go on the second inner layer, in the +3V3 plane. (as `ways`), (net, via, size, drill)."""
     def at(ref: str, pin: str) -> tuple[float, float]:
         return b.pad_pos(ref, pin)
     y, left, right, up = 32.2, 54.0, 76.4, (50.0, 19.2)
@@ -71,21 +71,10 @@ def helped(b: kp.Board) -> tuple[list[tuple[str, str, float, list]], list[tuple[
     lines = [("E15V_SW", "B.Cu", 1.2, [plug, (left, y)]), ("E15V_SW", "F.Cu", 0.8, [tp, (left, y - 0.2), (left, y), (left + 1.2, y)]),
              ("E15V_SW", "In2.Cu", 0.8, [(left, y), (right, y)]), ("E15V_SW", "F.Cu", 0.6, [r1, (right, y), q1]),
              ("E15V_SW", "In2.Cu", 0.8, [(left, y), (up[0] - 1.0, y - 6.0), (up[0] - 1.0, up[1] + 1.0), up]), ("E15V_SW", "F.Cu", 0.8, [up, r5]),
-             ("HOT_OK", "F.Cu", 0.2, [u, (u[0], 8.9)]), ("HOT_OK", "In2.Cu", 0.2, [(u[0], 8.9), (u[0] + 1.6, 10.5), (r3[0] - 3.3, 10.5), (r3[0], 7.2)]), ("HOT_OK", "F.Cu", 0.2, [(r3[0], 7.2), r3])]
-    up4, near_d = (59.4, 30.0), (73.0, 17.9)
-    lines += [("E15V_LATCH", "B.Cu", 0.8, [at("J1", "4"), (59.4, 38.1), up4]), ("E15V_LATCH", "In2.Cu", 0.8, [up4, (71.5, 17.9), near_d]), ("E15V_LATCH", "F.Cu", 0.8, [near_d, at("D301", "2")])]
-    # The heat switch stands inside the drain's copper: the ways out of its six pins, as a trial found them. Its 0 V and its supply leave that copper on the back
-    (x0, y0), (x4, y4), (x5, y5), cap = at("U304", "2"), at("U304", "4"), at("U304", "5"), at("C312", "1")
-    trip0, cool, trip1 = at("U304", "1"), at("U304", "3"), at("U304", "6")
-    supply, zero, edge, set1 = (38.2, y5), (38.1, 6.6), (38.3, 8.9), (38.2, 4.7)
-    lines += [("+3V3", "F.Cu", 0.2, [(x5, y5), supply]), ("+3V3", "B.Cu", 0.3, [supply, (37.9, y5), (36.5, 7.3), (36.5, cap[1])]), ("+3V3", "F.Cu", 0.3, [(36.5, cap[1]), cap]),
-              ("GND", "F.Cu", 0.2, [(x0, y0), (36.3, y0), (36.8, y4), (x4, y4), (37.5, y4), (37.8, 6.7), (38.0, 6.7), zero]), ("GND", "B.Cu", 0.2, [zero, (38.3, 6.8), edge]),
-              ("TRIP1", "F.Cu", 0.2, [trip1, (37.5, trip1[1]), set1]),
-              ("TRIP0", "F.Cu", 0.2, [trip0, (35.4, trip0[1]), (34.7, 4.7), (33.0, 4.7)]), ("COOL_N", "F.Cu", 0.2, [cool, (35.4, cool[1]), (34.1, 5.1), (33.0, 5.1)])]
+             ("HOT_OK", "F.Cu", 0.2, [u, (u[0], 8.9)]), ("HOT_OK", "In2.Cu", 0.2, [(u[0], 8.9), (r3[0] - 1.7, 8.9), (r3[0], 7.2)]), ("HOT_OK", "F.Cu", 0.2, [(r3[0], 7.2), r3])]
     # The plug to the main board: room beside each 0 V pin, so that its heat spokes on the outer layers find the pour; a track of another net went round pin 4 and left one
     lines += [("GND", layer, 0.4, [(x, y0 - 2.0), (x, y0 + 2.0)]) for p in ("2", "4", "6") for x, y0 in [at("J2", p)] for layer in ("F.Cu", "B.Cu")]
-    return lines, [("E15V_SW", p, 0.8, 0.4) for p in ((left, y), (left + 1.2, y), (right, y), up)] + [("E15V_LATCH", p, 0.8, 0.4) for p in (up4, near_d)] + [
-        ("+3V3", supply, 0.5, 0.2), ("+3V3", (36.5, cap[1]), 0.6, 0.3), ("GND", zero, 0.5, 0.2), ("GND", edge, 0.5, 0.2), ("TRIP1", set1, 0.5, 0.2)] + [("HOT_OK", p, 0.5, 0.2) for p in ((u[0], 8.9), (r3[0], 7.2))]
+    return lines, [("E15V_SW", p, 0.8, 0.4) for p in ((left, y), (left + 1.2, y), (right, y), up)] + [("HOT_OK", p, 0.5, 0.2) for p in ((u[0], 8.9), (r3[0], 7.2))]
 
 
 def through(code: int, at: tuple[float, float], size: float, drill: float) -> str:

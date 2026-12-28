@@ -37,7 +37,7 @@ def tell(found: dict) -> int:
     return len(found["unconnected_items"]) + sum(v["severity"] == "error" for v in real)
 
 
-#: how often the router may try again for what KiCad finds open, and move what is not locked
+#: how often the router may try again for what KiCad finds open, and move what is not locked. Then the second inner layer is free to it too, in the +3V3 plane between the lamp's ways
 PASSES = 4
 
 
@@ -66,11 +66,24 @@ def set_apart(text: str) -> str:
     return text
 
 
+#: the driver's 15 V on its way to the driver, and the latched 15 V. The router ends their 0.8 mm tracks with a short 0.2 mm piece at a pad
+WIDE = {"E15V_COOL": 0.8, "E15V_LATCH": 0.8}
+
+
+def widened(text: str) -> str:
+    """The short thin pieces in those ways as wide as the rest. KiCad's check afterwards says whether there is room."""
+    def one(m: re.Match) -> str:
+        net = re.search(r'\(net "([^"]+)"\)', m[0])
+        return re.sub(r"\(width [\d.]+\)", f"(width {WIDE[net[1]]})", m[0]) if net and net[1] in WIDE else m[0]
+    return re.sub(r"\n\t\(segment\n.*?\n\t\)", one, text, flags=re.S)
+
+
 def poured(text: str) -> str:
     """0 V on both outer layers too, now that every 0 V pin has its own way to the inner plane. The router writes KiCad 10's own form: nets by name, no numbers."""
     kp.seed_uuids("wl-xgaze/limit/pour")
     text = re.sub(r'"FOUR_WIRE_(LED_[A-Z])_AT_\w+"', r'"\1"', text)
     assert "FOUR_WIRE" not in text
+    text = widened(text)
     e = gen_limit_pcb.OUTER
     zones = "".join(gen_limit_pcb.zone("GND", 0, layer, gen_limit_pcb._pts(e, e, W - e, H - e), 0, False) for layer in ("F.Cu", "B.Cu"))
     zones = zones.replace('(net 0)\n\t\t(net_name "GND")', '(net "GND")')
@@ -96,14 +109,15 @@ def main() -> int:
             shutil.copy(LIMIT / f"limit.{end}", p.with_suffix(f".{end}"))
     check(src, a.out / "start.json")
     src.write_text(set_apart(src.read_text()))
-    def route(board: Path, *nets: str) -> None:
+
+    def route(board: Path, layers: tuple[str, ...], *nets: str) -> None:
         with (a.out / "router.log").open("a") as log:
             run = subprocess.run([str(krt / ".venv/bin/python"), str(krt / "py_router/route.py"), str(board), str(raw), *nets, "--escalation", "off", "--no-fix-drc-settings",
-                                  "--same-net-pad-clearance", "0.1", "--no-power-tap-neckdown", "--layers", "F.Cu", "B.Cu"], cwd=krt, stdout=log, stderr=subprocess.STDOUT)
+                                  "--same-net-pad-clearance", "0.1", "--no-power-tap-neckdown", "--layers", *layers], cwd=krt, stdout=log, stderr=subprocess.STDOUT)
         print("router's exit code", run.returncode, flush=True)
 
     if not a.go_on:
-        route(src, "--nets", "*")
+        route(src, ("F.Cu", "B.Cu"), "--nets", "*")
         if not raw.exists():
             return 1
     for left in range(PASSES, -1, -1):
@@ -117,7 +131,7 @@ def main() -> int:
         before = a.out / "before.kicad_pcb"
         before.write_text(raw.read_text())
         shutil.copy(raw.with_suffix(".kicad_pro"), before.with_suffix(".kicad_pro"))
-        route(before, "--nets", *still, "--rip-existing-nets", "*")
+        route(before, ("F.Cu", "In2.Cu", "B.Cu"), "--nets", *still, "--rip-existing-nets", "*")
     if a.keep and not faults:
         shutil.copy(done, LIMIT / "limit.kicad_pcb")
         print("kept")

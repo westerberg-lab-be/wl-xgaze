@@ -291,3 +291,12 @@ def test_neighboring_areas_of_two_nets_have_two_priorities(placed) -> None:
     assert shared_out_by_chance(zones) == []
     # and it would tell: every area with the priority of the ground pour
     assert {("GND", "F.Cu", 0), ("LED_A", "F.Cu", 0)} in [set(pair) for pair in shared_out_by_chance([(n, layer, 0, pts) for n, layer, _, pts in zones])]
+
+
+def test_the_drivers_15_volts_run_wide_all_the_way(placed) -> None:
+    """The router ended these tracks with a thin piece at some pads; the driver's whole current goes through."""
+    wide = {}
+    for s in kids(placed.tree, "segment"):
+        wide.setdefault(placed.net_of(s), []).append(float(val(s, "width")))
+    for net in ("E15V_FWD", "E15V_COOL", "E15V_LATCH", "DRV_15V"):
+        assert min(wide[net]) >= 0.8, (net, min(wide[net]))
