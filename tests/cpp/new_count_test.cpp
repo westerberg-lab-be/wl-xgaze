@@ -31,7 +31,7 @@ using live::Mark;
 /// One count of pulses: a letter a pulse for each eye, its image whole (w) or incomplete (b).
 struct Count {
   std::string left, right;
-  std::int64_t gap = 0;  ///< periods without a pulse before it
+  std::int64_t gap = 0;  ///< periods without a pulse before it. From one count's beginning to the next's: `CountBegan::kLeast` or more
 };
 
 std::string times(char letter, std::size_t many) { return std::string(many, letter); }
@@ -70,9 +70,9 @@ struct Played {
     const auto counts = rig->tracker->counts();
     return counts.eyes[eye].images + counts.eyes[eye].incomplete;
   }
-  void give(std::size_t eye, char letter, std::uint64_t pulse, std::int64_t place, std::int64_t late_ns = 0) {
+  void give(std::size_t eye, char letter, std::uint64_t pulse, std::int64_t place, std::int64_t late_ns = 0, const Picture* other = nullptr) {
     HandCamera& camera = eye == 0 ? *rig->left : *rig->right;
-    if (letter == 'w') camera.give(pulse, arrives(place) + late_ns, picture, live::Barcode::unknown, place * kMs);
+    if (letter == 'w') camera.give(pulse, arrives(place) + late_ns, other ? *other : picture, live::Barcode::unknown, place * kMs);
     else camera.give_broken(arrives(place) + late_ns);
     ++given[eye];
   }
@@ -103,6 +103,25 @@ struct Played {
     read();
     recorder->close();
     ASSERT_TRUE(recorder->wait(30s));
+  }
+
+  /// One image of each eye a place, 400 places, with the count that its back end gives it there; -1: none came. The right eye's comes 50 us later.
+  void counted(const std::function<std::int64_t(std::int64_t)>& left, const std::function<std::int64_t(std::int64_t)>& right) {
+    for (std::int64_t place = 0; place < 400; ++place) {
+      if (const std::int64_t count = left(place); count >= 0) give(0, 'w', static_cast<std::uint64_t>(count), place);
+      if (const std::int64_t count = right(place); count >= 0) give(1, 'w', static_cast<std::uint64_t>(count), place, 50'000);
+      ASSERT_NO_FATAL_FAILURE(both_have_them()) << place;
+    }
+  }
+  /// Rows that say of two images that they are of one pulse, and they are not: the cameras' clocks tell.
+  std::size_t wrong_pairs() const {
+    const RowsOnDisk there(folder.session());
+    std::size_t wrong = 0;
+    for (std::size_t k = 0; k < there.size(); ++k) {
+      wrong += there.at(k, "left_came") == 1 && there.at(k, "right_came") == 1 &&
+               there.at<std::int64_t>(k, "left_camera_ns") != there.at<std::int64_t>(k, "right_camera_ns");
+    }
+    return wrong;
   }
 
   /// The samples and the rows say of every pulse from `count`, `pulse` on what was played: whose image came, under its own count and pulse.
@@ -148,16 +167,16 @@ struct Played {
 };
 
 TEST(TrackerCounts, an_eye_with_no_whole_image_in_the_old_count_is_in_the_new_one_from_its_first) {
-  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 120), times('b', 5) + times('w', 115), 20}};
+  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 120), times('b', 5) + times('w', 115), 520}};
   Played played;
   ASSERT_NO_FATAL_FAILURE(played.play(counts));
   ASSERT_NO_FATAL_FAILURE(played.end());
   played.says_the_truth(counts);
 }
 
-/// The camera's clock goes on, so without the other eye the silence reads as 320 triggers missed.
+/// The camera's clock goes on, so without the other eye the silence reads as 570 triggers missed.
 TEST(TrackerCounts, an_eye_that_comes_back_at_a_higher_number_is_in_the_new_count) {
-  const std::vector<Count> counts{{times('w', 320), times('w', 10) + times('b', 310)}, {times('w', 160), times('b', 50) + times('w', 110), 10}};
+  const std::vector<Count> counts{{times('w', 520), times('w', 10) + times('b', 510)}, {times('w', 160), times('b', 50) + times('w', 110), 10}};
   Played played;
   ASSERT_NO_FATAL_FAILURE(played.play(counts));
   ASSERT_NO_FATAL_FAILURE(played.end());
@@ -167,7 +186,7 @@ TEST(TrackerCounts, an_eye_that_comes_back_at_a_higher_number_is_in_the_new_coun
 
 /// Its first image after is the one numbered as its last before: that is no image twice.
 TEST(TrackerCounts, an_eye_that_comes_back_at_the_same_number_is_in_the_new_count) {
-  const std::vector<Count> counts{{times('w', 60), times('w', 10) + times('b', 50)}, {times('w', 40), times('b', 9) + times('w', 31), 10}};
+  const std::vector<Count> counts{{times('w', 60), times('w', 10) + times('b', 50)}, {times('w', 40), times('b', 9) + times('w', 31), 500}};
   Played played;
   ASSERT_NO_FATAL_FAILURE(played.play(counts));
   ASSERT_NO_FATAL_FAILURE(played.end());
@@ -179,7 +198,7 @@ TEST(TrackerCounts, counts_that_started_over_more_than_once_are_all_passed) {
   const std::vector<Count> counts{{times('w', 40), times('w', 5) + times('b', 35)},
                                   {times('w', 60), times('b', 60), 10},
                                   {times('w', 50), times('b', 50), 30},
-                                  {times('w', 60), times('b', 20) + times('w', 40), 5},
+                                  {times('w', 60), times('b', 20) + times('w', 40), 505},
                                   {times('b', 12) + times('w', 40), times('w', 52), 5}};
   Played played;
   ASSERT_NO_FATAL_FAILURE(played.play(counts));
@@ -189,7 +208,7 @@ TEST(TrackerCounts, counts_that_started_over_more_than_once_are_all_passed) {
 
 /// A tenth of a second without a whole image, and an eye goes over to a change that the other has reached.
 TEST(TrackerCounts, a_recording_begun_before_its_first_whole_image_loses_none_of_that_eye) {
-  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 220), times('b', 130) + times('w', 90), 20}};
+  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 220), times('b', 130) + times('w', 90), 520}};
   Played played(false);
   std::optional<std::uint64_t> from;
   ASSERT_NO_FATAL_FAILURE(played.play(counts, [&](std::size_t count, std::uint64_t pulse) {
@@ -202,7 +221,7 @@ TEST(TrackerCounts, a_recording_begun_before_its_first_whole_image_loses_none_of
 }
 
 TEST(TrackerCounts, nor_does_a_change_of_settings_before_it) {
-  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 220), times('b', 130) + times('w', 90), 20}};
+  const std::vector<Count> counts{{times('w', 30), times('b', 30)}, {times('w', 220), times('b', 130) + times('w', 90), 520}};
   Played played;
   std::optional<std::uint64_t> from;
   ASSERT_NO_FATAL_FAILURE(played.play(counts, [&](std::size_t count, std::uint64_t pulse) {
@@ -218,7 +237,7 @@ TEST(TrackerCounts, nor_does_a_change_of_settings_before_it) {
 /// The trigger's period is 500 ppm longer than the files say, the most this code allows for: at pulse 1600 the count and this PC's clock are
 /// 0.8 ms apart. The eye goes over, and nobody says that the cameras started on different triggers.
 TEST(TrackerCounts, late_in_a_count_whose_clock_runs_off_too) {
-  const std::vector<Count> counts{{times('w', 40), times('b', 40)}, {times('w', 1700), times('b', 1600) + times('w', 100), 20}};
+  const std::vector<Count> counts{{times('w', 40), times('b', 40)}, {times('w', 1700), times('b', 1600) + times('w', 100), 520}};
   Played played;
   played.ppm = 500;
   ASSERT_NO_FATAL_FAILURE(played.play(counts));
@@ -232,10 +251,10 @@ TEST(TrackerCounts, late_in_a_count_whose_clock_runs_off_too) {
 /// together is seen once 32 images of each have come since.
 TEST(TrackerCounts, one_that_missed_triggers_meanwhile_is_not_called_together) {
   Played played;
-  const std::vector<Count> counts{{times('w', 40), times('b', 40)}, {times('w', 100), times('b', 100), 20}};
+  const std::vector<Count> counts{{times('w', 40), times('b', 40)}, {times('w', 100), times('b', 100), 520}};
   ASSERT_NO_FATAL_FAILURE(played.play(counts));
   for (std::int64_t k = 0; k < 60; ++k) {
-    played.give(0, 'w', static_cast<std::uint64_t>(100 + k), 160 + k), played.give(1, 'w', static_cast<std::uint64_t>(97 + k), 160 + k);
+    played.give(0, 'w', static_cast<std::uint64_t>(100 + k), 660 + k), played.give(1, 'w', static_cast<std::uint64_t>(97 + k), 660 + k);
     ASSERT_NO_FATAL_FAILURE(played.both_have_them());
   }
   ASSERT_NO_FATAL_FAILURE(played.end());
@@ -253,14 +272,16 @@ TEST(TrackerCounts, an_eye_that_is_merely_late_stays_until_its_own_count_falls) 
     const std::vector<Count> old{{times('w', 20), times(seen_before ? 'w' : 'b', 20)}};
     ASSERT_NO_FATAL_FAILURE(played.play(old));
     played.give(0, 'w', 20, 20), played.give(0, 'w', 21, 21);
-    // The new count begins 30 periods after the old one did. The right eye's from 20 on are still on their way.
+    // The new count begins 600 periods after the old one did. The right eye's from 20 on are still on their way.
     played.give(1, seen_before ? 'w' : 'b', 20, 20), played.give(1, 'b', 21, 21), played.give(1, 'b', 22, 22);
-    played.give(0, 'w', 0, 30);
-    ASSERT_NO_FATAL_FAILURE(played.both_have_them());
-    played.give(1, 'w', 23, 23, 14 * kMs);
+    for (std::int64_t k = 0; k < 3; ++k) {
+      played.give(0, 'w', static_cast<std::uint64_t>(k), 600 + k), played.give(1, 'b', static_cast<std::uint64_t>(k), 600 + k);
+      ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+    }
+    played.give(1, 'w', 23, 23, 290 * kMs);
     ASSERT_NO_FATAL_FAILURE(played.both_have_them());
     for (std::int64_t k = 10; k < 40; ++k) {
-      played.give(0, 'w', static_cast<std::uint64_t>(k), 30 + k), played.give(1, 'w', static_cast<std::uint64_t>(k), 30 + k);
+      played.give(0, 'w', static_cast<std::uint64_t>(k), 600 + k), played.give(1, 'w', static_cast<std::uint64_t>(k), 600 + k);
       ASSERT_NO_FATAL_FAILURE(played.both_have_them());
     }
     ASSERT_NO_FATAL_FAILURE(played.end());
@@ -269,6 +290,75 @@ TEST(TrackerCounts, an_eye_that_is_merely_late_stays_until_its_own_count_falls) 
     EXPECT_EQ(last.pulse, 39U);
     EXPECT_EQ(last.left.coarse_mark, Mark::good);
     EXPECT_EQ(last.right.coarse_mark, Mark::good);
+  }
+}
+
+/// One count too high in one eye, and then its count falls: no count began anew. The other eye, whose camera had missed triggers before, stays on its
+/// own pulses until it is believed again, and keeps what it knows of them. Gone over, it would stand so many triggers beside the first for good.
+TEST(TrackerCounts, one_count_too_high_shifts_nobody) {
+  for (const std::int64_t missed : {0, 1, 3}) {
+    Played played;
+    ASSERT_NO_FATAL_FAILURE(played.counted([](std::int64_t place) { return place == 100 ? 5000 : place; },
+                                           [&](std::int64_t place) { return place < 50 ? place : place < 50 + missed ? -1 : place - missed; }));
+    ASSERT_NO_FATAL_FAILURE(played.end());
+    EXPECT_EQ(played.wrong_pairs(), 0U) << missed;
+    EXPECT_EQ(played.rig->tracker->counts().eyes[1].late, 64U) << missed;
+    EXPECT_EQ(played.rig->tracker->counts().new_runs, 1U) << missed;
+  }
+}
+
+/// The left's count goes back by 2 and stays there: that shifts it against the right for good, and nothing says so but the two clocks. No count
+/// began anew, so the right waits its 64 images, and that is all.
+TEST(TrackerCounts, a_small_slip_that_stays_carries_nobody_over) {
+  Played played;
+  ASSERT_NO_FATAL_FAILURE(played.counted([](std::int64_t place) { return place < 100 ? place : place - 2; }, [](std::int64_t place) { return place; }));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  EXPECT_EQ(played.rig->tracker->counts().eyes[1].late, 64U);
+}
+
+/// Two counts whose beginnings lie nearer than `CountBegan::kLeast`: a slip could look like it, so the eye that did not see it stays, as long as
+/// its own number does not fall. Its images are then missing for a while, and none is in a row of another pulse's.
+TEST(TrackerCounts, nobody_goes_over_to_a_count_that_began_too_soon_after_the_last) {
+  for (const std::int64_t gap : {450, 475}) {
+    Played played;
+    const std::vector<Count> counts{{times('w', 40), times('w', 10) + times('b', 30)}, {times('w', 60), times('b', 20) + times('w', 40), gap}};
+    ASSERT_NO_FATAL_FAILURE(played.play(counts));
+    ASSERT_NO_FATAL_FAILURE(played.end());
+    const bool over = 40 + gap >= static_cast<std::int64_t>(CountBegan::kLeast);
+    EXPECT_EQ(played.messages.back().samples[0].right.coarse_mark == Mark::good, over) << gap;
+    if (over) played.says_the_truth(counts);
+    EXPECT_EQ(played.wrong_pairs(), 0U) << gap;
+  }
+}
+
+/// The right eye's lid is shut in its last images of the old count, and it is back at a higher pulse, open. What was known of the lid is of long ago
+/// (welfare item 3): its first image is good. An eye that is only believed again knows it still.
+TEST(TrackerCounts, the_judge_forgets_with_a_new_count_and_only_then) {
+  const Picture shut(kWide * kHigh, 90);
+  for (const bool anew : {true, false}) {
+    Played played;
+    for (std::int64_t k = 0; k < 40; ++k) {
+      played.give(0, 'w', static_cast<std::uint64_t>(k), k), played.give(1, 'w', static_cast<std::uint64_t>(k), k, 0, k < 35 ? nullptr : &shut);
+      ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+    }
+    ASSERT_EQ(played.messages[38].samples[0].right.coarse_mark, Mark::blink);
+    // Anew, from place 600 on; else the left's count slips by one and stays there.
+    for (std::int64_t k = anew ? 0 : 40; k < 160; ++k) {
+      const std::int64_t place = anew ? 600 + k : k;
+      played.give(0, 'w', static_cast<std::uint64_t>(anew ? k : k - 2), place);
+      // Believed again, the lid opens with the first image that is.
+      const bool shut_still = !anew && k < 40 + 64 + 2;
+      played.give(1, anew && k < 45 ? 'b' : 'w', static_cast<std::uint64_t>(k), place, 0, shut_still ? &shut : nullptr);
+      ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+    }
+    ASSERT_NO_FATAL_FAILURE(played.end());
+    std::optional<Mark> first;
+    for (const live::Message& message : played.messages) {
+      const live::Sample& sample = message.samples[0];
+      if (message.run != played.messages[0].run && sample.pulse >= (anew ? 45U : 106U) && !first) first = sample.right.coarse_mark;
+    }
+    ASSERT_TRUE(first);
+    EXPECT_EQ(*first, anew ? Mark::good : Mark::blink) << anew;
   }
 }
 
@@ -309,28 +399,59 @@ TEST(TrackerCounts, a_pause_in_the_pulses_is_no_new_count) {
 
 // The two pieces alone ----------------------------------------------------------------------------------------------------
 
-/// Two counts, whose beginnings lie 400 ms apart: an image is of the one whose beginning it fits better.
+/// Two counts, whose beginnings lie 1000 ms apart: an image is of the one whose beginning it fits better.
 TEST(TrackerCounts, an_image_is_of_the_count_whose_beginning_its_arrival_fits_better) {
   constexpr double kPeriod = 1e6;
-  constexpr std::int64_t kOld = 7'000 * kMs, kNew = kOld + 400 * kMs;
+  constexpr std::int64_t kOld = 7'000 * kMs, kNew = kOld + 1000 * kMs;
   CountBegan began;
   EXPECT_EQ(began.holds(0, kOld, kPeriod), std::nullopt) << "nothing said yet";
   for (std::uint64_t pulse = 0; pulse < 390; ++pulse) began.image(0, pulse, kOld + static_cast<std::int64_t>(pulse) * kMs, kPeriod);
-  began.image(1, 2, kNew + 2 * kMs, kPeriod);
   const auto late = [&](std::int64_t count_began, std::uint64_t pulse, std::int64_t ns) {
     return began.holds(pulse, count_began + static_cast<std::int64_t>(pulse) * kMs + ns, kPeriod);
   };
+  began.image(1, 2, kNew + 2 * kMs, kPeriod);
+  EXPECT_EQ(late(kNew, 50, 0), std::nullopt) << "one image alone may have a wrong count";
+  began.image(1, 3, kNew + 3 * kMs, kPeriod);
   EXPECT_EQ(late(kNew, 50, 0), 1U);
-  EXPECT_EQ(late(kNew, 50, -199 * kMs), 1U);
+  EXPECT_EQ(late(kNew, 50, -499 * kMs), 1U);
   EXPECT_EQ(late(kNew, 50, 3'600'000 * kMs), 1U) << "a pause is no reason to stay behind";
   EXPECT_EQ(late(kOld, 389, 0), std::nullopt);
-  EXPECT_EQ(late(kOld, 389, 199 * kMs), std::nullopt);
-  EXPECT_EQ(late(kOld, 389, 201 * kMs), 1U);
+  EXPECT_EQ(late(kOld, 389, 499 * kMs), std::nullopt);
+  EXPECT_EQ(late(kOld, 389, 501 * kMs), 1U);
   EXPECT_EQ(began.holds(50, 0, kPeriod), std::nullopt) << "nobody knows when it came";
   EXPECT_EQ(began.holds(std::uint64_t{1} << 63, kNew, kPeriod), std::nullopt);
-  began.image(1, 3, 0, kPeriod);  // nor is anything said by one of whose arrival nobody knows
+  began.image(1, 4, 0, kPeriod);  // nor is anything said by one of whose arrival nobody knows
   EXPECT_EQ(late(kNew, 50, 0), 1U);
-  EXPECT_EQ(late(kOld, 389, 199 * kMs), std::nullopt);
+  EXPECT_EQ(late(kOld, 389, 499 * kMs), std::nullopt);
+}
+
+/// What is no new count: nobody is told to go over, however far from this eye's beginning an image lies.
+TEST(TrackerCounts, a_slip_or_one_wrong_count_says_nothing_to_the_other_eye) {
+  constexpr double kPeriod = 1e6;
+  constexpr std::int64_t kStart = 7'000 * kMs;
+  /// The counts a back end gives, one a period; each that falls has another number.
+  const auto told = [&](const std::function<std::uint64_t(std::int64_t)>& count, const std::function<std::int64_t(std::int64_t)>& place = {}) {
+    CountBegan began;
+    std::uint32_t number = 0;
+    std::size_t times_told = 0;
+    for (std::int64_t k = 0; k < 3000; ++k) {
+      if (k > 0 && count(k) < count(k - 1)) ++number;
+      const std::int64_t at = kStart + (place ? place(k) : k) * kMs;
+      began.image(number, count(k), at, kPeriod);
+      times_told += began.holds(0, at, kPeriod).has_value();
+    }
+    return times_told;
+  };
+  const auto usual = [](std::int64_t k) { return static_cast<std::uint64_t>(k); };
+  EXPECT_EQ(told(usual), 0U);
+  EXPECT_EQ(told([](std::int64_t k) { return static_cast<std::uint64_t>(k < 1000 ? k : k - 1000); }), 1999U) << "and this is one";
+  for (const std::int64_t wrong : {0, 1, 100, 2000}) {
+    EXPECT_EQ(told([&](std::int64_t k) { return static_cast<std::uint64_t>(k == wrong ? 9000 : k); }), 0U) << "too high: " << wrong;
+    EXPECT_EQ(told([&](std::int64_t k) { return static_cast<std::uint64_t>(k == wrong ? 3 : k); }), 0U) << "too low: " << wrong;
+  }
+  EXPECT_EQ(told([](std::int64_t k) { return static_cast<std::uint64_t>(k < 1000 ? k : k - 511); }), 0U);
+  EXPECT_EQ(told([](std::int64_t k) { return static_cast<std::uint64_t>(k < 1000 ? k : k - 2); }, [](std::int64_t k) { return k < 1500 ? k : k + 5000; }), 0U)
+      << "a slip, and later a pause";
 }
 
 TEST(TrackerCounts, a_number_is_not_raised_twice) {

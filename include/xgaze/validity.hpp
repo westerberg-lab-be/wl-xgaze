@@ -50,6 +50,10 @@ class Judge {
   /// it looks at the image of `pulse`.
   bool p1_held(std::uint64_t pulse) const noexcept { return started_ && good_ && pulse == pulse_ + 1; }
 
+  /// The next picture is of a count that began anew, though its pulse may not say so: nothing is known of the eye. `judge` sees a pulse that does
+  /// not rise by itself.
+  void start_over() noexcept { forget(), started_ = false; }
+
   /// Other limits from the next picture on. What it knows of the lids and of the last good places stays. They must be
   /// limits a `Judge` was made with, or could have been: nothing is checked here.
   void change(const Limits& limits) noexcept { limits_ = limits; }

@@ -354,12 +354,17 @@ starts (`camera_ns`), wherever that step lies within a quarter of a period of a 
   that many; a longer pause is placed as the bullet on 250 periods says, by this PC's arrivals as a rule, and so the same. A reader that needs the triggers sent reads `box_pulse` (below), once a box is built.
 - **The first image of each eye in a count takes the back end's count**, so a trigger one camera missed before its first image is not seen.
   That moment has its own line already: `run`, "the recording began" or "the pulse count started over".
-- **An eye that had no whole image as the count started over** goes over to the new count with its first whole image after. Its own numbers need not have fallen,
-  so the other eye's say it: in one count, an image's arrival less its `pulse` in periods is the same moment in both eyes. The image is of
-  the new count if that moment lies nearer to the new count's beginning than to the old one's, and takes its back end's count there. Not seen: a count that started
-  over while **neither** eye had a whole image until its own numbers had passed its last one (the silence then reads as missed triggers, in both eyes), and one whose
-  images have no `arrived_ns`. Such an eye's images may lie in rows of the count before, or in none (`no_row`), up to 64 of them or to the count's end. The same holds for an image
-  that is looked at before the other eye's first of the new count is.
+- **An eye that had no whole image as the count started over** can be told only by the other eye that it did, for its own numbers need not have fallen. In one count,
+  an image's arrival less its back end's count in periods is the same moment in both eyes. **It goes over only to a count that surely began anew:** the other eye's
+  first two images of it both put its beginning 512 periods or more after any moment that eye's images gave before (1.02 s at 500/s), and this eye's image lies nearer to
+  that beginning than to the old one. Then it takes its back end's count. After one wrong count, or a slip of a few, nobody goes over: the other eye's images are left out,
+  64 of them, before it is believed again.
+  - **What is then missing or wrong:** where the new count began sooner than that, where **neither** eye had a whole image until its own numbers had passed its last one (the
+    silence then reads as missed triggers, in both eyes), or where images have no `arrived_ns`, an eye's images may lie in rows of the count before, or in none (`no_row`), up
+    to 64 of them or to the count's end. So may those looked at before the other eye's second one of the new count.
+  - **An eye whose camera missed triggers while it was away stands so many rows behind** from its first image on, as after a trigger missed before any eye's first image:
+    its count is all there is. The live samples then lack `in step` once 32 images of each eye have come.
+  - After one count too low in a camera whose clock went on, that eye's `pulse` counts on from the wrong count, and the other's from its own (XY-169).
 - `frame` stays the camera's own number, as its back end gave it, and the video's records carry the row's `pulse`.
 
 **`pulse` is this, with an eye box or without one** (XY-003): the box's own count of the same trigger is `box_pulse`, beside it. Until a box is built, `box_pulse` is 4294967295, "not known", in every

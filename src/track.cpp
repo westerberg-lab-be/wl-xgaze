@@ -428,9 +428,10 @@ void Tracker::Path::receive(Side& side) noexcept {
         starts = side.number.fell(), unwrap = 0, recorded_from = 0, match.start_over();  // its first image says nothing of the clock, even one armed again with it
       }
     }
-    // A count that started over while this eye had no whole image need not have fallen for it: then the other eye's knows (XY-165, count_began.hpp).
+    // A count that started over while this eye had no whole image need not have fallen for it: then the other eye's knows (XY-165,
+    // count_began.hpp). Only of a count that surely began anew: what this eye knows of missed triggers is lost with it.
     bool gone_over = false;
-    if (const std::optional<std::uint32_t> there = other(side).began.holds(header.pulse, header.arrived_ns, period_ns)) {
+    if (const std::optional<std::uint32_t> there = other(side).began.holds(header.pulse + unwrap, header.arrived_ns, period_ns)) {
       if (const std::optional<std::uint32_t> seen = side.number.go_over(*there)) {
         notes.tell(recorder(notes.recording), side.eye);
         starts = *seen, gone_over = true, unwrap = 0, recorded_from = 0, match.start_over();
@@ -449,7 +450,7 @@ void Tracker::Path::receive(Side& side) noexcept {
     }
     header.pulse = pulse;  // an image twice is the first one's
     const std::uint32_t of = side.number.of(starts);  // as the pairing thread tells the recorder
-    if (!same) side.began.image(of, pulse, header.arrived_ns, period_ns);
+    if (!same) side.began.image(of, count, header.arrived_ns, period_ns);
     const AtOnePulse::Place at = AtOnePulse::place(of, header.pulse);
     const std::uint16_t settings = settings_change.pass(at), recording = recording_change.pass(at);
     if (!same) {
@@ -582,6 +583,7 @@ void Tracker::Path::go_over(Side& side, std::uint16_t change) noexcept {
 }
 
 void Tracker::Path::find(Side& side) noexcept {
+  CountOfTheLast count;
   for (;;) {
     const bool last = side.received_all.load(std::memory_order_acquire);  // before looking, so none is missed
     const std::uint32_t settings = side.receiver_at.settings.load(std::memory_order_acquire);
@@ -599,6 +601,8 @@ void Tracker::Path::find(Side& side) noexcept {
     }
     const ImageHeader& header = copy->header;
     go_over(side, copy->settings);
+    // Over to a new count at a higher pulse: what the judge knew is of a time long past, a blink among it (welfare item 3).
+    if (count.anew(copy->start, header.pulse, header.arrived_ns, 1e9 / side.camera->facts().rate_hz)) side.judge.start_over();
     side.finder_at.recording.store(copy->recording, std::memory_order_release);
     Recorder* const to = recorder(copy->recording);
     if (options.before_finding) options.before_finding(header.eye, header.pulse);

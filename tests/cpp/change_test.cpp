@@ -94,12 +94,9 @@ TEST_F(Changing, an_eye_that_is_believed_again_says_nothing_with_old_settings) {
   rig->left->give(1, at += kMs, picture);
   ASSERT_TRUE(comes([&] { return rig->tracker->counts().new_runs == 1; }));
   ASSERT_EQ(rig->tracker->change(blind(8)), 2U);
-  for (std::uint64_t pulse = 4; pulse <= 75; ++pulse) {
-    rig->left->give(pulse - 2, at += kMs, picture);
-    rig->right->give(pulse, at, picture);
-  }
+  for (std::uint64_t pulse = 4; pulse <= 75; ++pulse) give(pulse);
   std::uint64_t pulse = 0, believed = 0;
-  while (pulse < 74 && !HasFailure()) {  // 75 waits for the left eye, whose count is behind
+  while (pulse < 75 && !HasFailure()) {
     const live::Message message = read();
     if (message.settings != 8) continue;
     pulse = message.samples[0].pulse;
@@ -123,7 +120,7 @@ TEST_F(Changing, the_path_asks_for_no_memory_to_go_over_to_a_new_count) {
   };
   for (std::uint64_t pulse = 1; pulse <= 10; ++pulse) one(pulse);
   const std::size_t usual = asked_by(11, 11);
-  at += 20 * kMs;
+  at += 600 * kMs;
   // The right eye's numbers never fall: 11, and then 12 of the count whose 1 to 11 it did not have.
   for (std::uint64_t pulse = 1; pulse <= 11; ++pulse) {
     rig->left->give(pulse, at += kMs, picture);

@@ -67,8 +67,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 
 - **P21. A pulse that both cameras share is still counted twice.** Each camera counts its own images, so one slip of one
   counter looks like a count that started over, and pairing by count then joins nothing. *We:* the first count to fall
-  starts a new run; the other eye goes over to it as soon as the two number alike again, by when their images came (P62). Where they never do, or nobody knows
-  when an image came, it is left out for 64 images, then believed again, which no true restart needs.
+  starts a new run; the other eye is left out for 64 images, then believed again, which no true restart needs. Only to a count that surely began
+  anew does it go over at once (P62).
 - **P22. A clock's error cannot be read off how quickly the answers came.** A cable with one way always 2 ms slower looks as steady as a
   good one, and the offset is 1 ms wrong. *We:* the stated error is what causality alone proves, and is tested with one way slower.
 - **P23. An old answer vouches for a clock that has since been set.** The best of 10 s of answers may be 9 s old. *We:* the error rests
@@ -238,6 +238,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   whole image from before, or back when the new count had passed its last number, saw nothing: its images went to rows of the old count, its silence was read as
   missed triggers, and then the healthy eye said "no image" to the end of the count. If a recording or other settings began meanwhile, its images were dropped before
   the thread that could have believed them again. The tests had only counts that both eyes saw fall (2026-12-27, XY-165). *We:* each eye tells the other since when its count runs, and an image
-  belongs to the count whose beginning its arrival fits better (`src/count_began.hpp`): no tolerance to choose. A fixed one, tried first, was measured from the count's
-  beginning, and the trigger's and this PC's clock drift apart from there by up to 1.8 s in an hour. **What two threads may both raise lies in one word**: the
+  belongs to the count whose beginning its arrival fits better (`src/count_began.hpp`). A tolerance measured from the count's beginning, tried first, does not hold: the
+  trigger's and this PC's clock drift apart from there by up to 1.8 s in an hour. **The first mend went over on too little:** one count too high in one eye, and the other went over
+  to a count that had never begun, forgot the trigger its camera had missed, and stood 1 ms beside the first in 298 of 400 rows, both marked as come. *We:* only a count
+  that began 512 periods or more after the last, by two images, carries anybody over. A missing row is better than a wrong one. **What two threads may both raise lies in one word**: the
   receiving thread's new number and the pairing thread's "believed again", each added alone, could together put an eye a count ahead of everybody.
