@@ -165,8 +165,8 @@ def window(parts: dict) -> list[dict]:
     """For five LEDs, each with its own two resistors: what a resistor or an LED reads (twice HALF), and whether it lights."""
     out = []
     for own in (2.45, 2.50, 2.55, 2.60, 2.65):
-        # as a person seals it: own value read on this board with both currents flowing
-        w = run(deck(parts, Around(led=Led(v10=own), j1="PWL(0 0 12m 0 12.1m 1)"), Seal(low=9.0), 0.16), *USUAL)
+        # as a person seals it: own value read on this board with both currents flowing; the lower limit far up, so that it stays dark (over 5 V its resistor would be negative)
+        w = run(deck(parts, Around(led=Led(v10=own), j1="PWL(0 0 12m 0 12.1m 1)"), Seal(low=4.9), 0.16), *USUAL)
         read = 2 * w["v(half)"][-1]
         seal = Seal(low=read - 0.125, high=read + 0.150)
         for name, around in ([(f"{o} Ohm", Around(ohms=o)) for o in (187, 191, 205, 221)] + [("the LED itself", Around(led=Led(v10=own))), ("the LED, 30 K warmer", Around(led=Led(v10=own, temp=55))),

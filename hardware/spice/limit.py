@@ -91,6 +91,7 @@ def r_over(amps: float) -> float:
 
 
 def r_low(volts: float) -> float:
+    assert volts < 4.95, "no resistor to 0 V gives that from 2.5 V"
     return 10e3 * (volts / 2) / (2.5 - volts / 2)
 
 
