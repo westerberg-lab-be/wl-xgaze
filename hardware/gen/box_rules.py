@@ -16,7 +16,8 @@ LEAST = {"min_clearance": 0.15, "min_track_width": 0.15, "min_copper_edge_cleara
 CLASSES = {
     "ISLAND": (0.2, 0.6, 0.3, r"E[LR]_(CAMGND|ISO5V|RECT|S1|S2|BYP|EXP|EXP_I|EXP_P)", "the eye cameras' side of their isolators"),
     "INPUT": (1.0, 0.8, 0.4, r"24V_(RAW|F|IN|FET|HS|DAMP|LM_DAMP)|0V_RAW|\+24V|\+24V_LM", "up to 6.4 A, in filled areas"),
-    "LAMP": (0.8, 0.8, 0.4, r"LAMP_B\d_(SW24V|OUT24V|R24V|24V)|LED_A|LED_K", "0.98 A held, 1.4 of the eye lamp, 2.3 at the first limit"),
+    "LED": (0.8, 0.8, 0.4, r"LED_A|LED_K", "WELFARE item 2: the eye lamp's pair, 1.4 A; its own class, for what must keep off it"),
+    "LAMP": (0.8, 0.8, 0.4, r"LAMP_B\d_(SW24V|OUT24V|S24V|R24V|24V)", "0.98 A held, 2.3 at the first limit"),
     "MOTOR": (0.6, 0.6, 0.3, r"MOTOR_(24V|M24V)|BRAKE\d|M\d_[AB]\d", "0.5 A a phase, 1.6 at the limit"),
     "CAMERA": (0.5, 0.6, 0.3, r"CAM\d_(F24V|SW24V|24V)", "0.57 A at the limit"),
     "SWITCHED": (0.6, 0.6, 0.3, r"(5V|15V)_SW|24V_[SDB](5|15)|MCU_VREG_LX", "the converters' own, short"),
@@ -66,6 +67,10 @@ DRU = f"""(version 1)
 (rule "clamps themselves"
   (condition "(A.Reference == 'D608' && B.Reference == 'D608') || (A.Reference == 'D613' && B.Reference == 'D613')")
   (constraint clearance (min 0.3mm)))
+# WELFARE item 2: 15 or 24 V on the eye lamp's LED goes round its limiter, about 90 W/m2 and more. 1 mm to every supply, and to what stands at half of one.
+(rule "off the lamp's pair"
+  (condition "A.NetClass == 'LED' && (B.NetClass == 'INPUT' || B.NetClass == 'LAMP' || B.NetClass == 'MOTOR' || B.NetClass == 'CAMERA' || B.NetClass == 'SWITCHED' || B.NetClass == 'SUPPLY' || B.NetName == '24VM_*' || B.NetName == 'E15V_FEED' || B.NetName == 'LEVEL_15V' || B.NetName == '*24V*_LIFT')")
+  (constraint clearance (min 1.0mm)))
 # Lines that carry a voltage as such keep off the converters' switching copper.
 (rule "quiet lines"
   (condition "A.NetClass == 'QUIET' && B.NetClass == 'SWITCHED'")

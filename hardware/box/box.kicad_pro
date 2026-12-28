@@ -48,7 +48,7 @@
       },
       {
         "clearance": 0.15,
-        "name": "LAMP",
+        "name": "LED",
         "priority": 2,
         "track_width": 0.8,
         "via_diameter": 0.8,
@@ -56,8 +56,16 @@
       },
       {
         "clearance": 0.15,
-        "name": "MOTOR",
+        "name": "LAMP",
         "priority": 3,
+        "track_width": 0.8,
+        "via_diameter": 0.8,
+        "via_drill": 0.4
+      },
+      {
+        "clearance": 0.15,
+        "name": "MOTOR",
+        "priority": 4,
         "track_width": 0.6,
         "via_diameter": 0.6,
         "via_drill": 0.3
@@ -65,7 +73,7 @@
       {
         "clearance": 0.15,
         "name": "CAMERA",
-        "priority": 4,
+        "priority": 5,
         "track_width": 0.5,
         "via_diameter": 0.6,
         "via_drill": 0.3
@@ -73,7 +81,7 @@
       {
         "clearance": 0.15,
         "name": "SWITCHED",
-        "priority": 5,
+        "priority": 6,
         "track_width": 0.6,
         "via_diameter": 0.6,
         "via_drill": 0.3
@@ -81,7 +89,7 @@
       {
         "clearance": 0.15,
         "name": "SUPPLY",
-        "priority": 6,
+        "priority": 7,
         "track_width": 0.4,
         "via_diameter": 0.6,
         "via_drill": 0.3
@@ -89,7 +97,7 @@
       {
         "clearance": 0.15,
         "name": "QUIET",
-        "priority": 7,
+        "priority": 8,
         "track_width": 0.2,
         "via_diameter": 0.5,
         "via_drill": 0.2
@@ -410,6 +418,10 @@
       },
       {
         "netclass": "LAMP",
+        "pattern": "LAMP_B1_S24V"
+      },
+      {
+        "netclass": "LAMP",
         "pattern": "LAMP_B1_SW24V"
       },
       {
@@ -426,6 +438,10 @@
       },
       {
         "netclass": "LAMP",
+        "pattern": "LAMP_B2_S24V"
+      },
+      {
+        "netclass": "LAMP",
         "pattern": "LAMP_B2_SW24V"
       },
       {
@@ -433,11 +449,11 @@
         "pattern": "LAMP_E_LEVEL"
       },
       {
-        "netclass": "LAMP",
+        "netclass": "LED",
         "pattern": "LED_A"
       },
       {
-        "netclass": "LAMP",
+        "netclass": "LED",
         "pattern": "LED_K"
       },
       {

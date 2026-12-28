@@ -11,7 +11,7 @@ reset, without power or missing leaves them all off.
 
 from __future__ import annotations
 
-from box_lib import C0402, C0603, R0402, BoxSheet
+from box_lib import C0402, C0603, R0402, REF3433T, SOT23, BoxSheet
 
 TITLE = "mcu"
 FILE = "mcu.kicad_sch"
@@ -34,7 +34,7 @@ GPIO_PIN = {**{i: 77 + i for i in range(4)}, **{i: i - 3 for i in range(4, 8)}, 
             **{i: i - 1 for i in range(12, 16)}, **{i: i for i in range(16, 24)}, **{i: i + 1 for i in range(24, 28)},
             28: 36, 29: 37, 30: 38, 31: 39, 32: 40, **{i: i + 9 for i in range(33, 40)}, 40: 49,
             **{i: i + 11 for i in range(41, 48)}}
-FIXED = {"+3V3": [5, 15, 24, 29, 41, 50, 59, 60, 64, 68, 69, 76], "+1V1": [10, 32, 51, 65], "GND": [62, 81],
+FIXED = {"+3V3": [5, 15, 24, 29, 41, 50, 60, 64, 68, 69, 76], "ADC_3V3": [59], "+1V1": [10, 32, 51, 65], "GND": [62, 81],
          "MCU_XIN": [30], "MCU_XOUT": [31], "SWCLK": [33], "SWDIO": [34], "RUN": [35], "MCU_VREG_AVDD": [61],
          "MCU_VREG_LX": [63], "MCU_QSPI_SS": [75]}
 UNUSED = [66, 67, 70, 71, 72, 73, 74]  # USB, and the lines of the flash inside
@@ -52,8 +52,17 @@ def build(s: BoxSheet) -> None:
     s.bought("MCU_RaspberryPi", "RP2354B", "RP2354B", mcu_nets(),
              "Package_DFN_QFN:QFN-80-1EP_10x10mm_P0.4mm_EP3.4x3.4mm_ThermalVias", "U", "SC1512-A4", "Raspberry Pi",
              ref="U301", note="RP2354B, stepping A4")
-    for _ in range(11):  # each IOVDD, QSPI_IOVDD, USB_OTP_VDD, ADC_AVDD
+    for _ in range(10):  # each IOVDD, QSPI_IOVDD, USB_OTP_VDD
         s.c("100n", "+3V3", "GND", C0402)
+    # WELFARE item 2: every reading of a lamp's current is a share of ADC_AVDD, so that gets a reference of its own (the 3.3 V may be 1 % off).
+    # 47 Ohm and two diodes: were it to pass its 5 V on, 28 mA at most would come in, which the 100 Ohm at the 3.3 V take.
+    s.r("47", "+5V", "ADC_REF_IN", "Resistor_SMD:R_1206_3216Metric")
+    s.c("100n", "ADC_REF_IN", "GND")
+    s.flag("ADC_REF_IN")
+    s.own(REF3433T, {"4": "ADC_REF_IN", "1": None, "3": None, "5": None, "6": "ADC_3V3", "2": "GND"}, "REF3433TIDBVR", "Texas Instruments", ref="U302")
+    s.c("1u", "ADC_3V3", "GND")
+    s.c("100n", "ADC_3V3", "GND", C0402)
+    s.bought("Diode", "BAT54S", "BAT54S", {"1": "GND", "3": "ADC_3V3", "2": "+3V3"}, SOT23, "D", "BAT54SLT1G", "onsemi")
     for _ in range(3):
         s.c("100n", "+1V1", "GND", C0402)
     s.c("4.7u", "+3V3", "GND", WIDE)
@@ -86,4 +95,8 @@ def build(s: BoxSheet) -> None:
         s.tp(net)
     for net in ("LIM_I_LED", "LIM_THR"):  # from a board that may be unplugged
         s.r("100k", net, "GND")
+    # WELFARE item 2: the ADC's input takes a little charge at every conversion, 100k at 500,000 a second by its sheet, and behind 10k that would read up
+    # to 9 % too little. From here it comes without a dip; the program converts each of them 10,000 times a second at most (the plan, Task 25).
+    for net in ("I_LED", "LED_LIMIT_THR", "LEVEL_RB"):
+        s.c("10n C0G", net, "GND")
     s.tp("+1V1")

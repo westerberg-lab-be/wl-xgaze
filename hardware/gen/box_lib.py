@@ -26,7 +26,7 @@ V24 = {"24V_RAW", "24V_F", "24V_IN", "24V_FET", "+24V", "+24V_LM", "24V_HS", "24
 CAMERAS = range(1, 9)
 V24 |= {f"CAM{i}_{n}" for i in CAMERAS for n in ("24V", "F24V")}
 LAMPS = ("B1", "B2")
-V24 |= {f"LAMP_{b}_{n}" for b in LAMPS for n in ("SW24V", "OUT24V", "R24V", "24V")} | {f"CAM{i}_SW24V" for i in CAMERAS} | {"MOTOR_24V", "MOTOR_M24V", "BRAKE1", "BRAKE2"}
+V24 |= {f"LAMP_{b}_{n}" for b in LAMPS for n in ("SW24V", "OUT24V", "S24V", "R24V", "24V")} | {f"CAM{i}_SW24V" for i in CAMERAS} | {"MOTOR_24V", "MOTOR_M24V", "BRAKE1", "BRAKE2"}
 
 R0603 = "Resistor_SMD:R_0603_1608Metric"
 R0402 = "Resistor_SMD:R_0402_1005Metric"
@@ -111,7 +111,12 @@ _TIC_L = ("ERR", "RST_N", "SCL", "SDA", "GND", "TX", "RX", "RC", "5V_OUT", "GND"
 _TIC_R = ("VIN", "GND", "A2", "A1", "B1", "B2")
 TIC = Part("TIC_T500", "U", "wl-xgaze:Pololu_Tic_T500", "Pololu Tic T500, stepper controller board, soldered on its own pins", "Pololu 0J1747 p.3, 0J9773",
            left=tuple(_n(str(i + 1), n, PAS) for i, n in enumerate(_TIC_L)), right=tuple(_n(str(i + 11), n, PAS) for i, n in enumerate(_TIC_R)))
-PARTS = (LVC1G74, LVC1G123, DB25, M12B, TIC, LVC2G17, LVC2G14, hub_lib.HFBR_1414TZ, hub_lib.HFBR_2412TZ, hub_lib.ESD2CAN24, TPS1H200A, LMR36015S, TLV803E, TLV803E_R, ISO7720DW,
+# The limit's board (limit_lib.py) uses both, there REF3425T
+INA299 = Part("INA299", "U", SOT236, "Current-sense amplifier, gain 20, -2 to 80 V at its inputs, reference pin, SOT-23-6", "TI SBOSAK1A p.2",
+              left=(_n("3", "IN+", IN), _n("4", "IN-", IN), _n("5", "REF", IN)), right=(_n("6", "VS", PI), _n("1", "OUT", OUT), _n("2", "GND", PI)))
+REF3433T = Part("REF3433T", "U", SOT236, "Voltage reference, 3.3 V, 0.05 %, 10 mA, SOT-23-6, the T pinout", "TI SBAS804G p.4, figure 5-2",
+                left=(_n("4", "IN", PI), _n("1", "NC", PAS), _n("3", "NC", PAS), _n("5", "NC", PAS)), right=(_n("6", "VOUT", PO), _n("2", "GND", PI)))
+PARTS = (INA299, REF3433T, LVC1G74, LVC1G123, DB25, M12B, TIC, LVC2G17, LVC2G14, hub_lib.HFBR_1414TZ, hub_lib.HFBR_2412TZ, hub_lib.ESD2CAN24, TPS1H200A, LMR36015S, TLV803E, TLV803E_R, ISO7720DW,
          WE_PPTI, CHOKE, M12L, M8, HD26, SWITCH, TN1215)
 
 
@@ -243,12 +248,14 @@ class BoxSheet(hub_common.Sheet):
         super().__init__(project, index, instance_path_prefix)
         self.number = index  # nets are one namespace over all sheets
         self.sch.ref_counters.update({p: 100 * index for p in ("F", "T", "JP", "K")})  # else two sheets would each have an F1
+        if index == 9:  # the lamps' sheet before it has more than a hundred resistors
+            self.sch.ref_counters["R"] = 940
 
     def bought(self, lib: str, sym: str, value: str, nets: dict, footprint: str, prefix: str, mpn: str, maker: str,
                **more) -> str:
         """A part with its number and maker, as PCBWay's turnkey order needs it."""
-        note = more.pop("note", None)
-        props = {"MPN": mpn, "Manufacturer": maker, **({"Note": note} if note else {})}
+        note, tol = more.pop("note", None), more.pop("tol", None)
+        props = {"MPN": mpn, "Manufacturer": maker, **({"Tolerance": tol} if tol else {}), **({"Note": note} if note else {})}
         return self.part(lib, sym, value, nets, footprint, prefix, props, **more)
 
     def own(self, part: Part, nets: dict, mpn: str, maker: str, value: str | None = None, **more) -> str:
@@ -258,7 +265,8 @@ class BoxSheet(hub_common.Sheet):
 
     def r(self, value, a, b, footprint=R0603, props=None, dnp=False):
         tol = (props or {}).get("Tolerance", "1%")
-        p = {"MPN": resistor_mpn(value, footprint, tol), "Manufacturer": "YAGEO", "Tolerance": tol, **(props or {})}
+        mpn = resistor_mpn(value, footprint, tol)
+        p = {"MPN": mpn, "Manufacturer": "Bourns Inc." if mpn.startswith("CRM") else "YAGEO", "Tolerance": tol, **(props or {})}
         return super().r(value, a, b, footprint, p, dnp)
 
     def r01(self, value, a, b):
@@ -398,9 +406,10 @@ class BoxSheet(hub_common.Sheet):
         assert n == {"Micro-Fit": 4, "PicoBlade": 2, "PH": 2, "VH": 4, "MSTB": 4}[family]
         return self.bought("Connector_Generic", f"Conn_01x{n:02d}", value, {str(i + 1): net for i, net in enumerate(nets)}, fp, "J", mpn, maker)
 
-    def from_afar(self, wire: str, inside: str, ohms: str = "10k") -> None:
-        """A wire that a loose strand or another board's fault could put on 15 or 24 V: 10 k, then two diodes to the rails, so 2 mA at most come in. An output of ours: 1 k."""
-        self.r(ohms, wire, inside)
+    def from_afar(self, wire: str, inside: str, ohms: str = "10k", strong: bool = False) -> None:
+        """A wire that a loose strand or another board's fault could put on 15 or 24 V: 10 k, then two diodes to the rails, so 2 mA at most come in. An output of ours: 1 k.
+        `strong`: one of 0.75 W, where 24 V could stand there for good."""
+        self.r(ohms, wire, inside, *(("Resistor_SMD:R_1206_3216Metric", {"MPN": "CRCW12061K00FKEAHP", "Manufacturer": "Vishay Dale"}) if strong else ()))
         self.bought("Diode", "BAT54S", "BAT54S", {"1": "GND", "3": inside, "2": "+3V3"}, SOT23, "D", "BAT54SLT1G", "onsemi")
 
     def dual(self, part: Part, nets: dict, mpn: str) -> str:

@@ -110,6 +110,7 @@ def build(s: BoxSheet) -> None:
               "15": "IN_PGTH", "16": None, "17": "+24V", "18": "+24V", **{str(n): None for n in range(19, 25)}, "25": "GND"},
              "Package_DFN_QFN:Texas_RGE0024H_VQFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias", "U", "TPS26631RGER",
              "Texas Instruments", note="MODE at 0 V: tries again by itself; SHDN open: on")
+    s.c24("1u 50V soft", "+24V", "GND", C0805)  # at its OUT; the bulk stands further off
     # The program's cut of the input, NOT FITTED: the reviewer decides (docs/hardware/parts.md, section 1). Without it the pin is open, and the box is on.
     s.bought("Transistor_FET", "Q_NMOS_GSD", "BSS138", {"1": "IN_CUT", "2": "GND", "3": "IN_SHDN_N"}, "Package_TO_SOT_SMD:SOT-23", "Q", "BSS138", "onsemi",
              dnp=True)
@@ -134,19 +135,20 @@ def build(s: BoxSheet) -> None:
 
     s.note("THE HAND SWITCH (welfare items 2 and 4): the lamps' and the motors' 24 V passes it. Its second contact tells the MCU:",
            "closed = on, so a broken wire reads off. V24_LM_SENSE sees the branch itself: 24 V there while the contact says off",
-           "is a welded switch. Neither can feed power back: 150k and 10k.")
+           "is a welded switch. Neither can feed power back: a pin of 3.3 V pushes 0.3 mA through 10k into a branch that 10k empties.")
     # in this order a strand between two neighbors never puts 24 V on the MCU's line; between 1 and 2 it is a bridged switch, which the program has to refuse
     header(s, 4, "HAND SWITCH", {"1": "24V_HS", "2": "+24V_LM", "3": "GND", "4": "HANDSW_P"})
     # A pinched wire empties 400 uF through the wire's own inductance, and that would end at -3 V; the electronic fuse's output bears -0.3. These 22 mOhm
     # stand between, so it stays above 0. They cost the lamps 75 mV.
-    s.bought("Device", "R", "22m", {"1": "+24V", "2": "24V_HS"}, R2512, "R", "WSL2512R0220FEA", "Vishay Dale")
+    s.bought("Device", "R", "22m", {"1": "+24V", "2": "24V_HS"}, R2512, "R", "WSL2512R0220FEA", "Vishay Dale", tol="1%")
     s.flag("24V_HS")
     s.own(SWITCH, {"1": "24V_HS", "2": "+24V_LM", "3": "HANDSW_P", "4": "GND"}, "S6A", "NKK Switches",
           note="NOT FINAL; on the case, by wires")
     s.r("10k", "+3V3", "HANDSW_P")
     s.from_afar("HANDSW_P", "HANDSW_ON_N")
-    s.r("150k", "+24V_LM", "V24_LM_SENSE")
-    s.r("10k", "V24_LM_SENSE", "GND")
+    # Low in ohms: the ADC's input may draw through as little as 100k, and behind 150k and 10k that read up to 8.6 % too little. Now 1 %. Full scale 33.3 V.
+    s.r01("10k", "+24V_LM", "V24_LM_SENSE")
+    s.r01("1.1k", "V24_LM_SENSE", "GND")
     s.c("100n", "V24_LM_SENSE", "GND")
     s.r("10k", "+24V_LM", "GND")  # empties the branch once the switch is off
     # The wires to the hand switch and back: closing it, or a short that a chip ends, would swing the branch over the 42 V its chips stand.
@@ -179,9 +181,14 @@ def build(s: BoxSheet) -> None:
              "Package_SON:WSON-6-1EP_2x2mm_P0.65mm_EP1x1.6mm_ThermalVias", "U", "TLV76733DRVT", "Texas Instruments")
     s.c("1u", "+5V", "GND")
     s.c("10u", "+3V3", "GND", C0805)
+    # WELFARE items 2 and 4: the regulator can't take current back. What a fault feeds in through the clamps to +3V3 goes here, also while the MCU is in
+    # reset or the 5 V are gone; without it 3 mA for 42 ms from the limit's board would lift +3V3 by volts, and the MCU bears 3.63 V.
+    s.r("100", "+3V3", "GND", "Resistor_SMD:R_1206_3216Metric")
     s.note("The box's 0 V meets the case here and nowhere else (the design of 2026-12-19, 5.2).")
     s.part("Device", "NetTie_2", "0V TO CASE", {"1": "GND", "2": "CHASSIS"}, "NetTie:NetTie-2_SMD_Pad2.0mm", "NT")
     s.part("Mechanical", "MountingHole_Pad", "CASE STUD", {"1": "CHASSIS"}, "MountingHole:MountingHole_3.2mm_M3_Pad_Via", "H")
+    # the lower resistor of the branch's divider open: 2 mA through 10k. Without the pair the pin would stand at 3.9 V; it bears 3.8
+    s.bought("Diode", "BAT54S", "BAT54S", {"1": "GND", "3": "V24_LM_SENSE", "2": "+3V3"}, "Package_TO_SOT_SMD:SOT-23", "D", "BAT54SLT1G", "onsemi")
     s.flag("CHASSIS")
     s.flag("GND")
     for net in ("+24V", "+24V_LM", "+15V", "+5V", "+3V3", "GND"):

@@ -14,51 +14,59 @@ import box_input
 VOLTS = 27.4  # the highest the input lets pass
 
 
-def _highest(henry: float, pair: float, damper: tuple[float, float] | None, rest: float, short: str, ohms: float, ahead: float = 0.0) -> float:
-    extra = f"Rd at d {damper[0]}\nCd d 0 {damper[1]} ic={rest}\n" if damper else ""
+def _highest(henry: float, pair: float, damper: tuple[float, float] | None, rest: float, short: str, ohms: float, ahead: float = 0.0, tracks: box_input.Tracks = box_input.RULE) -> float:
+    extra = f"Rd at d0 {damper[0]}\nLd d0 d {tracks.clamp} ic=0\nCd d 0 {damper[1]} ic={rest}\n" if damper else ""
     text = f"""* a pair of ceramics at a switch chip
 Vs src 0 {VOLTS}
 Rs src a {ohms}
 Ls a b {henry} ic=0
 Rb b at {ahead or 1e-4}
-Cp at c {pair} ic={rest}
+Lc at c0 {tracks.pair} ic=0
+Cp c0 c {pair} ic={rest}
 Rc c 0 10m
+Lp at pin {tracks.to_pin} ic=0
+Cpin pin cp 200p ic={rest}
+Rpin cp 0 1
 {extra}{short}.options reltol=1e-3 method=gear
-.tran 5e-9 5e-5 0 5e-9 uic
+.tran 1e-9 5e-5 0 1e-9 uic
 .end
 """
-    return max(r[1] for r in box_input.run(text, "v(at)"))
+    return max(r[1] for r in box_input.run(text, "v(pin)"))
 
 
-def after_a_short(henry: float, pair: float, most: float, damper: tuple[float, float] | None = None, ohms: float = 0.06, lasts: float = 1e-6, ahead: float = 0.0) -> float:
+def after_a_short(henry: float, pair: float, most: float, damper: tuple[float, float] | None = None, ohms: float = 0.06, lasts: float = 1e-6, ahead: float = 0.0, tracks: box_input.Tracks = box_input.RULE) -> float:
     """The highest voltage at the chip's supply pin when it has ended a dead short right behind it; `ahead` is a resistor before the pin."""
-    gate = f"Vg g 0 PWL(0 0 1e-7 0 1.2e-7 1 {1e-7 + lasts} 1 {1.2e-7 + lasts} 0)\n"
-    return _highest(henry, pair, damper, VOLTS, gate + f"Bs at 0 i=v(g)*{most}*tanh(v(at)/{0.15 * most})\n", ohms, ahead)
+    gate = f"Vg g 0 PWL(0 0 1e-7 0 1.2e-7 1 {1e-7 + lasts} 1 {1e-7 + lasts + tracks.edge} 0)\n"
+    return _highest(henry, pair, damper, VOLTS, gate + f"Bs pin 0 i=v(g)*{most}*tanh(v(pin)/{0.15 * most})\n", ohms, ahead, tracks)
 
 
-def at_the_motors(henry: float, pair: float, most: float = 0.0) -> float:
+def at_the_motors(henry: float, pair: float, most: float = 0.0, tracks: box_input.Tracks = box_input.RULE) -> float:
     """The motors' switch, fed through the relay from the branch behind the hand switch: the relay closing, or a dead short of `most` amperes ended."""
     rest = VOLTS if most else 0.0
-    short = f"Vg g 0 PWL(0 0 1e-7 0 1.2e-7 1 1.1e-6 1 1.12e-6 0)\nBs m 0 i=v(g)*{most}*tanh(v(m)/{0.15 * most})\n" if most else ""
+    short = f"Vg g 0 PWL(0 0 1e-7 0 1.2e-7 1 1.1e-6 1 {1.1e-6 + tracks.edge} 0)\nBs pin 0 i=v(g)*{most}*tanh(v(pin)/{0.15 * most})\n" if most else ""
     text = f"""* relay and motor switch
 Vs src 0 {VOLTS}
 Rs src a 60m
 Ls a lm 0.5u ic=0
-Cl lm cl 3.17u ic={VOLTS}
+Cl lm cl 4.4u ic={VOLTS}
 Rcl cl 0 10m
 Rd lm d 0.51
-Cd d 0 9.5u ic={VOLTS}
+Cd d 0 12.7u ic={VOLTS}
 Lb lm m0 {henry} ic=0
 Rb m0 m 20m
-Cp m c {pair} ic={rest}
+Lc m c0 {tracks.pair} ic=0
+Cp c0 c {pair} ic={rest}
 Rc c 0 10m
+Lp m pin {tracks.to_pin} ic=0
+Cpin pin cp 200p ic={rest}
+Rpin cp 0 1
 {short}.options reltol=1e-3 method=gear
-.tran 5e-9 5e-5 0 5e-9 uic
+.tran 1e-9 5e-5 0 1e-9 uic
 .end
 """
-    return max(r[1] for r in box_input.run(text, "v(m)"))
+    return max(r[1] for r in box_input.run(text, "v(pin)"))
 
 
-def closing(henry: float, pair: float, damper: tuple[float, float] | None = None, ohms: float = 0.06) -> float:
+def closing(henry: float, pair: float, damper: tuple[float, float] | None = None, ohms: float = 0.06, tracks: box_input.Tracks = box_input.RULE) -> float:
     """The highest voltage when a contact closes on the empty pair."""
-    return _highest(henry, pair, damper, 0.0, "", ohms)
+    return _highest(henry, pair, damper, 0.0, "", ohms, 0.0, tracks)

@@ -82,7 +82,7 @@ def test_kicad_finds_nothing_wrong_but_the_missing_tracks(tmp_path) -> None:
     assert found["unconnected_items"], "routed? Then this test and the README say too little"
 
 
-@pytest.mark.parametrize("rule", ["island gap", "under the screws", "quiet lines"])
+@pytest.mark.parametrize("rule", ["island gap", "under the screws", "quiet lines", "off the lamp's pair"])
 def test_the_boards_own_rules_catch_a_planted_fault(tmp_path, rule) -> None:
     text = BOARD.read_text()
     codes = {m[2]: m[1] for m in re.finditer(r'^\t\(net (\d+) "([^"]*)"\)', text, re.M)}
@@ -94,6 +94,11 @@ def test_the_boards_own_rules_catch_a_planted_fault(tmp_path, rule) -> None:
         more = track("EL_CAMGND", 150, 70, 160, 70) + track("GND", 150, 71.5, 160, 71.5)
     elif rule == "under the screws":
         more = track("GND", 0.8, 8.2, 9, 8.2)  # 3.1 mm from the hole's middle
+    elif rule == "off the lamp's pair":  # WELFARE item 2: every kind of net that stands at 15 or 24 V, each 0.9 mm from the LED's plus or minus
+        hot = ["+24V", "+24V_LM", "24V_IN", "24V_B15", "+15V", "E15V_FEED", "E15V_SW", "E15V_LATCH", "LEVEL_15V", "LAMP_B1_SW24V", "LAMP_B2_OUT24V", "LAMP_B1_R24V",
+               "LAMP_B2_24V", "MOTOR_24V", "MOTOR_M24V", "BRAKE1", "M1_A1", "CAM3_F24V", "CAM8_24V", "24VM_1_1", "24V_S15_LIFT"]
+        more = "".join(track(("LED_A", "LED_K")[i % 2], x, y, x + 3, y) + track(net, x, y + 1.1, x + 3, y + 1.1)
+                       for i, net in enumerate(hot) for x, y in [(286 + 5 * (i % 7), 11 + 5 * (i // 7))])  # where the notice is printed: no copper
     else:
         more = track("LEVEL_5V", 220, 50, 230, 50) + track("5V_SW", 220, 50.8, 230, 50.8)
     end = text.rindex("\t(embedded_fonts no)")
@@ -101,7 +106,11 @@ def test_the_boards_own_rules_catch_a_planted_fault(tmp_path, rule) -> None:
     for f in ("box.kicad_pro", "box.kicad_dru"):
         (tmp_path / f).write_text((BOARD.parent / f).read_text())
     subprocess.run(["kicad-cli", "pcb", "drc", "--format", "json", "-o", str(tmp_path / "r.json"), str(tmp_path / "box.kicad_pcb")], check=True, capture_output=True)
-    assert any(f"rule '{rule}'" in v["description"] for v in json.loads((tmp_path / "r.json").read_text())["violations"])
+    found = [v for v in json.loads((tmp_path / "r.json").read_text())["violations"] if f"rule '{rule}'" in v["description"]]
+    assert found
+    if rule == "off the lamp's pair":
+        seen = " ".join(i["description"] for v in found for i in v["items"])
+        assert [net for net in hot if f"[{net}]" not in seen] == []
 
 
 def test_no_part_stands_on_another_or_off_the_board(placed) -> None:
@@ -115,7 +124,7 @@ def test_no_part_stands_on_another_or_off_the_board(placed) -> None:
         assert b[0] >= 0.5 and b[2] <= W - 0.5 and b[1] >= 0.5 and (r in front or b[3] <= H - 0.5), r
         assert not (b[2] > cut[0] - 0.5 and b[1] < cut[3] + 0.5), r
         for x, y in placed.pb.HOLES:
-            assert apart(b, (x, y, x, y)) > 3.2, (r, x, y)
+            assert apart(b, (x, y, x, y)) > 3.9, (r, x, y)  # a washer of 7 mm
 
 
 def test_every_plug_that_leaves_the_case_is_on_the_front_edge(placed) -> None:
@@ -139,10 +148,14 @@ def soft_pairs(p: Placed) -> list[tuple[str, str]]:
 
 
 def test_the_two_ceramics_of_a_pair_stand_at_right_angles(placed) -> None:
-    """One bend of the board is then unlikely to crack both. In the board's file, not only in the table of places."""
+    """One bend of the board is then unlikely to crack both. Right at a chip's pin the loop must be small, so there they may lie side by side, 10 mm from
+    every screw, edge and plug (the test after this one). In the board's file, not only in the table of places."""
     turn = {next(p[2] for p in placed.kids(f, "property") if p[1] == "Reference"): float((placed.kids(f, "at")[0] + ["0"])[3]) for f in placed.kids(placed.tree, "footprint")}
-    for a, b in soft_pairs(placed):
-        assert (turn[a] - turn[b]) % 180 == 90, (a, b)
+    alike = [(a, b) for a, b in soft_pairs(placed) if (turn[a] - turn[b]) % 180 != 90]
+    pins = [(net, x, y) for r, pads in placed.pads.items() if r[0] == "U" for net, x, y in pads if net not in placed.pb.QUIET]
+    for pair in alike:
+        assert min(math.hypot(x - a, y - b) for r in pair for net, x, y in placed.pads[r] for n, a, b in pins if n == net) <= 5, pair
+        assert apart(placed.box[pair[0]], placed.box[pair[1]]) < 6, pair
 
 
 def test_24_v_ceramics_keep_their_distance(placed) -> None:
@@ -200,18 +213,118 @@ def test_the_eight_cameras_channels_are_alike(placed) -> None:
     assert len(lane(1)) >= 14 and all(lane(i) == lane(1) for i in range(2, 9))
 
 
-def test_each_chips_capacitor_stands_beside_it(placed) -> None:
-    """A supply pin's nearest capacitor on the same net: within 6 mm for the converters and the MCU, 9 for the rest."""
-    caps = [(net, x, y) for r, pads in placed.pads.items() if r.startswith("C") and "GND" in placed.n.ends(r) for net, x, y in pads if net != "GND"]
-    far = {}
-    for r, d in placed.n.parts.items():
-        if r[0] != "U" or r not in placed.at or d["mpn"].startswith(("HFBR", "3135", "TPS1H200")):
+#: Every kind of chip on the board: its supply pins by the makers' sheets, each with how far its nearest capacitor may stand, mm from pad to pad.
+#: Written by hand, not taken from box_net.ties(), which the placement follows. 5 at 24 V: hardware/spice and parts.md, section 14.
+SUPPLIES = {  # the switches' OUT needs none; what it feeds has its own
+    "TPS26631RGER": {"5": 5, "17": 5, "18": 5}, "TPS1H200AQDGNRQ1": {"8": 5}, "LMR36015SFBRNXR": {"2": 5, "10": 5, "5": 4},
+    "TPS26600RHFR": {"8": 5, "9": 5, "23": 5, "24": 5}, "TLV76733DRVT": {"4": 6, "6": 6, "1": 6, "2": 6}, "SC1512-A4": dict.fromkeys(
+        ("10", "32", "51", "65", "15", "24", "29", "41", "5", "50", "59", "60", "64", "68", "69", "76", "61"), 5),
+    "SN74LVC8T245PWR": {"1": 6, "23": 6, "24": 6}, "SN74LVC2T45DCUR": {"1": 6, "8": 6}, "SN6505BDBVR": {"2": 6}, "LP2985-50DBVR": {"1": 6, "5": 6},
+    "ISO7720DWR": {"3": 6, "14": 6}, "SN74HC165PWR": {"16": 6}, "REF5050ID": {"2": 6, "6": 6}, "REF3433TIDBVR": {"4": 6, "6": 6}, "INA299A1IDBVR": {"6": 6}, "HFBR-2412TZ": {"2": 8},
+    "SN74LVC1G123DCUR": {"8": 6}, "SN74LVC1G74DCUR": {"8": 6}, "TLV803EA29RDBZR": {"3": 6}, "TLV803EA43DBZR": {"3": 6},
+    "SN74LVC2G17DBVR": {"5": 6}, "SN74LVC2G14DBVR": {"5": 6},
+    **dict.fromkeys(("SN74LVC1G14DBVR", "TLV7041DBVR", "SN74LVC1G08DBVR", "SN74LVC1G86DBVR", "SN74AHCT1G08DBVR", "TLV9061IDBVR", "SN74LVC1G11DBVR",
+                     "SN74LVC1G32DBVR", "SN74LVC1G17DBVR"), {"5": 6}),
+}
+BARE = {"TL431LIBIDBZR", "HFBR-1414TZ", "3135"}  # no supply pin of their own; an LED; a module with its own capacitors
+
+
+def pin(p: Placed, r: str, number: str) -> list[tuple[float, float]]:
+    """Where a chip's pad stands, by its number, from the footprint and the table of places."""
+    x, y, rot = p.at[r]
+    return [p.kp.place_point(x, y, rot, a, b) for a, b, _ in p.kp.footprint_pads(*p.n.parts[r]["fp"].split(":"))[number]]
+
+
+def gap(p: Placed, at: list[tuple[float, float]], r: str, net: str) -> float:
+    return min(math.hypot(x - a, y - b) for a, b in at for n, x, y in p.pads[r] if n == net)
+
+
+def capacitors(p: Placed, net: str) -> list[str]:
+    """What holds a net to 0 V: one capacitor, or two in series; not one behind a resistor."""
+    ground = p.pb.GROUND
+    out = []
+    for c in p.n.on(net):
+        far = next(iter(p.n.ends(c) - {net}), "")
+        if c[0] == "C" and (ground.fullmatch(far) or any(q[0] == "C" and q != c and any(ground.fullmatch(x) for x in p.n.ends(q)) for q in p.n.on(far) if far.startswith("24VM_"))):
+            out.append(c)
+    return out
+
+
+def missing_capacitors(p: Placed) -> dict:
+    late = {}
+    for r, d in p.n.parts.items():
+        if r[0] != "U" or not d["fp"] or d["mpn"] in BARE:
             continue
-        for net, x, y in placed.pads[r]:
-            if net in ("+3V3", "+5V", "+1V1", "+15V") and any(c[0] == net for c in caps):
-                gap = min(math.hypot(x - a, y - b) for n, a, b in caps if n == net)
-                far[(r, net)] = max(far.get((r, net), 0), gap)
-    late = {k: round(v, 1) for k, v in far.items() if v > (6 if placed.n.parts[k[0]]["mpn"].startswith(("SC1512", "LMR")) else 9)}
+        for number, mm in SUPPLIES[d["mpn"]].items():  # a KeyError names a chip nobody has thought about
+            net = p.n.net[(r, number)]
+            near = min((gap(p, pin(p, r, number), c, net) for c in capacitors(p, net)), default=math.inf)
+            if near > mm + 1e-6:
+                late[(r, number, net)] = round(near, 1)
+    return late
+
+
+def test_every_chips_capacitor_stands_at_its_supply_pin(placed) -> None:
+    assert missing_capacitors(placed) == {}
+
+
+def test_that_test_sees_a_capacitor_that_was_moved_away(placed) -> None:
+    """The one before it skipped the pins on 24 V, and every pair in series: it passed while the converters' stood 48 mm off."""
+    import copy
+    for r, number in (("U104", "2"), ("U101", "17"), ("U823", "8"), ("U102", "8")):
+        p = copy.copy(placed)
+        p.pads = dict(placed.pads)
+        for c in capacitors(p, p.n.net[(r, number)]):
+            p.pads[c] = [(net, x + 40, y) for net, x, y in p.pads[c]]
+        assert any(k[0] == r for k in missing_capacitors(p)), r
+
+
+def test_a_converters_loops_are_short(placed) -> None:
+    """TI, SNVSBV9, 12.1: switch to coil, BOOT, VCC and the divider at the chip, and 0 V of the input's capacitor at the chip's 0 V."""
+    for r in [u for u, d in placed.n.parts.items() if d["mpn"] == "LMR36015SFBRNXR"]:
+        for number, mm, kinds in (("12", 6, "L"), ("4", 4, "C"), ("5", 4, "C"), ("7", 6, "RC")):
+            net = placed.n.net[(r, number)]
+            around = [q for q in placed.n.on(net) if q[0] in kinds]
+            assert around and all(gap(placed, pin(placed, r, number), q, net) <= mm for q in around), (r, net)
+        vin = placed.n.net[(r, "2")]
+        for a, g in (("2", "1"), ("10", "11")):  # both sides of the chip
+            first = min(capacitors(placed, vin), key=lambda c: gap(placed, pin(placed, r, a), c, vin))
+            mate = placed.pb.pair_mate(placed.n, first)
+            assert gap(placed, pin(placed, r, a), first, vin) <= 3 and gap(placed, pin(placed, r, g), mate, "GND") <= 4, (r, a)
+
+
+def test_what_sets_a_limit_or_clamps_a_line_stands_where_it_works(placed) -> None:
+    """WELFARE item 2 for the lamps' limiters. The review of 382c328 found ILIM's resistor 11 mm off, plugs' clamps up to 70 and the crystal 13.9."""
+    n, late = placed.n, {}
+
+    def near(r, number, kinds, mm) -> None:
+        net = n.net[(r, number)]
+        for q in n.on(net):
+            if q[0] in kinds and (d := gap(placed, pin(placed, r, number), q, net)) > mm + 1e-6:
+                late[(r, q, net)] = round(d, 1)
+    for r, d in n.parts.items():
+        if d["mpn"] == "TPS26600RHFR":
+            near(r, "19", "R", 5)
+        elif d["mpn"] == "TPS26631RGER":
+            near(r, "10", "R", 5)
+        elif d["mpn"] == "TPS1H200AQDGNRQ1":
+            near(r, "4", "R", 8)
+        elif d["mpn"] == "INA299A1IDBVR":  # the lamp's current: the shunt at the amplifier
+            assert {n.parts[q]["mpn"] for x in "34" for q in n.on(n.net[(r, x)]) if n.net[(r, "3")] in n.ends(q) and n.net[(r, "4")] in n.ends(q) and q != r} == {"WSL2512R1000DEA"}
+            for x in "34":
+                net = n.net[(r, x)]
+                shunt = next(q for q in n.on(net) if n.parts[q]["mpn"] == "WSL2512R1000DEA")
+                if (far := gap(placed, pin(placed, r, x), shunt, net)) > 10 + 1e-6:  # it is 6 mm long itself, so its far end can't be at 5
+                    late[(r, shunt, net)] = round(far, 1)
+        elif d["mpn"] == "SC1512-A4":
+            for net, number in ((net, x) for (q, x), net in n.net.items() if q == r and net in ("I_LAMP_B1", "I_LAMP_B2", "I_LED", "LED_LIMIT_THR", "LEVEL_RB")):
+                near(r, number, "C", 8)  # and its filter's capacitor at the converter
+            near(r, "30", "Y", 8)
+            near(r, "63", "L", 4)
+        elif r[0] == "D" and d["mpn"].startswith(("SMAJ", "ESD2", "5.0SMDJ")):
+            for net in {x for x in n.ends(r) if not placed.pb.GROUND.fullmatch(x) and x != "CHASSIS"}:
+                for j in (q for q in placed.plugs if any(m == net for m, *_ in placed.pads[q])):
+                    if (far := min(gap(placed, [(x, y)], r, net) for m, x, y in placed.pads[j] if m == net)) > 20:
+                        late[(j, r, net)] = round(far, 1)
     assert late == {}
 
 

@@ -23,6 +23,10 @@
 (rule "clamps themselves"
   (condition "(A.Reference == 'D608' && B.Reference == 'D608') || (A.Reference == 'D613' && B.Reference == 'D613')")
   (constraint clearance (min 0.3mm)))
+# WELFARE item 2: 15 or 24 V on the eye lamp's LED goes round its limiter, about 90 W/m2 and more. 1 mm to every supply, and to what stands at half of one.
+(rule "off the lamp's pair"
+  (condition "A.NetClass == 'LED' && (B.NetClass == 'INPUT' || B.NetClass == 'LAMP' || B.NetClass == 'MOTOR' || B.NetClass == 'CAMERA' || B.NetClass == 'SWITCHED' || B.NetClass == 'SUPPLY' || B.NetName == '24VM_*' || B.NetName == 'E15V_FEED' || B.NetName == 'LEVEL_15V' || B.NetName == '*24V*_LIFT')")
+  (constraint clearance (min 1.0mm)))
 # Lines that carry a voltage as such keep off the converters' switching copper.
 (rule "quiet lines"
   (condition "A.NetClass == 'QUIET' && B.NetClass == 'SWITCHED'")

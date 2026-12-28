@@ -31,6 +31,30 @@ class Corner:
     delay: float = 14e-6
 
 
+@dataclass(frozen=True)
+class Tracks:
+    """Copper between a chip's pin, its pair of capacitors and its clamp. 0.8 nH a mm over a plane, 1 nH for each part and its vias, 1 nH for the chip's own pin
+    (rules of thumb, not measured). `edge`: how fast a chip's current ends; TI gives no figure for it. `pin`: what the chip's pin itself holds, 200 pF, assumed."""
+
+    pair_mm: float = 5.0
+    clamp_mm: float = 20.0
+    edge: float = 1e-7
+
+    @property
+    def to_pin(self) -> float:
+        return (0.8 * self.pair_mm + 1) * 1e-9
+
+    pair = 2e-9  # two in series
+
+    @property
+    def clamp(self) -> float:
+        return (0.8 * self.clamp_mm + 2) * 1e-9
+
+
+IDEAL = Tracks(-1.249, -2.499, 2e-8)  # next to no copper: what these scripts took until 28 December
+RULE = Tracks()  # the longest the layout may be (test_box_layout.py)
+
+
 LOW = Corner(1.176, 1.09, 1.176, 1.09)
 TYPICAL = Corner(1.2, 1.122, 1.2, 1.122, 11e-6)
 HIGH = Corner(1.224, 1.15, 1.224, 1.15)
@@ -113,7 +137,7 @@ Bload out 0 I = V(out)/10k + 0.5*(1+tanh(4*(V(out)-18)))*V(out)/{load}
 """
 
 
-def after_a_short(lead: float, volts: float = 27.4, clamp: float = 59.5, ceramic: float = 0.2e-6, damper: float = 3.8e-6, ohm: float = 1.0, plugged: bool = False) -> str:
+def after_a_short(lead: float, volts: float = 27.4, clamp: float = 59.5, ceramic: float = 0.2e-6, damper: float = 3.8e-6, ohm: float = 1.0, plugged: bool = False, tracks: Tracks = RULE) -> str:
     """The input's node when the chip has just opened on a dead short: the lead's current has nowhere to go but the damper and the clamps.
 
     Everything at its worst: the supply just under the cut-off, the clamps' highest breakdown (2 x 29.5 V) at 45 C, the ceramic pair at 60 V, the
@@ -125,17 +149,24 @@ def after_a_short(lead: float, volts: float = 27.4, clamp: float = 59.5, ceramic
     return f"""* interrupted short, or plugged in live
 Vs src 0 {volts}
 Rs src a 60m
-Ls a sys {total} ic={amps}
-Cin sys cin {ceramic} ic={rest}
+Ls a node {total} ic={amps}
+Lp node sys {tracks.to_pin} ic={amps}
+Bpin sys 0 I = {amps}*max(0, 1 - time/{tracks.edge})
+Cpin sys cp 200p ic={rest}
+Rpin cp 0 1
+Lcin node cin0 {tracks.pair} ic=0
+Cin cin0 cin {ceramic} ic={rest}
 Rcin cin 0 20m
-Rd sys d {ohm}
+Rd node d0 {ohm}
+Ld d0 d {tracks.clamp} ic=0
 Cd d 0 {damper} ic={rest}
-Dt1 sys m1 tvs
+Lt node t {tracks.clamp} ic=0
+Dt1 t m1 tvs
 Dt2 0 m1 tvs
 Rt m1 0 1e9
 .model tvs d(is=1e-14 n=1 bv={clamp - 0.7} ibv=1m rs=0.073)
 .options reltol=1e-3 method=gear
-.tran 2e-8 6e-5 0 4e-8 uic
+.tran 1e-9 6e-5 0 1e-9 uic
 .end
 """
 

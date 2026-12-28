@@ -109,7 +109,8 @@ CAM1_FLT_N = 39
 
 # Pins of the package that are no GPIO
 [fixed]
-"+3V3" = [5, 15, 24, 29, 41, 50, 59, 60, 64, 68, 69, 76]
+"+3V3" = [5, 15, 24, 29, 41, 50, 60, 64, 68, 69, 76]
+ADC_3V3 = [59]  # a reference of its own
 "+1V1" = [10, 32, 51, 65]
 "GND" = [62, 81]
 "MCU_XIN" = [30]

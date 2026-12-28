@@ -43,7 +43,7 @@ a reversed input destroys it). What the MCU reads from there comes through 10k a
 
 from __future__ import annotations
 
-from box_lib import C0603, C0805, C1206, LAMPS, M12B, SOT23, R2512, BoxSheet
+from box_lib import C0603, C0805, C1206, INA299, LAMPS, M12B, SOT23, R2512, BoxSheet
 from box_cameras import line
 
 TITLE = "lamps"
@@ -88,10 +88,10 @@ def eye(s: BoxSheet) -> None:
     s.r01("10k", "+3V3", "DRIVER_TEMP")  # warns before the driver's 40 C; an open lead reads as "cold beyond belief"
     s.c("100n", "DRIVER_TEMP", "GND")
     s.plug("DRIVER: WARMTH", "PicoBlade", ("DRIVER_TEMP", "GND"))
-    s.bought("Device", "Thermistor_NTC", "10k", {"1": "DRIVER_TEMP", "2": "GND"}, "", "RT", "NTCALUG03A103G", "Vishay BC Components",
+    s.bought("Device", "Thermistor_NTC", "10k", {"1": "DRIVER_TEMP", "2": "GND"}, "", "RT", "NTCALUG03A103G", "Vishay BC Components", tol="2%",
              note="on the wall beside the lamp's driver, on its own leads")
     # A thyristor on the limit's board may short this branch: 8.2 Ohm hold it to 0.8 to 1.3 A until the fuse opens (within 0.2 s at 1 A), so the 15 V stay up.
-    s.bought("Device", "R", "8.2", {"1": "+15V", "2": "E15V_FEED"}, R2512, "R", "CRCW25128R20JNEGHP", "Vishay Dale", note="pulse-proof, 5 %")
+    s.bought("Device", "R", "8.2", {"1": "+15V", "2": "E15V_FEED"}, R2512, "R", "CRCW25128R20JNEGHP", "Vishay Dale", note="pulse-proof", tol="5%")
     s.bought("Device", "Polyfuse", "120mA 30V", {"1": "E15V_FEED", "2": "E15V_LATCH"}, "Fuse:Fuse_1206_3216Metric", "F", "MF-NSMF012-2", "Bourns Inc.")
     s.plug("LIMIT: POWER", "Micro-Fit", ("E15V_SW", "GND", "GND", "E15V_LATCH"))  # two rows: the two 15 V stand diagonally, 0 V beside each
     s.xh("LIMIT: SIGNALS", ("LIM_CLEAR", "GND", "LIM_FULL", "GND", "LIM_I_LED", "GND", "LIM_THR", "GND",
@@ -156,13 +156,23 @@ def behavior(s: BoxSheet, b: str) -> None:
     s.r("402k", f"{p}_MODE", rtn)
     s.bought("Power_Management", "TPS26600RHF", "TPS26600RHF",
              {**{str(n): None for n in (*range(1, 8), 11, 16, 21)}, "8": f"{p}_SW24V", "9": f"{p}_SW24V", "10": rtn, "12": rtn, "13": f"{p}_MODE", "14": None,
-              "15": rtn, "17": "GND", "18": f"{p}_IMON", "19": f"{p}_ILIM", "20": f"{p}_DVDT", "22": f"{p}_FLT_C", "23": f"{p}_OUT24V", "24": f"{p}_OUT24V", "25": rtn},
+              "15": rtn, "17": "GND", "18": None, "19": f"{p}_ILIM", "20": f"{p}_DVDT", "22": f"{p}_FLT_C", "23": f"{p}_OUT24V", "24": f"{p}_OUT24V", "25": rtn},
              "Package_DFN_QFN:Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm_ThermalVias", "U", "TPS26600RHFR", "Texas Instruments",
              note="Only pin 17 at 0 V. MODE by 402k: holds the limit, and once too hot stays off; UVLO and OVP at RTN: its own 15 V and 33 V. The 1 uF at dVdT sets the start: X7R, 10 % or better")
     s.c24("1u 50V soft", f"{p}_OUT24V", "GND", C0805)
     # A short in the lead swings it under 0 V, and the limiter's output bears -0.3 V: two Schottkys at the plug, 1 Ohm, and two at the chip.
     # Two resistors, so that one can be bridged: 0.4 V more for the lamp (it asks for 21 V), and -0.32 instead of -0.28 V at the chip.
-    s.r("0.51", f"{p}_OUT24V", f"{p}_R24V", R2512)
+    # The lamp's current, to about 2 %: a limit that is lost shows in it (0.81 A at most is right, 0.87 is not). IMON is 9 % off. The shunt is part of the Ohm.
+    shunt = {"MPN": "WSL2512R1000DEA", "Manufacturer": "Vishay Dale", "Tolerance": "0.5%"}
+    s.r("0.1", f"{p}_OUT24V", f"{p}_S24V", R2512, shunt)
+    s.own(INA299, {"3": f"{p}_OUT24V", "4": f"{p}_S24V", "5": "GND", "6": f"{p}_AMP", "1": f"{p}_I", "2": "GND"}, "INA299A1IDBVR", "Texas Instruments")
+    s.r("2.2k", "+5V", f"{p}_AMP", "Resistor_SMD:R_1206_3216Metric")  # 0.65 mA: 3.5 V left, it asks for 2.7. An input shorted through to here feeds 9 mA into the 5 V
+    s.c("100n", f"{p}_AMP", "GND")
+    s.flag(f"{p}_AMP")
+    # Its output shorted to 24 V: 21 mA through the diode, which the 100 Ohm at the 3.3 V take. Not 10 k: the ADC's own input draws (100 k at least)
+    s.from_afar(f"{p}_I", f"I_{p}", "1k", strong=True)
+    s.c("1n C0G", f"I_{p}", "GND")
+    s.r("0.43", f"{p}_S24V", f"{p}_R24V", R2512)
     s.r("0.51", f"{p}_R24V", f"{p}_24V", R2512)
     for net in (f"{p}_OUT24V", f"{p}_24V"):
         s.below(net)
@@ -170,8 +180,6 @@ def behavior(s: BoxSheet, b: str) -> None:
     s.flag(f"{p}_24V")
     s.r("13k", f"{p}_ILIM", rtn, "Resistor_SMD:R_1206_3216Metric")
     s.c("1u", f"{p}_DVDT", rtn)  # sets the slope of the start: X7R, 10 % or better
-    s.r("23.2k", f"{p}_IMON", rtn)  # 78.3 uA/A: 1.7 V at 0.92 A, 2.7 V at 1.5 A
-    s.from_afar(f"{p}_IMON", f"I_{p}")  # RTN goes under 0 V with a reversed supply: 1 mA at most into the MCU's side
     s.r("10k", "+3V3", f"{p}_FLT_C")
     s.from_afar(f"{p}_FLT_C", f"{p}_FLT_N")
     s.tvs("D_Zener", f"{p}_24V", "GND", "SMAJ26A-E3/61")
