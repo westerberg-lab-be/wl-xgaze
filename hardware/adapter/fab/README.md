@@ -1,7 +1,7 @@
 # The eye box's PC adapter: the files for PCBWay
 
 Written by `python3 hardware/gen/gen_adapter_fab.py` from the committed board and schematic; `--check` says whether they are current, and
-`tests/test_adapter_fab.py` holds them to it. **Nothing here has been uploaded, quoted or ordered: that is the lab's to do**, after the review.
+`tests/test_adapter_fab.py` holds them to it. **Nothing here has been uploaded, quoted or ordered: that is the lab's to do**, after the lab head's yes.
 
 | File | What it is |
 |---|---|

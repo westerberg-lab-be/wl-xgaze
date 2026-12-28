@@ -1,7 +1,7 @@
 # The eye box's PC adapter
 
-> **Designed, not built.** Nothing has been ordered or measured. The board is routed and passes its checks. The independent review asked for one change before an order;
-> it is made, and no order goes out before the reviewer has seen it.
+> **Designed, not built.** Nothing has been ordered or measured. The board is routed and passes its checks. An independent review found
+> nothing left to change before an order (2026-12-28). The order itself waits for the lab head's yes.
 
 A small box at the tracker PC. **USB-C goes in, one glass fiber goes to the eye box, one comes back.** It lets the PC talk to the eye box
 without any wire between them. Without a running PC it sends no light, so it can neither command nor reset the box by accident.
@@ -43,7 +43,7 @@ The schematic and the board are those of commit `937b76d` (2026-12-28).
 | Capacitors | soft ends (flexible terminations) all through, the lab's standard since 2026-12-27; but for one of 22 pF, which carries only a signal |
 | Simulated | the light's current, switching, unplugging, wrong and reversed supply with their surges, a dead short inside, the current at plug-in, the USB chip's start |
 | Measured | nothing: no unit exists |
-| Independent review | `f63717f`: one change before an order (the USB chip's start), four text changes or minor points. All are made; **the reviewer's look at the changes is open** |
+| Independent review | done, 2026-12-28. First look at `f63717f`: one change before an order (the USB chip's start) and minor points, all made. Second look at the changes, `f63717f` to `4fdfb20`: **the board may be ordered, nothing must change before.** Only text has changed since |
 
 Open points:
 
