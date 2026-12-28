@@ -69,40 +69,6 @@ def swing(**case) -> tuple[float, float]:
     return max(r[1] for r in rows if r[0] > 5e-8), min(r[1] for r in rows if r[0] > 5e-8)
 
 
-def behind_a_switch(volts: float, henry: float, amps: float, ohm: float = 0.0, clamp: bool = False, schottky: bool = False, let_go: float | None = None) -> tuple[float, float, float]:
-    """A TPS1H200A's output (cameras; the eye lamp's 15 V) with a dead short at the end of its lead: the highest and the lowest voltage at its OUT pin,
-    and the lowest at the plug.
-
-    The chip conducts like 0.15 Ohm up to `amps` for 1 us and opens for good. Its own clamp holds VS to OUT at 65 V, the highest its sheet allows; its body
-    diode leads from OUT to VS. `ohm`: between the pin and the plug, where a SMAJ26A (`clamp`) or a Schottky stands.
-    """
-    gone = 1.2e-6 + let_go if let_go else 1.0
-    text = f"""* switch chip, lead, short
-Vs vs 0 {volts}
-Vg g 0 PWL(0 1 1.1e-6 1 1.12e-6 0)
-Bsw vs out i=v(g)*{amps}*tanh((v(vs)-v(out))/{0.15 * amps})
-Dclamp out vs own
-Cout out 0 100p ic={volts}
-Ro out plug {ohm or 1e-3}
-{"Dz 0 plug tvsr" + chr(10) + "Df 0 plug tvsf" if clamp else ""}
-{"Ds 0 plug low" if schottky else ""}
-Cp plug 0 50p ic={volts}
-Rl plug l1 0.02
-Ll l1 far {henry} ic=0
-Cfar far 0 1n ic={volts}
-Vsh s 0 PWL(0 0 1e-7 0 1.1e-7 1 {gone} 1 {gone + 1e-8} 0)
-Ss far 0 s 0 sw
-Rfar far 0 1k
-.model sw sw(vt=0.5 vh=0.1 ron=5m roff=10meg)
-.model own d(is=1e-13 n=1 bv=64.3 ibv=1m rs=0.02)
-{MODELS}.options reltol=1e-3 method=gear
-.tran 5e-9 6e-5 0 5e-9 uic
-.end
-"""
-    rows = [r for r in box_input.run(text, "v(out)", "v(plug)") if r[0] > 5e-8]
-    return max(r[1] for r in rows), min(r[1] for r in rows), min(r[2] for r in rows)
-
-
 def behind_a_switch(volts: float, henry: float, amps: float, ohm: float = 0.0, clamp: bool = False, schottky: bool = False, let_go: float | None = None) -> tuple[float, float]:
     """A TPS1H200A's output (cameras; the eye lamp's 15 V) with a dead short at the end of its lead: the highest and the lowest voltage at its OUT pin.
 

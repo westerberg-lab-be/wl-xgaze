@@ -14,7 +14,7 @@ The case's hand switch stands ahead of both supplies (sheet power).
 **The eye lamp's level:** a gate that runs from a 5.000 V reference of its own (0.05 %, 3 ppm/K) turns the PWM into 0 or 5 V, so no fault of the program gives more than 5.003 V, whatever the box's 5 V do; two filters of 47 us (3.4 kHz
 each); a follower. PWM at 73 kHz (2048 steps) leaves 0.3 % of ripple, and from full scale it falls under 1 % in 0.35 ms (COMPUTED).
 **The second limit** sits on a sealed board of its own, with the driver's supply and the lamp's current in it. This board gives it 15 V behind way B's switch,
-15 V for its latch, and ten signals, one of them its own check of the LED. A cut wire reads "holding", "hot", "over" and lowers its threshold. Too hot: it opens the driver's supply by itself and
+15 V for its latch, and eight signals, one of them its own check of the LED. A cut wire reads "holding", "hot", "over" and lowers its threshold. Too hot: it opens the driver's supply by itself and
 stays so until a person has confirmed. Over: warns only (the PI, 2026-12-27).
 The lamp's pair comes from that board to a plug beside the plate's signal plug; it joins nothing else here.
 **The 15 V:** the driver takes 15 VA at most (Thorlabs 20947-D02 p.14), 1.0 A. The switch limits at 1.21 A (1.03 to 1.39), under the converter's 1.5 A, so the driver's own
@@ -36,13 +36,15 @@ the lamp's own hold the lamp at its steady level. Ahead of it stands the switch 
 is I(dVdT) x gain / C, whatever the lamp's capacitor is: 4 to 5.5 uA x 23.75 to 25.5 / 1 uF (+-10 %, X7R +-15 % over temperature) = 75 to 183
 V/s, typically 116. So 24 V +-5 % take 0.13 to 0.34 s, typically 0.21, and a lamp's 1330 uF, 1600 at most, draw 0.10 to 0.29 A. The program holds the trigger
 low for 0.5 s after switching on.
+**Too hot, it stays off** (MODE by 402k, TI's Table 1) until its supply has been away: the hand switch, or the program, which must wait for a person.
+**Its RTN is not 0 V.** RTN and the pad stand on copper of their own with all that hangs on them; only GND, pin 17, is on 0 V (TI, 9.3.5.5: joined,
+a reversed input destroys it). What the MCU reads from there comes through 10k and a clamp.
 """
 
 from __future__ import annotations
 
 from box_lib import C0603, C0805, C1206, LAMPS, M12B, SOT23, R2512, BoxSheet
 from box_cameras import line
-from box_power import header
 
 TITLE = "lamps"
 FILE = "lamps.kicad_sch"
@@ -59,9 +61,11 @@ def eye(s: BoxSheet) -> None:
         s.and2(f"GUARDS_OK_{way}", "LOOP_SIG_OK", f"CLR_E{way}")
         s.guard("ALIVE_E", f"CLR_E{way}", f"GUARD_E{way}")
     s.newline()
-    s.bought("Reference_Voltage", "REF5050AD", "REF5050", {"1": None, "2": "+15V", "3": None, "4": "GND", "5": None, "6": "LEVEL_5V", "7": None, "8": None},
+    s.bought("Reference_Voltage", "REF5050AD", "REF5050", {"1": None, "2": "LEVEL_15V", "3": None, "4": "GND", "5": None, "6": "LEVEL_5V", "7": None, "8": None},
              "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "U", "REF5050ID", "Texas Instruments")
-    s.c("1u", "+15V", "GND")
+    s.r("470", "+15V", "LEVEL_15V")  # it bears 18 V: with 1 uF this keeps out what a failed converter brings in the microseconds before the watch has it
+    s.flag("LEVEL_15V")
+    s.c("1u", "LEVEL_15V", "GND")
     s.c("10u", "LEVEL_5V", "GND", C0805)
     s.and2_5v("LAMP_E_LEVEL", "GUARD_EA", "LEVEL_PWM", "LEVEL_5V")
     s.r("4.7k", "LEVEL_PWM", "LEVEL_F1")
@@ -83,18 +87,21 @@ def eye(s: BoxSheet) -> None:
     divider(s, "E15V_SW", "100k", "22k", "E15V_SEEN")
     s.r01("10k", "+3V3", "DRIVER_TEMP")  # warns before the driver's 40 C; an open lead reads as "cold beyond belief"
     s.c("100n", "DRIVER_TEMP", "GND")
-    s.xh("DRIVER: WARMTH", ("DRIVER_TEMP", "GND", None))
+    s.plug("DRIVER: WARMTH", "PicoBlade", ("DRIVER_TEMP", "GND"))
     s.bought("Device", "Thermistor_NTC", "10k", {"1": "DRIVER_TEMP", "2": "GND"}, "", "RT", "NTCALUG03A103G", "Vishay BC Components",
              note="on the wall beside the lamp's driver, on its own leads")
-    s.bought("Device", "Polyfuse", "120mA 30V", {"1": "+15V", "2": "E15V_LATCH"}, "Fuse:Fuse_1206_3216Metric", "F", "MF-NSMF012-2", "Bourns Inc.")
-    s.xh("LIMIT: POWER", ("E15V_SW", "GND", "E15V_LATCH", "GND"))
-    s.xh("LIMIT: SIGNALS", ("I_LED", "LED_LIMIT_THR", "LED_LIMIT_HOLD_N", "LED_LIMIT_HOT_N", "LED_LIMIT_OVER_N", "LED_LIMIT_FULL", "LED_LIMIT_CLEAR",
-                            "LED_OK", "GND", "GND"))
-    s.r("10k", "LED_OK", "GND")  # high: the LED's forward voltage is right. The limit's board holds the lamp dark by itself; this says why
+    # A thyristor on the limit's board may short this branch: 8.2 Ohm hold it to 0.8 to 1.3 A until the fuse opens (within 0.2 s at 1 A), so the 15 V stay up.
+    s.bought("Device", "R", "8.2", {"1": "+15V", "2": "E15V_FEED"}, R2512, "R", "CRCW25128R20JNEGHP", "Vishay Dale", note="pulse-proof, 5 %")
+    s.bought("Device", "Polyfuse", "120mA 30V", {"1": "E15V_FEED", "2": "E15V_LATCH"}, "Fuse:Fuse_1206_3216Metric", "F", "MF-NSMF012-2", "Bourns Inc.")
+    s.plug("LIMIT: POWER", "Micro-Fit", ("E15V_SW", "GND", "GND", "E15V_LATCH"))  # two rows: the two 15 V stand diagonally, 0 V beside each
+    s.xh("LIMIT: SIGNALS", ("LED_LIMIT_CLEAR", "GND", "LED_LIMIT_FULL", "GND", "I_LED", "GND", "LED_LIMIT_THR", "GND",
+                            "LED_LIMIT_OVER_N", "LED_LIMIT_HOLD_N", "LED_OK", "LED_LIMIT_HOT_N"))  # 9 to 12: outputs of the limit's board only
+    # The limit's board drives these four through 2.8k in all; 33k leave 2.9 V of its 3.2, where the register asks for 2.4. No cable reads "no".
+    s.r("33k", "LED_OK", "GND")  # high: the LED's forward voltage is right. The limit's board holds the lamp dark by itself; this says why
     for flag in ("HOLD_N", "HOT_N", "OVER_N"):
-        s.r("10k", f"LED_LIMIT_{flag}", "GND")
-    s.xh("DRIVER: LEVEL", ("LEVEL_OUT", "GND"))
-    header(s, 3, "LAMP'S PAIR", {"1": "LED_A", "2": "LED_K", "3": "CHASSIS"})
+        s.r("33k", f"LED_LIMIT_{flag}", "GND")
+    s.plug("DRIVER: LEVEL", "PH", ("LEVEL_OUT", "GND"))
+    s.plug("LAMP'S PAIR", "MSTB", ("LED_A", "LED_K", "CHASSIS"))
 
 
 def one_shot(s: BoxSheet, b: str) -> None:
@@ -127,6 +134,7 @@ def behavior(s: BoxSheet, b: str) -> None:
     s.and3(f"{p}_STEADY", "GUARD_BS", f"{p}_TRIG", f"{p}_HOLD")
     s.gate("74LVC1G32", {"1": f"{p}_FLASH", "2": f"{p}_HOLD", "3": "GND", "4": f"{p}_WANT", "5": "+3V3"}, "SN74LVC1G32DBVR")
     s.and2("GUARD_BA", f"{p}_ON", f"{p}_ENABLE")
+    s.r("8.2k", f"{p}_ENABLE", "GND")  # the next gate runs from 5 V: without 3.3 V its inputs would float
     s.and2_5v(f"{p}_WANT", f"{p}_ENABLE", f"{p}_5V")
     line(s, f"{p}_5V", f"{p}_LINE", "150")
     s.r("10k", f"{p}_LINE", "GND")
@@ -137,11 +145,15 @@ def behavior(s: BoxSheet, b: str) -> None:
     s.r("8.2k", f"{p}_SW_ON", "GND")
     s.switch("+24V_LM", f"{p}_SW_ON", f"{p}_SW24V", f"{p}_SW_FLT_N", "1k", latch="100n", lifted=True)  # 2.0 A: above any limit that may be set below
     s.c24("1u 50V soft", f"{p}_SW24V", "GND", C0805)  # the limiter asks for 0.1 uF at each side
+    # RTN apart from 0 V: a pinched wire pulls the supply to -10 V, and TI (SLVSDG2G, 9.3.5.5): with the two joined, "permanently damaged".
+    rtn = f"{p}_RTN"
+    s.flag(rtn)
+    s.r("402k", f"{p}_MODE", rtn)
     s.bought("Power_Management", "TPS26600RHF", "TPS26600RHF",
-             {**{str(n): None for n in (*range(1, 8), 11, 16, 21)}, "8": f"{p}_SW24V", "9": f"{p}_SW24V", "10": "GND", "12": "GND", "13": "GND", "14": None,
-              "15": "GND", "17": "GND", "18": f"I_{p}", "19": f"{p}_ILIM", "20": f"{p}_DVDT", "22": f"{p}_FLT_N", "23": f"{p}_OUT24V", "24": f"{p}_OUT24V", "25": "GND"},
+             {**{str(n): None for n in (*range(1, 8), 11, 16, 21)}, "8": f"{p}_SW24V", "9": f"{p}_SW24V", "10": rtn, "12": rtn, "13": f"{p}_MODE", "14": None,
+              "15": rtn, "17": "GND", "18": f"{p}_IMON", "19": f"{p}_ILIM", "20": f"{p}_DVDT", "22": f"{p}_FLT_C", "23": f"{p}_OUT24V", "24": f"{p}_OUT24V", "25": rtn},
              "Package_DFN_QFN:Texas_RHF0024A_VQFN-24-1EP_4x5mm_P0.5mm_EP2.65x3.65mm_ThermalVias", "U", "TPS26600RHFR", "Texas Instruments",
-             note="MODE at 0 V: holds the limit; UVLO and OVP at 0 V: its own 15 V and 33 V. The 1 uF at dVdT sets the start: X7R, 10 % or better")
+             note="Only pin 17 at 0 V. MODE by 402k: holds the limit, and once too hot stays off; UVLO and OVP at RTN: its own 15 V and 33 V. The 1 uF at dVdT sets the start: X7R, 10 % or better")
     s.c24("1u 50V soft", f"{p}_OUT24V", "GND", C0805)
     # A short in the lead swings it under 0 V, and the limiter's output bears -0.3 V: two Schottkys at the plug, 1 Ohm, and two at the chip.
     # Two resistors, so that one can be bridged: 0.4 V more for the lamp (it asks for 21 V), and -0.32 instead of -0.28 V at the chip.
@@ -151,14 +163,16 @@ def behavior(s: BoxSheet, b: str) -> None:
         s.below(net)
         s.below(net)
     s.flag(f"{p}_24V")
-    s.r("13k", f"{p}_ILIM", "GND", "Resistor_SMD:R_1206_3216Metric")
-    s.c("1u", f"{p}_DVDT", "GND")  # sets the slope of the start: X7R, 10 % or better
-    s.r("23.2k", f"I_{p}", "GND")  # 78.3 uA/A: 1.7 V at 0.92 A, 2.7 V at 1.5 A
-    s.r("10k", "+3V3", f"{p}_FLT_N")
+    s.r("13k", f"{p}_ILIM", rtn, "Resistor_SMD:R_1206_3216Metric")
+    s.c("1u", f"{p}_DVDT", rtn)  # sets the slope of the start: X7R, 10 % or better
+    s.r("23.2k", f"{p}_IMON", rtn)  # 78.3 uA/A: 1.7 V at 0.92 A, 2.7 V at 1.5 A
+    s.from_afar(f"{p}_IMON", f"I_{p}")  # RTN goes under 0 V with a reversed supply: 1 mA at most into the MCU's side
+    s.r("10k", "+3V3", f"{p}_FLT_C")
+    s.from_afar(f"{p}_FLT_C", f"{p}_FLT_N")
     s.tvs("D_Zener", f"{p}_24V", "GND", "SMAJ26A-E3/61")
     divider(s, f"{p}_24V", "100k", "15k", f"{p}_SENSE")
     s.gate("74LVC1G17", {"1": None, "2": f"{p}_SENSE", "3": "GND", "4": f"{p}_ON", "5": "+3V3"}, "SN74LVC1G17DBVR")
-    s.xh(f"LAMP {b[1]}", (f"{p}_24V", f"{p}_LINE", "GND", None, "GND"))
+    s.plug(f"LAMP {b[1]}", "VH", (f"{p}_24V", "GND", "GND", f"{p}_LINE"))  # 24 V not beside the line: joined, the lamp would stay lit past way A
     s.own(M12B, {"1": f"{p}_24V", "2": f"{p}_LINE", "3": "GND", "4": None, "5": "GND"}, "54-00354", "Tensility International Corp",
           note="on the case; its leads end in the plug beside")
 

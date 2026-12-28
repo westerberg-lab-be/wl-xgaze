@@ -1,5 +1,7 @@
 # The eye box's main board, first model
 
+> **Being placed anew (2026-12-28): the 24 V capacitors stand too far from their chips here.** Don't take this placement for the one to route.
+
 **First placement: every part has its place, no wire is routed yet.** Nothing has been built or ordered, and the board is still to be reviewed.
 
 ![The board from above, with names at its groups and plugs](eye-box-board-top.png)

@@ -37,6 +37,7 @@ def controller(s: BoxSheet, i: int) -> None:
     five = f"M{i}_5V"
     s.own(TIC, {"1": "MOTOR_ERR", "2": None, "3": f"M{i}_SWF", "4": f"M{i}_SWR", "5": "GND", "6": f"M{i}_TX", "7": f"M{i}_RX", "8": None, "9": five, "10": "GND",
                 "11": "MOTOR_M24V", "12": "GND", "13": f"M{i}_A2", "14": f"M{i}_A1", "15": f"M{i}_B1", "16": f"M{i}_B2"}, "3135", "Pololu Corporation")
+    s.tvs("D_Zener", five, "GND", "SMAJ5.0A-E3/61")  # its own 5 V are gone without the motors' power; what a wire of the plate's plug brings then ends here
     s.r("1k", "MOTOR_LINE", f"M{i}_RX")
     s.r("100k", f"M{i}_TX", "GND")
     for way in "FR":  # 24 V on the wire: 4.7k let 4 mA into the clamp

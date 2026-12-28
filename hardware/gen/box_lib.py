@@ -83,6 +83,8 @@ M8 = Part("M8AS-06PFFR-SF8001", "J", "wl-xgaze:M8AS-06PFFR-SF8001",
 HD26 = Part("181-026-213R561", "J", "Connector_Dsub:DSUB-26-HD_Socket_Horizontal_P2.29x2.54mm_EdgePinOffset8.35mm_Housed_MountingHolesOffset10.89mm",
             "D-sub socket, 26 contacts in three rows, female, right angle, 3 A, 250 V", "NorComp 181-YYY-213RYY1 rev. 18",
             left=tuple(_n(str(i), str(i), PAS) for i in range(1, 14)), right=(*(_n(str(i), str(i), PAS) for i in range(14, 27)), _n("SH", "SHELL", PAS)))
+TN1215 = Part("TN1215-600B", "Q", "Package_TO_SOT_SMD:TO-252-3_TabPin2", "Thyristor, 600 V, 12 A, gate 2-15 mA, holds from 40 mA, DPAK",
+              "ST DocID7475 rev. 11 pp.1-3", left=(_n("2", "A", PAS), _n("3", "G", IN)), right=(_n("1", "K", PAS),))
 SWITCH = Part("S6A_HAND_SWITCH", "SW", "", "Hand switch on the case, two poles, off in the middle or at one side",
               "NOT FINAL: docs/hardware/parts.md", left=(_n("1", "A_IN", PAS), _n("3", "B_IN", PAS)),
               right=(_n("2", "A_ON", PAS), _n("4", "B_ON", PAS)))
@@ -110,7 +112,7 @@ _TIC_R = ("VIN", "GND", "A2", "A1", "B1", "B2")
 TIC = Part("TIC_T500", "U", "wl-xgaze:Pololu_Tic_T500", "Pololu Tic T500, stepper controller board, soldered on its own pins", "Pololu 0J1747 p.3, 0J9773",
            left=tuple(_n(str(i + 1), n, PAS) for i, n in enumerate(_TIC_L)), right=tuple(_n(str(i + 11), n, PAS) for i, n in enumerate(_TIC_R)))
 PARTS = (LVC1G74, LVC1G123, DB25, M12B, TIC, LVC2G17, LVC2G14, hub_lib.HFBR_1414TZ, hub_lib.HFBR_2412TZ, hub_lib.ESD2CAN24, TPS1H200A, LMR36015S, TLV803E, TLV803E_R, ISO7720DW,
-         WE_PPTI, CHOKE, M12L, M8, HD26, SWITCH)
+         WE_PPTI, CHOKE, M12L, M8, HD26, SWITCH, TN1215)
 
 
 def library_text() -> str:
@@ -229,6 +231,8 @@ _COILS = {("10u", "Inductor_SMD:L_Bourns_SRP5030T"): ("SRP5030T-100M", "Bourns I
 
 def resistor_mpn(value: str, footprint: str, tolerance: str = "1%") -> str:
     code = hub_common._r_code(value)
+    if (value, footprint) == ("0.51", R2010):
+        return "CRM2010-FX-R510ELF"  # Yageo's RC series has none this small
     if tolerance == "0.1%":
         return {R0603: "RT0603BRD07{}L"}[footprint].format(code)
     return {R0603: "RC0603FR-07{}L", R0402: "RC0402FR-07{}L", "Resistor_SMD:R_1206_3216Metric": "RC1206FR-07{}L", R2010: "RC2010FK-07{}L", R2512: "CRM2512-FX-{}ELF"}[footprint].format(code.removeprefix("0").ljust(4, "0") if footprint == R2512 else code)  # Bourns writes four signs: 1R00, R510
@@ -323,7 +327,8 @@ class BoxSheet(hub_common.Sheet):
 
     def guard(self, alive: str, ok: str, out: str) -> str:
         """WELFARE. `out` is high only while `ok` is high and `alive` has had a rising edge in the last 25 to 41 ms: 1.0 to 1.1 x 332k x 100n,
-        the capacitor -10/+10 % and 15 % less when hot or cold. What level `alive` rests at makes no difference. 8.2k hold `out` low without 3.3 V."""
+        the capacitor -10/+10 % and 15 % less when hot or cold. What level `alive` rests at makes no difference
+        after that; but `ok` coming up while `alive` is high gives one such pulse too (SCES586E, pin table). 8.2k hold `out` low without 3.3 V."""
         name = out.replace("GUARD_", "G")
         ref = self.own(LVC1G123, {"1": "GND", "2": alive, "3": ok, "4": "GND", "5": out, "6": f"{name}_C", "7": f"{name}_RC", "8": "+3V3"},
                        "SN74LVC1G123DCUR", "Texas Instruments")
@@ -343,19 +348,27 @@ class BoxSheet(hub_common.Sheet):
     def switch(self, vin: str, on: str, out: str, flag_n: str, limit: str, latch: str = "", lifted: bool = False) -> str:
         """TPS1H200A: high-side switch that limits at 2000 / R amperes (+-15 %) and tries again each second; with
         `latch`, a capacitor, it holds for 322 ms per uF, then stays off until its input has been low. Its input has a pull-down inside.
-        `lifted`: where a short can pull the supply under 0 V, TI's network in the ground pin, 1 k beside a diode, and 10 k in both inputs; so the chip bears -36 V."""
+        Both inputs pass 10 k: they bear no more than the chip's own supply (TI p.4), and that may be gone while a gate or the 5 V is there.
+        `lifted`: where a short can pull the supply under 0 V, TI's network in the ground pin too, 1 k beside a diode; so the chip bears -36 V."""
         cl = f"{out}_CL"
-        ground, awake = "GND", "+5V"
+        ground, awake = "GND", f"{out}_AWAKE"
+        self.r("10k", "+5V", awake)
+        if on == "+5V":
+            on = awake
+        else:
+            self.r("10k", on, f"{out}_ASK")
+            on = f"{out}_ASK"
         if lifted:
-            ground, awake = f"{out}_LIFT", f"{out}_AWAKE"
+            ground = f"{out}_LIFT"
             self.r("1k", ground, "GND")
             self.flag(ground)
             self.bought("Device", "D_Schottky", "PMEG6030EP", {"1": "GND", "2": ground}, "Diode_SMD:D_SOD-128", "D", "PMEG6030EP", "Nexperia USA Inc.")
-            self.r("10k", "+5V", awake)
-            self.r("10k", on, f"{out}_ASK")
-            on = f"{out}_ASK"
         ref = self.own(TPS1H200A, {"8": vin, "1": on, "2": awake, "5": f"{out}_RETRY", "4": cl, "7": out, "3": flag_n, "6": ground, "9": ground},
                        "TPS1H200AQDGNRQ1", "Texas Instruments")
+        if vin in ("+24V", "+24V_LM"):  # branches that several chips share: each has a pair of its own at its pin
+            self.c24("1u 50V soft", vin, "GND", C0805)
+        elif vin == "+15V":
+            self.c("1u", vin, "GND")
         self.c(latch, f"{out}_RETRY", ground) if latch else self.r("100k", "+5V", f"{out}_RETRY")
         self.r(limit, cl, ground)
         self.r("10k", "+3V3", flag_n)
@@ -371,6 +384,24 @@ class BoxSheet(hub_common.Sheet):
         n = len(nets)
         return self.bought("Connector_Generic", f"Conn_01x{n:02d}", value, {str(i + 1): net for i, net in enumerate(nets)},
                            f"Connector_JST:JST_XH_B{n}B-XH-A_1x{n:02d}_P2.50mm_Vertical", "J", f"B{n}B-XH-A", "JST")
+
+    def plug(self, value: str, family: str, nets: tuple[str | None, ...]) -> str:
+        """Every lead inside the case has a family of its own, so that none fits another's socket. By the drawings; UNVERIFIED until tried by hand."""
+        n = len(nets)
+        fp, mpn, maker = {
+            "Micro-Fit": ("Connector_Molex:Molex_Micro-Fit_3.0_43045-0412_2x02_P3.00mm_Vertical", "43045-0412", "Molex"),
+            "PicoBlade": ("Connector_Molex:Molex_PicoBlade_53047-0210_1x02_P1.25mm_Vertical", "53047-0210", "Molex"),
+            "PH": ("Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "B2B-PH-K-S", "JST"),
+            "VH": ("Connector_JST:JST_VH_B4P-VH_1x04_P3.96mm_Vertical", "B4P-VH", "JST"),
+            "MSTB": ("Connector_Phoenix_MSTB:PhoenixContact_MSTBA_2,5_3-G-5,08_1x03_P5.08mm_Horizontal", "1757255", "Phoenix Contact"),
+        }[family]
+        assert n == {"Micro-Fit": 4, "PicoBlade": 2, "PH": 2, "VH": 4, "MSTB": 3}[family]
+        return self.bought("Connector_Generic", f"Conn_01x{n:02d}", value, {str(i + 1): net for i, net in enumerate(nets)}, fp, "J", mpn, maker)
+
+    def from_afar(self, wire: str, inside: str) -> None:
+        """A wire that a loose strand could put on 24 V: 10 k, then two diodes to the rails, so 2 mA at most come in."""
+        self.r("10k", wire, inside)
+        self.bought("Diode", "BAT54S", "BAT54S", {"1": "GND", "3": inside, "2": "+3V3"}, SOT23, "D", "BAT54SLT1G", "onsemi")
 
     def dual(self, part: Part, nets: dict, mpn: str) -> str:
         ref = self.own(part, nets, mpn, "Texas Instruments")

@@ -140,8 +140,34 @@ Rt m1 0 1e9
 """
 
 
+FINER = 1  # every run's time steps are divided by this; settled() turns it up
+
+
+def _finer(tran: re.Match) -> str:
+    step, stop, start, most, *rest = tran[1].split()
+    return f".tran {float(step) / FINER} {stop} {start} {float(most) / FINER} {' '.join(rest)}\n"
+
+
+def settled(figure, within: float = 0.5, most: int = 64) -> tuple[tuple[float, ...], int]:
+    """A figure counts only when halving the time step no longer moves it. `figure` runs the simulation and returns peaks in volts; back come the peaks at the
+    finer step and what the model's own step was divided by."""
+    global FINER
+    try:
+        last, FINER = None, 1
+        while FINER <= most:
+            now = figure()
+            now = tuple(now) if isinstance(now, (tuple, list)) else (now,)
+            if last and all(abs(a - b) <= within for a, b in zip(now, last)):
+                return now, FINER
+            last, FINER = now, FINER * 2
+        raise RuntimeError(f"doesn't settle: {last}")
+    finally:
+        FINER = 1
+
+
 def run(text: str, *signals: str) -> list[list[float]]:
     """ngspice in batch mode: a row a time step, time first."""
+    text = re.sub(r"\.tran (.*)\n", _finer, text)
     with tempfile.TemporaryDirectory() as tmp:
         cir, out = Path(tmp) / "b.cir", Path(tmp) / "o.txt"
         body = text.replace(".end\n", f".control\nset wr_singlescale\nset filetype=ascii\nrun\nwrdata {out} "
