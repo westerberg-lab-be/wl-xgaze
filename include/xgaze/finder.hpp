@@ -68,6 +68,10 @@ struct Found {
   /// How bright P1 was, `p1_height`, when it was last believed before this picture, however long ago. A spot without full pixels is held to it.
   double p1_was = kNotFound;
   double p4_was = kNotFound;  ///< and P4, in the last such picture that had one to tell by
+  /// How far P4 lay from P1 when it was last seen, where P1 then was, and how long before this picture that was, ms: 0 if in this one. NaN where it
+  /// was never seen, or that no longer holds. Without a pupil P4 is looked for there.
+  std::array<double, 2> p4_from_p1{kNotFound, kNotFound}, p4_from_p1_at{kNotFound, kNotFound};
+  double p4_from_p1_ms = kNotFound;
   /// The pupil's outline, for the files: how far, in px, the pupil's edge lies from `outline_from` in each direction. Direction k points along
   /// (cos, sin) of k x 360/64 degrees, x to the right and y down. NaN where no edge was found, or where one was found and dropped, because it
   /// is far from those beside it. Bit k of `outline_used` says that the edge in direction k lies on the ellipse above; there are `rays_used`
@@ -98,7 +102,8 @@ class Finder {
   /// choose in the next picture. `held` is `Judge::p1_held`: the last picture's P1 was believed, and is of the image just before this one.
   /// Only then does its place say which of two spots is P1; left out, two that P4 does not tell apart are always refused. `noise_dn`, where
   /// given, is the noise the reflections are judged by, for a picture drawn around kept pixels (`record_again`).
-  Found find(std::span<const std::uint8_t> image, bool held = false, double noise_dn = kNotFound) noexcept;
+  /// `ms` is `Judge::ms_since_last`; left out, only a P4 seen in the very picture before says where P4 is without a pupil.
+  Found find(std::span<const std::uint8_t> image, bool held = false, double noise_dn = kNotFound, double ms = kNotFound) noexcept;
 
   /// Goes on where another finder of this eye stops: its last picture helps to choose in the next. In Python that is
   /// `find`'s `previous`.

@@ -233,3 +233,11 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   gets its line in `beside_format`, and its tests with originals present, compared byte for byte. **Looking once was not enough**: one that changed
   after the first look stopped no removal, so all of them are looked at before each. And a Mac's `._left-0001.json` was taken for a description, which kept `DONE` away: an
   eye's file is known by the beginning of its name too.
+- **P62. "It alone has one" is no proof where the other's was thrown away.** Of two spots alike the one with a P4 was P1. A neighbor 0.2 to 0.3 mm away
+  spoils P1's fit; the fit was then a streak toward the one seen first, and a P4 at rest is none for a streak. So the wrong spot alone had the P4 of both, and
+  a fine value up to 2 degrees off was called good for as long as both were there (simulated eyes, 1 run in 80 at those distances; an independent
+  review, 2026-12-27). *We:* a P4 that lies where another spot's was looked for proves neither, whatever became of the other's search. It is a rule on where
+  things are, not on why something is missing: the reasons change with every fit. Without a traced pupil where they are is not known (P4 was looked for as far
+  from each spot as it last was from the wrong one), so there any two share it. Nor may a place be learned from a P4 that was only a
+  bump of the noise, which is most of what a wrong spot far off is given: with P1 back and the pupil lost, whatever was bright there passed for P4
+  (XY-164). Nor may it be learned from the last image only: one that did not show P4 then ended fine until the pupil was back, so it is kept, for a time in ms. P1 itself can be missing too: with wide spots 0.3 to 0.7 mm apart the light of one was measured as a lid's edge, and the other left out as a spot on a lid. A lid's edge beside another full spot does not take a P4 from the count.

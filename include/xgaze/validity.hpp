@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -49,6 +50,12 @@ class Judge {
   /// Whether the image just before `pulse`, and no older one, gave a good signal, and so a P1 that was believed. For `Finder::find`, before
   /// it looks at the image of `pulse`.
   bool p1_held(std::uint64_t pulse) const noexcept { return started_ && good_ && pulse == pulse_ + 1; }
+
+  /// How long before the image of `pulse` the last one was, ms; NaN if there was none, and without end where the count began anew. For `Finder::find`.
+  double ms_since_last(std::uint64_t pulse) const noexcept {
+    if (!started_) return kNotFound;
+    return pulse > pulse_ ? ms_since(pulse_, pulse) : std::numeric_limits<double>::infinity();
+  }
 
   /// Other limits from the next picture on. What it knows of the lids and of the last good places stays. They must be
   /// limits a `Judge` was made with, or could have been: nothing is checked here.

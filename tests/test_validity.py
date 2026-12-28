@@ -105,6 +105,14 @@ def test_p1_s_place_is_good_for_the_very_next_image_only():
     assert [pulse for pulse in range(20) if judge.p1_held(pulse)] == [4]
 
 
+def test_how_long_ago_the_last_image_was():
+    """`finder.find`'s `ms`. `finder_test.cpp` asks the same of the C++."""
+    judge = Judge(Limits(), 500)
+    assert math.isnan(judge.ms_since_last(3))
+    judge.judge(replace(WELL, p1=NONE), UM, 7)  # any image, good or not
+    assert [judge.ms_since_last(pulse) for pulse in (8, 12, 7, 0)] == [2.0, 10.0, math.inf, math.inf]
+
+
 def test_a_lost_pupil_leaves_fine_alone():
     e = _judge_all([replace(WELL, pupil=NONE, axes_px=NONE, angle_rad=math.nan, lid_upper_mm=math.nan,
                             lid_lower_mm=math.nan)])[0]

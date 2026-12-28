@@ -76,7 +76,7 @@ def judged(pictures, rate_hz: float = 1000.0, alone: bool = False):
     for pulse, picture in enumerate(pictures):
         if alone:
             judge, before = validity.Judge(validity.Limits(), rate_hz), None
-        before = finder.find(picture, UM, finder.Settings(), before, judge.p1_held(pulse))
+        before = finder.find(picture, UM, finder.Settings(), before, judge.p1_held(pulse), judge.ms_since_last(pulse))
         out.append((before, judge.judge(before, UM, pulse)))
     return out
 
@@ -143,7 +143,7 @@ def a1(frames: int = 60) -> dict:
                 (rows, columns), bell = simeyes.spot(light.shape, truth.pupil[0] + 4.7 * px, truth.pupil[1] + 0.4 * px, 32 / UM)
                 light[rows, columns] += 30 * cam.well_e * bell
             picture = simeyes.expose(cam, light, rng)
-            before = finder.find(picture, UM, finder.Settings(), before, judge.p1_held(k))
+            before = finder.find(picture, UM, finder.Settings(), before, judge.p1_held(k), judge.ms_since_last(k))
             judge.judge(before, UM, k)
             if not math.isfinite(before.pupil[0]):
                 lost += 1
