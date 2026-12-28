@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make what lets a person see the limit board: model/eye-lamp-limit.glb (in color), .stl (GitHub shows it), .step (for the case's drawing) and two pictures with names. WELFARE ITEM 2.
+"""Make what lets a person see the limit board: model/eye-lamp-limit.glb (in color), .stl (GitHub shows it), .step (for the case's drawing) two pictures with names and a map of the test points. WELFARE ITEM 2.
 
     python3 hardware/gen/gen_limit_model.py [outdir]      (needs kicad-cli, numpy and Pillow; about a minute)
 
@@ -9,6 +9,8 @@ Always from the committed hardware/limit/limit.kicad_pcb: with a change not comm
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import struct
 import subprocess
 import sys
@@ -84,6 +86,32 @@ def picture(render: Path, out: Path, title: str, above: dict, below: dict, mirro
     page.quantize(256, dither=Image.Dither.FLOYDSTEINBERG).save(out, optimize=True)
 
 
+def points(render: Path, out: Path) -> None:
+    """The bench's map: each test point's number at its place, and what it is in a list below. The board itself has no room for the names."""
+    at = json.loads((BOARD.parent / "places.json").read_text())
+    names = dict(re.findall(r'\(property "Reference" "(TP\d+)"(?:(?!\(property "Reference").)*?\(property "Value" "([^"]*)"', BOARD.read_text(), re.S))
+    refs = sorted(names)
+    assert refs and set(refs) == {r for r in at if r.startswith("TP")}
+    img = Image.open(render).convert("RGBA")
+    img = img.crop(img.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox())
+    wide, side, top, cols = 2200, 80, 130, 6
+    img = img.resize((wide, round(img.height * wide / img.width)), Image.LANCZOS)
+    k, rows = wide / W, -(-len(refs) // cols)
+    up_by = max(0, (img.height - round(H * k)) // 2)
+    page = Image.new("RGB", (wide + 2 * side, top + img.height + 60 + rows * 52 + 30), PAPER)
+    page.paste(img, (side, top), img)
+    d, f = ImageDraw.Draw(page), font(34)
+    d.text((side, 34), "Eye lamp's limit board: test points, from above", font=font(48), fill=INK)
+    for i, ref in enumerate(refs):
+        x, y = side + at[ref][0] * k, top + up_by + at[ref][1] * k
+        d.ellipse((x - 21, y - 21, x + 21, y + 21), fill=PAPER, outline=TEAL, width=4)
+        d.text((x, y), str(i + 1), font=font(26), fill=INK, anchor="mm")
+        cx, cy = side + (i // rows) * (wide / cols), top + img.height + 60 + (i % rows) * 52
+        d.text((cx + 40, cy), str(i + 1), font=f, fill=TEAL, anchor="ra")
+        d.text((cx + 58, cy), names[ref], font=f, fill=INK)
+    page.quantize(256, dither=Image.Dither.FLOYDSTEINBERG).save(out, optimize=True)
+
+
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "model"
     if subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", str(BOARD)]).returncode:
@@ -98,6 +126,8 @@ def main() -> int:
             raw = Path(tmp) / f"{side}.png"
             kicad("render", "--side", side, "--background", "transparent", "--quality", "basic", "-w", "3400", "-h", "1500", "--zoom", "1.0", "-o", str(raw))
             picture(raw, out / f"{NAME}-{side}.png", title, above, below, side == "bottom")
+            if side == "top":
+                points(raw, out / f"{NAME}-test-points.png")
     print(f"{n} triangles;", ", ".join(f"{p.name} {p.stat().st_size / 1e6:.1f} MB" for p in sorted(out.glob(NAME + '*'))))
     return 0
 

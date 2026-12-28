@@ -43,6 +43,16 @@ The gray SP400 pads of the same maker are out: 1.13 °C·in²/W, about 5 K/W her
 4. Set the clip on the plastic body and tighten its screw. Look: at least 2 mm from the clip to the tab, and the clip doesn't touch the sensor.
 5. Measure: more than 1 MΩ from the tab to the case.
 6. **Now** solder Q101's three legs, then the sensor's two wires.
-7. Bench, before any animal: warm the tab to over 105 °C. The lamp goes dark, and stays dark when it is cold again. With one sensor wire lifted: dark. With the clip loose and the driver at full: dark before the transistor is harmed. **Then replace the Vishay sensor**, whose sheet allows 105 °C at most, and measure step 2 again.
+7. **Is Q101 really soldered?** No supply, all plugs off. Look at each joint from both sides, then measure from **the leg itself, above the board**, to its test point ([map](../../model/eye-lamp-limit-test-points.png)); under 1 Ω each:
+
+   | Leg, from the left, plugs in front | Test point | If this joint is open |
+   |---|---|---|
+   | 1, gate | GATE | **The gate floats: the lamp may be dark, or lit with no limit.** The resistor that holds it at 0 V sits on the board's side of the joint. Only the self-test before each lighting would tell |
+   | 2, middle, drain (also the tab) | BRIDGE A | dark; and the heat switch on the board no longer feels the transistor |
+   | 3, source | BRIDGE B | dark |
+
+   Then more than 1 MΩ from GATE to BRIDGE A and to the case.
+8. First light into a meter or a dark box, **no animal in the booth**: the self-test must read as [limit-board.md](limit-board.md) says for this seal. That proves gate, limiter and measurement together. Without that reading the lamp isn't used.
+9. Bench, before any animal: warm the tab to over 105 °C. The lamp goes dark, and stays dark when it is cold again. With one sensor wire lifted: dark. With the clip loose and the driver at full: dark before the transistor is harmed. **Then replace the Vishay sensor**, whose sheet allows 105 °C at most, and do steps 2 and 7 again.
 
 **Every year:** look at the clip, pad and sensor, and repeat the warm test. Clip and sensor must be within reach for that, or the seal is broken, renewed and noted.
