@@ -366,11 +366,13 @@ def test_the_self_tests_limits_tell_a_dead_limiter_from_a_sound_one() -> None:
 
 def test_every_part_number_fits_its_value(limit) -> None:
     """Value, tolerance, size, voltage and maker, read out of the number itself (part_numbers.py)."""
+    from limit_net import Net as Full
     from part_numbers import faults
 
-    assert faults(limit.parts) == []
+    parts = Full.read().parts  # with every field
+    assert faults(parts) == []
     r = one(limit, value="8.66k")
-    wrong = {**limit.parts, r: {**limit.parts[r], "mpn": limit.parts[one(limit, value="26.1k")]["mpn"]}}
+    wrong = {**parts, r: {**parts[r], "mpn": limit.parts[one(limit, value="26.1k")]["mpn"]}}
     assert any(f.startswith(f"{r} 8.66k") and "the number says 2.61e+04" in f for f in faults(wrong))
 
 
