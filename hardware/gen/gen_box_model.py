@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[2]
 BOARD = ROOT / "hardware/box/box.kicad_pcb"
 W, H = 430.0, 100.0
-STATE = "First placement, not routed yet"
+STATE = "Placed, not routed yet"
 PAPER, INK, GRAY, TEAL = "#FAF8F3", "#16202E", "#55606F", "#0A6E6B"
 #: name -> the point on the board, mm
 BACK = {"Fuse and electronic fuse": (30, 50), "Supplies": (48, 24), "Three motor controllers": (100, 18), "To the eye lamp's limit board": (180, 7), "Lamps' guards and limits": (176, 25),
