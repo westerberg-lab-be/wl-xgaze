@@ -153,8 +153,23 @@ A test compares J1 and J2 with the main board's drawing, contact by contact.
 | **Read** from the makers' sheets | every part's limits ([limit-parts.md](limit-parts.md)) |
 | **Calculated** | limit's drift: at most 0.64 % over ±35 °C from sealing; self-test's limits; thresholds of both sensors |
 | **Simulated**, our own models | everything in the tables above; the LED driver is our guess, since Thorlabs publishes no circuit |
-| **Checked by a second person's model**, written apart from ours | the limiter as a control loop, its peaks, the sensor's circuit |
+| **Checked by an independent review's own model**, written apart from ours | the limiter as a control loop, its peaks, the sensor's circuit |
 | **Not proven at all** | any real part; the light per ampere; the LED's voltage, and so whether the check can tell it from an M940L3; what a peak of microseconds means for an eye; how fast the glued sensor is; the clip's fit; whether the driver ties the LED's minus to 0 V |
+
+## Ordering, when the lab head says so
+
+Nothing is ordered. The files are in [`hardware/limit/fab/`](../../hardware/limit/fab), made from the committed board by `hardware/gen/gen_limit_fab.py`, which refuses a board with an error or an open connection.
+
+| At PCBWay | Choose |
+|---|---|
+| Boards | 5, of which 1 assembled; 130 × 46 mm, **4 layers**, 1.6 mm, FR-4 |
+| Copper | 1 oz outside, 0.5 oz inside or more; the lamp's ways were judged for that (ESTIMATE) |
+| Smallest track, gap, hole | 0.15 mm, 0.15 mm, 0.2 mm |
+| Files | `limit-gerber.zip`, `limit-bom-pcbway.csv`, `limit-cpl-pcbway.csv` |
+| Substitutes | **none**: the parts' own limits are part of the protection |
+| Left out by the assembler | `limit-by-hand.csv`: Q101, its sensor TH1, the resistor R129 on its legs, and the seven resistors chosen at sealing. The lab buys these |
+
+Ask to be shown any part they can't get, before they build.
 
 ## Complete, and not
 
