@@ -88,12 +88,12 @@ def build() -> tuple[hub_common.Sheet, dict[str, Placed]]:
         {"1": "VBUS", "2": "VBUS", "3": "VBUS", "4": None, "5": "OVP", "6": "RTN", "7": None, "8": "RTN", "9": "GND",
          "10": None, "11": "FUSE_ILIM", "12": "FUSE_DVDT", "13": None, "14": None, "15": "VSAFE", "16": "VSAFE",
          "17": "RTN"},
-        "Package_SO:HTSSOP-16-1EP_4.4x5mm_P0.65mm_EP3.4x5mm_Mask3x3mm_ThermalVias", "U", "TPS26600PWPR", TI)
+        "Package_SO:HTSSOP-16-1EP_4.4x5mm_P0.65mm_EP3.4x5mm_Mask3x3mm_ThermalVias", "U", "TPS26600PWPT", TI)
     r("ovp_top", "49.9k", "VBUS", "OVP_MID", "RC0603FR-0749K9L")
     r("ovp_mid", "49.9k", "OVP_MID", "OVP", "RC0603FR-0749K9L")
     r("ovp_low", "24.9k", "OVP", "RTN", "RC0603FR-0724K9L")
     add("ovp_clamp", "Device", "D_Zener", "7.5V", {"1": "OVP_MID", "2": "RTN"}, "Diode_SMD:D_SOD-123", "D",
-        "BZT52C7V5-7-F", DIODES)
+        "BZT52C7V5Q-7-F", DIODES)
     r("ilim", "47k", "FUSE_ILIM", "RTN", "RC0603FR-0747KL")
     c("dvdt", "100n", "FUSE_DVDT", C100N, b="RTN")
 
@@ -110,14 +110,14 @@ def build() -> tuple[hub_common.Sheet, dict[str, Placed]]:
         "Package_SON:Texas_DRC0010J_ThermalVias", "U", "TPS63000DRCR", TI)
     add("buck_l", "Device", "L", "2.2u", {"1": "BUCK_L1", "2": "BUCK_L2"}, f"{LIB}:L_Bourns_SRP3212A", "L",
         "SRP3212A-2R2M", "Bourns")
-    r("en_wait", "100k", "VSAFE", "BUCK_EN", "RC0603FR-07100KL")
+    r("en_wait", "100k", "VSAFE", "BUCK_EN", "AC0603FR-07100KL")
     c1u("en_hold", "BUCK_EN")
-    add("pre_d", "Device", "D", "1N4148W", {"1": "PRE", "2": "VSAFE"}, "Diode_SMD:D_SOD-123", "D", "1N4148W-7-F", DIODES)
+    add("pre_d", "Device", "D", "1N4148W", {"1": "PRE", "2": "VSAFE"}, "Diode_SMD:D_SOD-123", "D", "1N4148W-E3-18", "Vishay General Semiconductor")
     r("pre_r", "10 0.25W", "PRE", "+5V", "RC1206FR-0710RL", fp="Resistor_SMD:R_1206_3216Metric")
-    r("vina", "100", "VSAFE", "BUCK_VINA", "RC0603FR-07100RL")
+    r("vina", "100", "VSAFE", "BUCK_VINA", "AC0603FR-07100RL")
     c("vina_100n", "100n", "BUCK_VINA", C100N)
     r("fb_top", "90.9k 0.1%", "+5V", "BUCK_FB", "ERA-3AEB9092V", "Panasonic Electronic Components")
-    r("fb_low", "10k 0.1%", "BUCK_FB", "GND", "ERA-3AEB103V", "Panasonic Electronic Components")
+    r("fb_low", "10k 0.1%", "BUCK_FB", "GND", "RG1608P-103-B-T5", "Susumu")
     c("fb_ff", "22p", "+5V", "C0603C220J5GACTU", b="BUCK_FB", maker="KEMET")
     c10u("out_a", "+5V")
     c10u("out_b", "+5V")
@@ -136,7 +136,7 @@ def build() -> tuple[hub_common.Sheet, dict[str, Placed]]:
     c("vdd_100n", "100n", "+3V3", C100N)
     c1u("vio_1u", "+3V3")
     c("vpp", "4.7u 25V", "BRIDGE_VPP", C4U7, fp=C0805)
-    r("rst", "4.7k", "+3V3", "BRIDGE_RST", "RC0603FR-074K7L")
+    r("rst", "10k", "+3V3", "BRIDGE_RST", "RC0603FR-0710KL")
     r("sci_rxd", "10k", "+3V3", "SCI_RXD", "RC0603FR-0710KL")
     r("txd_up", "10k", "+3V3", "TXD", "RC0603FR-0710KL")
     r("awake_down", "4.7k", "AWAKE", "GND", "RC0603FR-074K7L")
@@ -146,7 +146,7 @@ def build() -> tuple[hub_common.Sheet, dict[str, Placed]]:
     c1u("sw_in", "+5V")
     add("switch", LIB, "TPS22919DCK", "TPS22919DCK",
         {"1": "+5V", "2": "GND", "3": "AWAKE", "4": None, "5": "+5V_SW", "6": "+5V_SW"},
-        "Package_TO_SOT_SMD:SOT-363_SC-70-6", "U", "TPS22919DCKR", TI)
+        "Package_TO_SOT_SMD:SOT-363_SC-70-6", "U", "TPS22919DCKT", TI)
 
     # -- fiber out ------------------------------------------------------------------------------------
     s.note("6  Fiber out: light only while TXD is low AND AWAKE is high (the gate's C low passes B). "
@@ -160,7 +160,7 @@ def build() -> tuple[hub_common.Sheet, dict[str, Placed]]:
     r("light_down", "4.7k", "LIGHT", "GND", "RC0603FR-074K7L")
     add("fet", LIB, "AO3400A", "AO3400A", {"1": "LIGHT", "2": "GND", "3": "TX_K"}, "Package_TO_SOT_SMD:SOT-23", "Q",
         "AO3400A", "Alpha & Omega Semiconductor")
-    r("tx_r", "43 0.75W", "+5V_SW", "TX_A", "RC2010FK-0743RL", fp="Resistor_SMD:R_2010_5025Metric")
+    r("tx_r", "43 0.75W", "+5V_SW", "TX_A", "AC2010FK-0743RL", fp="Resistor_SMD:R_2010_5025Metric")
     add("tx", LIB, "HFBR-1414TZ", "HFBR-1414TZ",
         {"1": None, "2": "TX_A", "3": "TX_K", "4": None, "5": None, "6": "TX_A", "7": "TX_A", "8": None},
         f"{LIB}:HFBR_ST", "U", "HFBR-1414TZ", BROADCOM)
@@ -177,24 +177,37 @@ def build() -> tuple[hub_common.Sheet, dict[str, Placed]]:
     r("rx_up", "1.5k", "+3V3", "RX_OC", "RC0603FR-071K5L")
     add("buffer", "74xGxx", "74LVC1G17", "SN74LVC1G17",
         {"1": None, "2": "RX_OC", "3": "GND", "4": "RXD", "5": "+3V3"}, "Package_TO_SOT_SMD:SOT-23-5", "U",
-        "SN74LVC1G17DBVR", TI)
+        "SN74LVC1G17DBVT", TI)
     c("buffer_100n", "100n", "+3V3", C100N)
 
     # -- lights ---------------------------------------------------------------------------------------
     s.note("8  Lights: READY (USB has set it up), TO BOX (light goes out), FROM BOX (light comes in).")
     LEDFP = "LED_SMD:LED_Kingbright_APA1606_1.6x0.6mm_Horizontal"
     # each resistor stands at the signal, not at the light, so that no fast edge runs the board's length
-    for role, up, mid, low, ohms, mpn in (("ready", "+5V_SW", "LED_READY", "GND", "1k", "APA1606CGCK"),
+    for role, up, mid, low, ohms, mpn in (("ready", "+5V_SW", "LED_READY", "GND", "1k", "APA1606ZGCK"),
                                           ("to_box", "+5V_SW", "LED_TO", "TX_K", "1k", "APA1606SYCK"),
                                           ("from_box", "+3V3", "LED_FROM", "RXD", "470", "APA1606SYCK")):
         add(f"{role}_led", "Device", "LED", role.replace("_", " ").upper(), {"1": mid, "2": up}, LEDFP, "D", mpn, KINGBRIGHT)
         r(f"{role}_r", ohms, mid, low, "RC0603FR-071KL" if ohms == "1k" else "RC0603FR-07470RL")
 
+    # -- the bridge's start -----------------------------------------------------------------------------
+    # last of the sheet, so that no other part's number moved when the review of 2026-12-28 asked for it
+    s.note("9  The bridge's start: its supply rises in 2 to 4 ms, and its sheet asks for 1 ms at most. So U109 holds it in reset "
+           "until 3.3 V has stood above 2.9 V for 130 ms or more, also after a quick unplug and plug.")
+    add("sup", LIB, "TLV803E_R", "TLV803EA29R", {"1": "BRIDGE_RST", "2": "GND", "3": "+3V3"}, "Package_TO_SOT_SMD:SOT-23", "U",
+        "TLV803EA29RDBZR", TI)
+    c1u("sup_1u", "+3V3")
+
+    s.note("    A dead short inside the board: the fuse lets go in 0.25 us, and its output would swing far below ground. "
+           "A Schottky catches most of that (TI SLVSDG2G, 11.1).")
+    add("catch_fuse", "Device", "D_Schottky", "B340A", {"1": "VSAFE", "2": "GND"}, "Diode_SMD:D_SMA", "D", "B340A-13-F", DIODES)
+
     # -- test pads ------------------------------------------------------------------------------------
-    s.note("9  Test pads for the bring-up list (docs/hardware/adapter-bring-up.md).")
+    s.note("10  Test pads for the bring-up list (docs/hardware/adapter-bring-up.md).")
     for role, net in (("tp_vbus", "VBUS"), ("tp_vsafe", "VSAFE"), ("tp_5v", "+5V"), ("tp_3v3", "+3V3"),
                       ("tp_sw", "+5V_SW"), ("tp_awake", "AWAKE"), ("tp_txd", "TXD"), ("tp_light", "LIGHT"),
-                      ("tp_txk", "TX_K"), ("tp_rxoc", "RX_OC"), ("tp_rxd", "RXD"), ("tp_gnd1", "GND"), ("tp_gnd2", "GND")):
+                      ("tp_txk", "TX_K"), ("tp_rxoc", "RX_OC"), ("tp_rxd", "RXD"), ("tp_gnd1", "GND"), ("tp_gnd2", "GND"),
+                      ("tp_rst", "BRIDGE_RST")):
         add(role, "Connector", "TestPoint", net, {"1": net}, "TestPoint:TestPoint_Pad_D1.5mm", "TP", "", "")
 
     s.newline()

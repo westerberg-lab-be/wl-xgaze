@@ -32,6 +32,8 @@ Written by `python3 hardware/gen/gen_adapter_fab.py` from the committed board an
 - U103 (CP2105) arrives unprogrammed and stays so. No function test.
 - The socket J101 stands at the left edge and the lights D106, D107 and D108 shine over it. The fiber ports U106 and U107 reach about 15 mm over the right edge. **Rails on the long edges only.**
 - U106 and U107 are soldered from below, standing flat on the board; no wash into their ports: leave the caps on.
+- **Before anything is soldered, PCBWay sends its placement picture and the lab approves it.** Look at pin 1 of U101 to U105, U108 and U109, at Q101, and at the bands or marks of D104 to D109.
+- **U109 is a TLV803EA29R**: without the R its pins 1 and 2 are swapped, and the bridge would never start.
 - Pack the ports' caps with the board.
 
 `Yes` under Substitutes stands only where the description says all that matters: 1 % resistors and the one 22 pF capacitor.

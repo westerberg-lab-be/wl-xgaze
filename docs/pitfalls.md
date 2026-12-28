@@ -231,6 +231,11 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 - **P71. A converter that starts pulls the plug harder than its input capacitor does.** Filling 20 µF at the output through the converter drew up to
   131 µC beyond what USB allows a plug (50 µC). *We:* the output is filled slowly through a resistor and a diode first, and the converter starts
   0.1 s later (45 µC, COMPUTED; the first unit is to show it, 2026-12-27).
+- **P73. A soft start can be too soft for the chip behind it.** The adapter's fuse brings the supply up in 2.6 ms so as not to pull at the USB port; its USB
+  chip asks for 1 ms at most (CP2105 table 4). Each figure was right alone, and the independent review saw them together. *We:* a supervisor holds the
+  chip's reset until the supply has stood for 130 ms, as a capacitor would not after a quick unplug and plug (2026-12-28).
+- **P74. A surge model can look calm and be wrong.** On another board a peak read 54 V at a step of 0.5 µs and 64 V at 5 ns; here a clamp diode with no track of its own held a short to −1 V, and with 3 mm of track to −4.8 V.
+  *We:* `adapter_sim.settled` halves the step until nothing moves, the tracks' lengths come from the routed board, and a chip in a short goes on feeding as its sheet says (2026-12-28).
 - **P72. Two sheets that number their parts alike are merged by KiCad without a word.** The shared `hub_common.py` knows no prefixes F, T, JP and K, so
   two sheets can both write an F1, and one part is lost. *We:* the adapter has one sheet, and a test compares the parts of the program, the
   netlist and the board, each reference once (2026-12-27).

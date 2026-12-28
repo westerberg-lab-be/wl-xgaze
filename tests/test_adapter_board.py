@@ -102,6 +102,26 @@ def test_ceramics_stand_5_mm_from_every_edge(pads, parts):
             assert near >= 5.0, (role, round(near, 2))
 
 
+def test_ceramics_stand_5_mm_from_the_fiber_ports(pads, parts):
+    """A fiber's plug pulls at the port, and the port at the board about it."""
+    from adapter_lib import BACK, FACE, HALF
+    for port in ("tx", "rx"):
+        x, y, _ = ab.AT[port]
+        for role, some in pads.items():
+            if parts[role].ref.startswith("C"):
+                for p in some:
+                    dx = max(x + BACK - p.x - p.w / 2, p.x - p.w / 2 - x - FACE, 0)
+                    dy = max(y - HALF - p.y - p.h / 2, p.y - p.h / 2 - y - HALF, 0)
+                    assert (dx * dx + dy * dy) ** 0.5 >= 5.0, (role, port)
+
+
+def test_the_receivers_capacitor_is_near_enough(pads):
+    """AV02-0176EN: from pin 2 to the common pin and back through the capacitor no more than 20 mm of lead."""
+    at = {(role, p.num): (p.x, p.y) for role in ("rx", "rx_100n") for p in pads[role]}
+    lead = sum(((at["rx", a][0] - at["rx_100n", b][0]) ** 2 + (at["rx", a][1] - at["rx_100n", b][1]) ** 2) ** 0.5 for a, b in (("2", "1"), ("3", "2")))
+    assert lead <= 20.0, lead
+
+
 def test_the_ground_layers_are_whole(text):
     """In1 and In2 carry nothing but ground, so every signal has its return beneath it; the fuse's own ground is apart."""
     for block in re.findall(r"\t\(segment\n(?:\t\t.*\n)+\t\)", text):
@@ -113,7 +133,12 @@ def test_the_ground_layers_are_whole(text):
 
 def test_the_print_says_what_goes_where(text):
     front = {m for m in re.findall(r'\(gr_text "([^"]+)"(?:(?!\(gr_text)[\s\S])*?\(layer "F\.SilkS"\)', text)}
-    assert {"wl-xgaze", "eye box USB adapter", "rev A", "USB-C 5V", "TO PC", "FIBER OUT TO BOX", "FIBER IN FROM BOX", "READY", "TO BOX", "FROM BOX"} <= front
+    assert {"wl-xgaze", "eye box USB adapter", "rev A", ab.DATE, "RST", "USB-C 5V", "TO PC", "FIBER OUT TO BOX", "FIBER IN FROM BOX", "READY", "TO BOX", "FROM BOX"} <= front
+
+
+def test_the_files_carry_title_date_and_revision(text):
+    for t in (text, PCB.with_suffix(".kicad_sch").read_text()):
+        assert f'(date "{ab.DATE}")' in t and '(rev "A")' in t
 
 
 @pytest.mark.long

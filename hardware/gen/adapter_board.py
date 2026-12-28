@@ -22,7 +22,7 @@ from adapter_lib import FACE
 from adapter_route import F, LAYER, DRILL, VIA, Pad, Router
 from adapter_schematic import NAME
 
-TITLE, REVISION = "eye box USB adapter", "rev A"
+TITLE, REVISION, DATE = "eye box USB adapter", "rev A", "2026-12-28"
 LENGTH, WIDTH = 81.6, 50.0
 TONGUE, SHOULDER = 40.0, 2.0          # the tongue's width, and how far it stands out
 OVER = 0.3                            # the fiber ports' faces stand this far past the board's end
@@ -56,23 +56,25 @@ AT: dict[str, tuple[float, float, float]] = {
     "tx_4u7": (55.2, 8.6, 270), "tx_100n": (57.4, 8.6, 270), "tx_r": (62.6, 11.4, 0),
     "gate": (56.6, 16.4, 0), "gate_100n": (56.6, 19.4, 0), "light_down": (61.6, 17.4, 90), "fet": (64.8, 16.2, 0),
     "tx": (PORT_X, AXIS["tx"], 0), "rx": (PORT_X, AXIS["rx"], 0),
-    "rx_l": (61.2, 33.4, 0), "rx_4u7": (64.4, 34.6, 270), "rx_100n": (66.8, 35.6, 270),
+    "rx_l": (60.6, 33.0, 0), "rx_4u7": (61.2, 36.0, 270), "rx_100n": (63.7, 36.0, 270),    # 5 mm from the port's body, which a plug pulls at
     "rx_up": (62.4, 39.6, 0), "buffer": (57.0, 39.6, 180), "buffer_100n": (57.0, 42.3, 180),
     "ready_led": (1.1, 13.0, 90), "ready_r": (4.6, 10.2, 0),
     "to_box_led": (1.1, 36.0, 90), "to_box_r": (61.0, 21.0, 0),
     "from_box_led": (1.1, 41.0, 90), "from_box_r": (52.0, 38.6, 180),
     "tp_light": (57.2, 23.4, 0), "tp_txk": (66.2, 21.6, 0), "tp_rxoc": (65.6, 43.6, 0),
+    "catch_fuse": (27.6, 7.2, 90),
+    "sup": (29.9, 32.2, 0), "sup_1u": (29.9, 35.0, 0), "tp_rst": (34.0, 34.0, 0),
 }
 #: Test pads: a row along the lower edge, each with its net's name over it; three stand at their parts instead.
 PADS_ROW = ["tp_gnd1", "tp_vbus", "tp_vsafe", "tp_3v3", "tp_5v", "tp_awake", "tp_txd", "tp_sw", "tp_rxd", "tp_gnd2"]
 PAD_TEXT = {"tp_gnd1": "GND", "tp_vbus": "VBUS", "tp_vsafe": "VSAFE", "tp_5v": "5V", "tp_3v3": "3V3", "tp_awake": "AWAKE",
             "tp_sw": "5V SW", "tp_txd": "TXD", "tp_light": "LIGHT", "tp_txk": "TXK", "tp_rxoc": "RXOC", "tp_rxd": "RXD",
-            "tp_gnd2": "GND"}
+            "tp_gnd2": "GND", "tp_rst": "RST"}
 for k, role in enumerate(PADS_ROW):
     AT[role] = (11.0 + 4.6 * k, 44.6, 0)
 FIDUCIALS = {"FID1": (7.0, 7.0), "FID2": (66.0, 5.6), "FID3": (60.6, 45.0)}
 
-RTN_AREA = [(15.6, 13.2), (17.4, 13.2), (17.4, 4.0), (29.6, 4.0), (29.6, 17.6), (15.6, 17.6)]
+RTN_AREA = [(15.6, 13.2), (17.4, 13.2), (17.4, 4.0), (25.4, 4.0), (25.4, 10.6), (29.6, 10.6), (29.6, 17.6), (15.6, 17.6)]
 OUTLINE = [(0, (WIDTH - TONGUE) / 2), (SHOULDER, (WIDTH - TONGUE) / 2), (SHOULDER, 0), (LENGTH - SHOULDER, 0),
            (LENGTH - SHOULDER, (WIDTH - TONGUE) / 2), (LENGTH, (WIDTH - TONGUE) / 2), (LENGTH, (WIDTH + TONGUE) / 2),
            (LENGTH - SHOULDER, (WIDTH + TONGUE) / 2), (LENGTH - SHOULDER, WIDTH), (SHOULDER, WIDTH),
@@ -341,9 +343,16 @@ def build(parts, folder: Path) -> str:
     for layer in layers:
         b.zones_text.append(_zone("GND", b.net_code("GND"), layer, ground, f"GND_{layer.split('.')[0]}", 0, 0.2))
     path = folder / f"{NAME}.kicad_pcb"
-    path.write_text(b.render())
+    path.write_text(dated(b.render()))
     adapter_kicad.run("pcb", "drc", "--refill-zones", "--save-board", "-o", str(folder / "fill.rpt"), str(path))
     return path.read_text()
+
+
+def dated(text: str) -> str:
+    """A KiCad file with its title, date and revision, which KiCad hands on to the order files."""
+    paper = text.index("\n", text.index("\t(paper ")) + 1
+    return (text[:paper] + f'\t(title_block\n\t\t(title "wl-xgaze {TITLE}")\n\t\t(date "{DATE}")\n\t\t(rev "{REVISION.split()[1]}")\n\t)\n'
+            + text[paper:])
 
 
 def print_lines() -> list[tuple[str, float, float, float]]:
@@ -351,7 +360,7 @@ def print_lines() -> list[tuple[str, float, float, float]]:
     out = [("USB-C 5V", 5.0, 31.2, 1.0), ("TO PC", 5.0, 32.9, 1.0), ("READY", 4.9, 13.0, 1.0), ("TO BOX", 5.6, 36.0, 1.0), ("FROM BOX", 6.6, 41.0, 1.0),
            ("FIBER OUT TO BOX", 71.0, 23.6, 1.2),
            ("FIBER IN FROM BOX", 70.8, 27.3, 1.2),
-           ("wl-xgaze", 44.0, 24.6, 2.0), (TITLE, 44.0, 28.0, 1.3), (REVISION, 44.0, 30.6, 1.3)]
+           ("wl-xgaze", 44.0, 24.6, 2.0), (TITLE, 44.0, 28.0, 1.3), (REVISION, 44.0, 30.6, 1.3), (DATE, 44.0, 32.7, 1.0)]
     out += [(PAD_TEXT[r], AT[r][0], AT[r][1] - 1.7, 0.8) for r in PAD_TEXT]
     return out
 

@@ -12,6 +12,7 @@ hardware/adapter/lib/ by gen_adapter.py.
 - AO3400A: KiCad's symbol derives from another in a way the copied kicad_sch.py cannot flatten.
 - TPS22919DCK: KiCad's symbol types the discharge pin QOD as an output, and the data sheet's own way
   to use it (SLVSEN5B section 5: tied straight to VOUT) then fails the rule check.
+- TLV803E_R: the supply supervisor with pin 1 = RESET, as on the eye box's main board; TI SLVSES2J, Figure 6-3.
 - L_Bourns_SRP3212A: wl-xmultitap's, from Bourns' recommended layout (hub_lib.py, unchanged).
 """
 
@@ -21,7 +22,7 @@ import dataclasses
 
 import adapter_bodies
 import hub_lib
-from hub_lib import BI, IN, NC, OUT, PAS, PI, PO, Part, _fmt, _head, _n, _rect
+from hub_lib import BI, IN, NC, OC, OUT, PAS, PI, PO, Part, _fmt, _head, _n, _rect
 
 LIB = "eye-box-adapter"
 QFN24 = "Package_DFN_QFN:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias"
@@ -46,8 +47,12 @@ TPS22919 = Part(
     "TI SLVSEN5B, section 5", left=(_n("1", "IN", PI), _n("3", "ON", IN), None, _n("2", "GND", PI)),
     right=(_n("6", "VOUT", PO), _n("5", "QOD", PAS), None, _n("4", "NC", NC)),
 )
+TLV803E_R = Part(
+    "TLV803E_R", "U", "Package_TO_SOT_SMD:SOT-23", "Supply supervisor, open drain, active low, SOT-23, pin 1 = RESET",
+    "TI SLVSES2J, Figure 6-3 (DBZ, pinout R)", left=(_n("3", "VDD", PI), _n("2", "GND", PI)), right=(_n("1", "RESET", OC),),
+)
 HFBR = [dataclasses.replace(p, footprint=f"{LIB}:HFBR_ST") for p in (hub_lib.HFBR_1414TZ, hub_lib.HFBR_2412TZ)]
-PARTS = [CP2105, AO3400A, TPS22919, *HFBR]
+PARTS = [CP2105, AO3400A, TPS22919, TLV803E_R, *HFBR]
 
 BACK, FACE, HALF = -3.81, 8.89, 6.35  # the body, from the origin (12.7 mm deep and wide)
 NOSE = FACE + 14.5                    # the ST port's end: 27.2 mm over all

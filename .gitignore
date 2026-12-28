@@ -24,5 +24,6 @@ dist/
 .mutation-map.json
 .coverage*
 
-# KiCad's own window settings
+# KiCad's own window settings, and its lock files, which name the user and the machine
 *.kicad_prl
+*.lck

@@ -44,7 +44,7 @@ def schematic() -> tuple[dict[str, str], dict[str, adapter_schematic.Placed]]:
         hub_common.setup()
         ks.LOCAL_SYMDIR = Path(tmp)
         sheet, parts = adapter_schematic.build()
-    files[f"{NAME}.kicad_sch"] = sheet.render("A1")
+    files[f"{NAME}.kicad_sch"] = adapter_board.dated(sheet.render("A1"))
     files["sym-lib-table"] = TABLE.format(kind="sym", ext="kicad_sym")
     files["fp-lib-table"] = TABLE.format(kind="fp", ext="pretty")
     files[f"{NAME}.kicad_pro"] = adapter_board.project_text()

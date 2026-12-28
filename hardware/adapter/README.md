@@ -1,7 +1,7 @@
 # The eye box's PC adapter
 
-> **Designed, not built.** Nothing has been ordered or measured. The board is routed and passes its checks; an independent review is still to come, and no order
-> goes out before it.
+> **Designed, not built.** Nothing has been ordered or measured. The board is routed and passes its checks. The independent review asked for one change before an order;
+> it is made, and no order goes out before the reviewer has seen it.
 
 A small box at the tracker PC. **USB-C goes in, one glass fiber goes to the eye box, one comes back.** It lets the PC talk to the eye box
 without any wire between them. Without a running PC it sends no light, so it can neither command nor reset the box by accident.
@@ -28,21 +28,22 @@ It is 81.6 × 50 mm and slides into a bought aluminum case of 80 × 54 × 23 mm 
 
 ## Is it complete?
 
-The schematic and the board are those of commit `fa3e8d1` (2026-12-28).
+The schematic and the board are those of commit `a2891a2` (2026-12-28).
 
 | What | State |
 |---|---|
 | Unconnected wires | 0 |
 | KiCad's schematic check | 0 errors, 0 warnings |
 | KiCad's board check | 0 errors; 1 warning, planted to show that our rule file is read |
-| Board against schematic | the same 78 parts and nets, each reference once |
-| Part numbers | all 65 bought parts have the maker's number, none is blank; the other 13 are test pads, only copper |
-| 3D bodies | every part has one but the 13 test pads; 3 are simple ones of our own (below) |
+| Board against schematic | the same 82 parts and nets, each reference once |
+| Part numbers | all 68 bought parts have the maker's number, none is blank; the other 14 are test pads, only copper |
+| 3D bodies | every part has one but the 14 test pads; 3 are simple ones of our own (below) |
+| Stock | every part active and in stock at DigiKey, read 2026-12-28 |
 | Order files, pictures, 3D model | made from that commit; a test compares the order files |
 | Capacitors | soft ends (flexible terminations) all through, the lab's standard since 2026-12-27; but for one of 22 pF, which carries only a signal |
-| Simulated | the light's current, switching, unplugging, wrong and reversed supply, the current at plug-in |
+| Simulated | the light's current, switching, unplugging, wrong and reversed supply with their surges, a dead short inside, the current at plug-in, the USB chip's start |
 | Measured | nothing: no unit exists |
-| Independent review | **open** |
+| Independent review | `f63717f`: one change before an order (the USB chip's start), four text changes or minor points. All are made; **the reviewer's look at the changes is open** |
 
 Open points:
 
