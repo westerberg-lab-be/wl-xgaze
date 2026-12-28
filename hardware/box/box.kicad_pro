@@ -1,7 +1,566 @@
 {
+  "board": {
+    "design_settings": {
+      "rules": {
+        "min_clearance": 0.15,
+        "min_copper_edge_clearance": 0.5,
+        "min_hole_clearance": 0.25,
+        "min_hole_to_hole": 0.25,
+        "min_silk_clearance": 0.0,
+        "min_text_height": 0.8,
+        "min_text_thickness": 0.08,
+        "min_through_hole_diameter": 0.2,
+        "min_track_width": 0.15,
+        "min_via_annular_width": 0.15,
+        "min_via_diameter": 0.45
+      }
+    }
+  },
   "meta": {
     "filename": "box.kicad_pro",
     "version": 3
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "clearance": 0.15,
+        "name": "Default",
+        "priority": 2147483647,
+        "track_width": 0.2,
+        "via_diameter": 0.5,
+        "via_drill": 0.2
+      },
+      {
+        "clearance": 0.15,
+        "name": "ISLAND",
+        "priority": 0,
+        "track_width": 0.2,
+        "via_diameter": 0.6,
+        "via_drill": 0.3
+      },
+      {
+        "clearance": 0.15,
+        "name": "INPUT",
+        "priority": 1,
+        "track_width": 1.0,
+        "via_diameter": 0.8,
+        "via_drill": 0.4
+      },
+      {
+        "clearance": 0.15,
+        "name": "LAMP",
+        "priority": 2,
+        "track_width": 0.8,
+        "via_diameter": 0.8,
+        "via_drill": 0.4
+      },
+      {
+        "clearance": 0.15,
+        "name": "MOTOR",
+        "priority": 3,
+        "track_width": 0.6,
+        "via_diameter": 0.6,
+        "via_drill": 0.3
+      },
+      {
+        "clearance": 0.15,
+        "name": "CAMERA",
+        "priority": 4,
+        "track_width": 0.5,
+        "via_diameter": 0.6,
+        "via_drill": 0.3
+      },
+      {
+        "clearance": 0.15,
+        "name": "SWITCHED",
+        "priority": 5,
+        "track_width": 0.6,
+        "via_diameter": 0.6,
+        "via_drill": 0.3
+      },
+      {
+        "clearance": 0.15,
+        "name": "SUPPLY",
+        "priority": 6,
+        "track_width": 0.4,
+        "via_diameter": 0.6,
+        "via_drill": 0.3
+      },
+      {
+        "clearance": 0.15,
+        "name": "QUIET",
+        "priority": 7,
+        "track_width": 0.2,
+        "via_diameter": 0.5,
+        "via_drill": 0.2
+      }
+    ],
+    "meta": {
+      "version": 4
+    },
+    "netclass_assignments": null,
+    "netclass_patterns": [
+      {
+        "netclass": "SUPPLY",
+        "pattern": "+15V"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "+1V1"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "+24V"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "+24V_LM"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "+3V3"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "+5V"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "0V_RAW"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "15V_SW"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "24V_B15"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "24V_B5"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "24V_D15"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "24V_D5"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "24V_DAMP"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "24V_F"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "24V_FET"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "24V_HS"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "24V_IN"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "24V_LM_DAMP"
+      },
+      {
+        "netclass": "INPUT",
+        "pattern": "24V_RAW"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "24V_S15"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "24V_S5"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "5V_SW"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "BRAKE1"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "BRAKE2"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM1_24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM1_F24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM1_SW24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM2_24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM2_F24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM2_SW24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM3_24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM3_F24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM3_SW24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM4_24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM4_F24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM4_SW24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM5_24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM5_F24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM5_SW24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM6_24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM6_F24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM6_SW24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM7_24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM7_F24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM7_SW24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM8_24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM8_F24V"
+      },
+      {
+        "netclass": "CAMERA",
+        "pattern": "CAM8_SW24V"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "DRIVER_TEMP"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "E15V_LATCH"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "E15V_SW"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_BYP"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_CAMGND"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_EXP"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_EXP_I"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_EXP_P"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_ISO5V"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_RECT"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_S1"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "EL_S2"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_BYP"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_CAMGND"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_EXP"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_EXP_I"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_EXP_P"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_ISO5V"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_RECT"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_S1"
+      },
+      {
+        "netclass": "ISLAND",
+        "pattern": "ER_S2"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "EXP_L_RAW"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "IMON24"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "I_LAMP_B1"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "I_LAMP_B2"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "I_LED"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LAMP_B1_24V"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LAMP_B1_OUT24V"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LAMP_B1_R24V"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LAMP_B1_SW24V"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LAMP_B2_24V"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LAMP_B2_OUT24V"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LAMP_B2_R24V"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LAMP_B2_SW24V"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "LAMP_E_LEVEL"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LED_A"
+      },
+      {
+        "netclass": "LAMP",
+        "pattern": "LED_K"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "LED_LIMIT_THR"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "LEVEL_5V"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "LEVEL_BUF"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "LEVEL_F1"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "LEVEL_F2"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "LEVEL_OUT"
+      },
+      {
+        "netclass": "QUIET",
+        "pattern": "LEVEL_RB"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M1_A1"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M1_A2"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M1_B1"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M1_B2"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M2_A1"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M2_A2"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M2_B1"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M2_B2"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M3_A1"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M3_A2"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M3_B1"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "M3_B2"
+      },
+      {
+        "netclass": "SWITCHED",
+        "pattern": "MCU_VREG_LX"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "MOTOR_24V"
+      },
+      {
+        "netclass": "MOTOR",
+        "pattern": "MOTOR_M24V"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "RX_BARCODE_VCC"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "RX_CONTROL_VCC"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "TX_CONTROL_A"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "TX_CONTROL_K"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "TX_EXPOSURE_2_A"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "TX_EXPOSURE_2_K"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "TX_EXPOSURE_A"
+      },
+      {
+        "netclass": "SUPPLY",
+        "pattern": "TX_EXPOSURE_K"
+      }
+    ]
   },
   "schematic": {}
 }

@@ -9,7 +9,7 @@ tied to the 5 V: a restart of the MCU takes no camera's power away. The flag als
 so an empty socket reads as a fault: the firmware asks only for the sockets that are in use. No ceramic stands across the
 output: a soft short there would draw up to the limit and heat.
 
-**12 Ohm in each supply** (two of 24, 2 W each), so that a camera may be plugged in live: lead and camera capacitor would swing up to 46 V without
+**12 Ohm in each supply** (1 ahead of the chip, two of 22 behind it, 2 W each), so that a camera may be plugged in live: lead and camera capacitor would swing up to 46 V without
 them, and Basler allows 30 (hardware/spice/hot_plug.py). The price: 3.0 V and 0.7 W for a camera of 5.2 W.
 
 **The lines** stand a short to 0 V and to 24 V in the cable, and an eye camera plugged in by mistake: 5 V driver, 150 Ohm for the
@@ -21,7 +21,7 @@ One SN74LVC8T245 carries four triggers and four barcodes: eight inputs of 15 mA 
 
 from __future__ import annotations
 
-from box_lib import C0603, CAMERAS, M8, BoxSheet
+from box_lib import C0805, CAMERAS, M8, R2010, BoxSheet
 
 TITLE = "cameras"
 FILE = "cameras.kicad_sch"
@@ -30,10 +30,12 @@ SIDE_B = [str(n) for n in range(21, 13, -1)]
 
 
 def supply(s: BoxSheet, i: int) -> None:
-    s.switch("+24V", "+5V", f"CAM{i}_SW24V", f"CAM{i}_FLT_N", "4.02k")
+    s.r("1", "+24V", f"CAM{i}_F24V", R2010)  # a dead short at the chip then draws 27 A at most, whatever the chip would let through
+    s.flag(f"CAM{i}_F24V")
+    s.switch(f"CAM{i}_F24V", "+5V", f"CAM{i}_SW24V", f"CAM{i}_FLT_N", "4.02k")
     for _ in range(2):
-        s.r("24", f"CAM{i}_SW24V", f"CAM{i}_24V", "Resistor_SMD:R_2512_6332Metric")
-    s.c24("100n 50V soft", "+24V", "GND", C0603)
+        s.r("22", f"CAM{i}_SW24V", f"CAM{i}_24V", "Resistor_SMD:R_2512_6332Metric")
+    s.c24("1u 50V soft", f"CAM{i}_F24V", "GND", C0805)  # 0.33 uF is left of the pair; it takes the spike when the chip ends a short
     s.tvs("D_Zener", f"CAM{i}_24V", "GND", "SMAJ26A-E3/61")
 
 

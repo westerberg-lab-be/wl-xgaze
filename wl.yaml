@@ -133,6 +133,17 @@ third_party:
       and netlist export on them. Pinned to the version the files were made and
       checked with, which is wl-xmultitap's too; another may read, number or check
       them differently.
+  - name: pillow
+    constraint: ">=10"
+    why: >-
+      Writes the names on the pictures of the eye box's board, run by hand by
+      hardware/gen/gen_box_model.py. No test and nothing that ships needs it.
+  - name: kicadroutingtools
+    constraint: "==3235ba66e5a87117a2ccc71f77dc459be3fe98ff"
+    why: >-
+      Tries the wiring of the eye box's board on a copy (hardware/gen/route_box.py,
+      run by hand; no test needs it). A separate program: nothing of it is
+      copied. The commit it was tried with, and wl-xmultitap's.
   - name: ngspice
     constraint: "==47"
     why: >-

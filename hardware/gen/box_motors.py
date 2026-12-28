@@ -22,7 +22,7 @@ loop's contact touches 0 V and one switch only. The brakes' contacts are empty u
 
 from __future__ import annotations
 
-from box_lib import C0603, DB25, R0603, SOT23, TIC, BoxSheet
+from box_lib import C1206, DB25, R0603, SOT23, TIC, BoxSheet
 from box_plate import coded_loop
 
 TITLE = "motors"
@@ -37,6 +37,7 @@ def controller(s: BoxSheet, i: int) -> None:
     five = f"M{i}_5V"
     s.own(TIC, {"1": "MOTOR_ERR", "2": None, "3": f"M{i}_SWF", "4": f"M{i}_SWR", "5": "GND", "6": f"M{i}_TX", "7": f"M{i}_RX", "8": None, "9": five, "10": "GND",
                 "11": "MOTOR_M24V", "12": "GND", "13": f"M{i}_A2", "14": f"M{i}_A1", "15": f"M{i}_B1", "16": f"M{i}_B2"}, "3135", "Pololu Corporation")
+    s.tvs("D_Zener", five, "GND", "SMAJ5.0A-E3/61")  # its own 5 V are gone without the motors' power; what a wire of the plate's plug brings then ends here
     s.r("1k", "MOTOR_LINE", f"M{i}_RX")
     s.r("100k", f"M{i}_TX", "GND")
     for way in "FR":  # 24 V on the wire: 4.7k let 4 mA into the clamp
@@ -59,8 +60,9 @@ def build(s: BoxSheet) -> None:
     s.r("100k", "MOTOR_24V", "MOTOR_SENSE")
     s.r("15k", "MOTOR_SENSE", "GND")
     s.gate("74LVC1G17", {"1": None, "2": "MOTOR_SENSE", "3": "GND", "4": "MOTOR_POWER_ON", "5": "+3V3"}, "SN74LVC1G17DBVR")
-    s.switch("MOTOR_24V", "MOTOR_ON", "MOTOR_M24V", "MOTOR_FLT_N", "1.43k", latch="100n")
-    s.c24("100n 50V soft", "MOTOR_24V", "GND", C0603)
+    s.switch("MOTOR_24V", "MOTOR_ON", "MOTOR_M24V", "MOTOR_FLT_N", "1.43k", latch="100n", lifted=True)
+    for _ in range(2):
+        s.c24("4.7u 50V soft", "MOTOR_24V", "GND", C1206)  # 3.2 uF is left: less swings over 42 V when the relay closes, or a short ends
     s.tvs("D_Zener", "MOTOR_M24V", "GND", "SMAJ26A-E3/61")
     s.r("4.7k", "MOTOR_M24V", "GND", "Resistor_SMD:R_1206_3216Metric")  # empties the controllers' capacitors
     s.newline()
