@@ -129,11 +129,11 @@ Every peak was taken with a largest step of 20 ns, and moved by less than 0.01 V
   −16 V as drawn before, **−4.8 V with the Schottky diode D109** (TI's own advice, 11.1). The chip is given for −0.3 V, so the diode lessens the blow and does not rule damage out.
 - **The switch U104 never lets go: it goes on feeding**, for 2 µs held back by little but its own 89 mΩ, then up to 0.9 A until it is too hot (SLVSEN5B, 8.3.2). The model does the same. Its input stays at 5.5 V of the 6 V allowed;
   its output swings to −4.1 V for an instant. A diode there helped little (−2.8 V) and pushed the input to 7.5 V, so there is none.
-- **After such a short, change U101 or U104 and run bring-up 1 to 6 again.** A short leaves the light dark, since the light needs the 5 V that is shorted.
+- **After such a short, change U101 or U104, and R108 and D105 too, and run bring-up 1 to 6 again.** While the 5 V are shorted to ground, R108 and D105 carry U101's limit, 255 to 294 mA (COMPUTED): 0.65 to 0.86 W in a resistor for 0.25 W, and about twice what D105 is made for. A short leaves the light dark, since the light needs the 5 V that is shorted.
 
 **The current limit is 255 mA** typical, 217 to 294 mA (15 %, the sheet's widest). The adapter takes about 45 mA at rest, 135 mA at 5.0 V while lit, and 172 mA at the worst (COMPUTED).
 The bridge tells the PC 100 mA; every USB-C port gives 500 mA, and the figure can be raised once in the bridge's memory.
-Asleep it takes about 1.1 mA, of 2.5 allowed (COMPUTED).
+Asleep it takes about 1.1 mA, and 1.6 mA with D109's highest leakage at 25 °C, of 2.5 allowed (COMPUTED).
 
 **Plugging in.** USB allows 50 µC beyond 100 mA. The converter alone would take up to 130: it starts while its input is at 2 V and then
 takes what it can get. So a diode with 10 Ω fills the 5 V capacitors as the fuse ramps up (about 4 ms), and 100 kΩ with 1 µF hold the converter off until then.
