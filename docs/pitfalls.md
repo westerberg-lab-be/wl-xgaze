@@ -67,7 +67,8 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
 
 - **P21. A pulse that both cameras share is still counted twice.** Each camera counts its own images, so one slip of one
   counter looks like a count that started over, and pairing by count then joins nothing. *We:* the first count to fall
-  starts a new run; the other eye is left out for 64 images, then believed again, which no true restart needs.
+  starts a new run; the other eye is left out for 64 images, then believed again, which no true restart needs. Only to a count that surely began
+  anew does it go over at once (P62).
 - **P22. A clock's error cannot be read off how quickly the answers came.** A cable with one way always 2 ms slower looks as steady as a
   good one, and the offset is 1 ms wrong. *We:* the stated error is what causality alone proves, and is tested with one way slower.
 - **P23. An old answer vouches for a clock that has since been set.** The best of 10 s of answers may be 9 s old. *We:* the error rests
@@ -241,3 +242,12 @@ what goes wrong, then what we do. Add one when a lesson would cost the next sess
   from each spot as it last was from the wrong one), so there any two share it. Nor may a place be learned from a P4 that was only a
   bump of the noise, which is most of what a wrong spot far off is given: with P1 back and the pupil lost, whatever was bright there passed for P4
   (XY-164). Nor may it be learned from the last image only: one that did not show P4 then ended fine until the pupil was back, so it is kept, for a time in ms. P1 itself can be missing too: with wide spots 0.3 to 0.7 mm apart the light of one was measured as a lid's edge, and the other left out as a spot on a lid. A lid's edge beside another full spot does not take a P4 from the count.
+- **P63. A count that starts over is seen only by whoever had an image just before it and just after.** Each eye looked for its own number to fall. One with no
+  whole image from before, or back when the new count had passed its last number, saw nothing: its images went to rows of the old count, its silence was read as
+  missed triggers, and then the healthy eye said "no image" to the end of the count. If a recording or other settings began meanwhile, its images were dropped before
+  the thread that could have believed them again. The tests had only counts that both eyes saw fall (2026-12-27, XY-165). *We:* each eye tells the other since when its count runs, and an image
+  belongs to the count whose beginning its arrival fits better (`src/count_began.hpp`). A tolerance measured from the count's beginning, tried first, does not hold: the
+  trigger's and this PC's clock drift apart from there by up to 1.8 s in an hour. **The first mend went over on too little:** one count too high in one eye, and the other went over
+  to a count that had never begun, forgot the trigger its camera had missed, and stood 1 ms beside the first in 298 of 400 rows, both marked as come. *We:* only a count
+  that began 512 periods or more after the last, by two images, carries anybody over. A missing row is better than a wrong one. **What two threads may both raise lies in one word**: the
+  receiving thread's new number and the pairing thread's "believed again", each added alone, could together put an eye a count ahead of everybody.

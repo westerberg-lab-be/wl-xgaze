@@ -90,6 +90,13 @@ class Judge:
         """Other limits from the next picture on. What it knows of the lids and of the last good places stays."""
         self._limits = limits
 
+    def after_a_loss(self) -> None:
+        """The eye was away for 10 ms or more, and how long the pulses cannot say: the next picture is of a count that began anew. Nothing from
+        before is held against it or for it, and as after every such loss one more image must agree (weakness A8). `Judge::after_a_loss`
+        is the same, and the tracker's: whoever carries one judge across such a count here calls this."""
+        self._forget()
+        self._fine.lost = self._coarse.lost = True
+
     def _forget(self) -> None:
         self._pulse: int | None = None
         second = max(1, math.ceil(USUAL_MS / self._ms))
@@ -250,18 +257,22 @@ class Judge:
             return pulse - at[0] > 1 and (pulse - at[0]) * self._ms >= GAP_MS
 
         here = (pulse, *now)
-        if trail.at is None:
+        if trail.lost:
+            if trail.waits is None or long_ago(trail.waits) or not reached(trail.waits):
+                trail.waits = here
+                return Mark.NOT_BELIEVABLE
+        elif trail.at is None:
             trail.at = here
             return Mark.GOOD
-        if not reached(trail.at):
+        elif not reached(trail.at):
             trail.waits = here  # those refused may agree with each other, so that the first one in reach is good
             if not trail.sure:
                 trail.at = here  # one of the first two is wrong, and nothing says which
             return Mark.NOT_BELIEVABLE
-        if long_ago(trail.at) and (trail.waits is None or long_ago(trail.waits) or not reached(trail.waits)):
+        elif long_ago(trail.at) and (trail.waits is None or long_ago(trail.waits) or not reached(trail.waits)):
             trail.waits = here
             return Mark.NOT_BELIEVABLE
-        trail.at, trail.waits, trail.sure = here, None, True
+        trail.at, trail.waits, trail.sure, trail.lost = here, None, True, False
         return Mark.GOOD
 
 
@@ -272,6 +283,7 @@ class _Trail:
         self.at: tuple[int, float, float] | None = None
         self.waits: tuple[int, float, float] | None = None
         self.sure = False
+        self.lost = False  # nothing is known, and the first value alone is not believed (`Judge.after_a_loss`)
 
 
 def _middle(values: Sequence[float]) -> float:

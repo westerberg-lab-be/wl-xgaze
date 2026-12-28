@@ -215,20 +215,23 @@ Mark Judge::believed(const std::array<double, 2>& now, Trail& trail, double mm, 
   };
   const auto long_ago = [&](const Last& at) { return pulse - at.pulse > 1 && ms_since(at.pulse, pulse) >= kGapMs; };
   const Last here{true, pulse, now};
-  if (!trail.at.known) {
+  if (trail.lost) {
+    if (!trail.waits.known || long_ago(trail.waits) || !reached(trail.waits)) {
+      trail.waits = here;
+      return Mark::not_believable;
+    }
+  } else if (!trail.at.known) {
     trail.at = here;
     return Mark::good;
-  }
-  if (!reached(trail.at)) {
+  } else if (!reached(trail.at)) {
     trail.waits = here;  // those refused may agree with each other, so that the first one in reach is good
     if (!trail.sure) trail.at = here;  // one of the first two is wrong, and nothing says which
     return Mark::not_believable;
-  }
-  if (long_ago(trail.at) && (!trail.waits.known || long_ago(trail.waits) || !reached(trail.waits))) {
+  } else if (long_ago(trail.at) && (!trail.waits.known || long_ago(trail.waits) || !reached(trail.waits))) {
     trail.waits = here;
     return Mark::not_believable;
   }
-  trail = {here, {}, true};
+  trail = {here, {}, true, false};
   return Mark::good;
 }
 

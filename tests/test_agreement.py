@@ -1,4 +1,5 @@
-"""C++, which runs in a session, says what the numpy judge says, picture by picture."""
+"""C++, which runs in a session, says what the numpy judge says, picture by picture. What both say as an eye goes over to a count that began anew
+(`after_a_loss`) no program asks of a picture: `finder_test.cpp` and `test_validity.py` ask it of each with the same steps."""
 
 from __future__ import annotations
 

@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "bytes.hpp"
+#include "count_began.hpp"
 #include "held.hpp"
 #include "packed.hpp"
 #include "record_files.hpp"
@@ -532,6 +533,7 @@ class EyeReader {
     }
     up_to(*row);
     settings_for(*row);
+    count_of(*row);
     const Found found = finder_.find(pixels, judge_.p1_held(header.pulse), kNotFound, judge_.ms_since_last(header.pulse));
     ++counts.video;
     judged(found, judge_.judge(found, camera_.um_per_px, header.pulse), Source::video);
@@ -576,6 +578,7 @@ class EyeReader {
         continue;
       }
       ++counts.patches;
+      count_of(at);
       const Found found = stand_in_.read(finder_, judge_.p1_held(r_.pulse(at)), judge_.ms_since_last(r_.pulse(at)), find_, live_(at), (*patches_)(record));
       judged(found, judge_.judge(found, camera_.um_per_px, r_.pulse(at)), Source::patches);
     }
@@ -590,6 +593,11 @@ class EyeReader {
   }
 
   // Both -----------------------------------------------------------------------------------------------------------------------
+
+  /// As the tracker did where an eye went over to a count that began anew (count_began.hpp).
+  void count_of(std::size_t row) {
+    if (count_of_last_.anew(r_.restarts(row), r_.pulse(row), live_.arrived_ns(row), 1e9 / camera_.rate_hz)) judge_.after_a_loss();
+  }
 
   void settings_for(std::size_t row) {
     const std::uint32_t number = r_.settings(row), run = r_.run(row);
@@ -678,6 +686,7 @@ class EyeReader {
   Settings find_;
   Finder finder_;
   Judge judge_;
+  CountOfTheLast count_of_last_;  // image that was judged
   const std::vector<Change> changes_;
   std::size_t changed_ = 0;
   std::uint32_t number_;
