@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import math
 import re
 import subprocess
 import sys
@@ -620,13 +621,23 @@ def test_led_current_and_the_drivers_15_v_pass_the_second_limits_board(box) -> N
     power, signals = box.refs(value="LIMIT: POWER")[0], box.refs(value="LIMIT: SIGNALS")[0]
     assert [box.net[(power, str(n))] for n in range(1, 5)] == ["E15V_SW", "GND", "GND", "E15V_LATCH"]
     assert [box.net[(signals, str(n))] for n in range(1, 13)] == [
-        "LED_LIMIT_CLEAR", "GND", "LED_LIMIT_FULL", "GND", "I_LED", "GND", "LED_LIMIT_THR", "GND", "LED_LIMIT_OVER_N", "LED_LIMIT_HOLD_N", "LED_OK", "LED_LIMIT_HOT_N"]
-    assert box.between("LED_OK", "GND", "R") and not box.between("+3V3", "LED_OK", "R") and box.on("LED_OK", sym="74HC165")
-    for net in ("HOLD_N", "HOT_N", "OVER_N", "FULL", "CLEAR"):  # a cut wire reads as a fault, and lowers the threshold
-        assert box.between(f"LED_LIMIT_{net}", "GND", "R") and not box.between("+3V3", f"LED_LIMIT_{net}", "R")
-    for net in ("LED_LIMIT_OVER_N", "LED_LIMIT_HOLD_N", "LED_OK", "LED_LIMIT_HOT_N"):  # that board: 1.8k up, 1k in series, 1 %, its 3.3 V 3 % low, ours 3 % high; SN74HC165: 0.7 of its supply, 1 uA
-        down = ohms(box.parts[box.between(net, "GND", "R")[0]]["value"]) * 0.99
-        assert (3.3 * 0.97 - 1e-6 * 2828) * down / (down + 2828) > 0.7 * 3.3 * 1.03 + 0.3 and down * 1e-6 < 0.1, net
+        "LIM_CLEAR", "GND", "LIM_FULL", "GND", "LIM_I_LED", "GND", "LIM_THR", "GND", "LIM_OVER_N", "LIM_HOLD_N", "LIM_OK", "LIM_HOT_N"]
+    # that board's 3.3 V regulator shorted through puts 15 V, 19 for a moment, on any of these: no pin but behind a resistor and a clamp to our rails
+    inside = {"LIM_CLEAR": "LED_LIMIT_CLEAR", "LIM_FULL": "LED_LIMIT_FULL", "LIM_I_LED": "I_LED", "LIM_THR": "LED_LIMIT_THR", "LIM_OVER_N": "LED_LIMIT_OVER_N",
+              "LIM_HOLD_N": "LED_LIMIT_HOLD_N", "LIM_OK": "LED_OK", "LIM_HOT_N": "LED_LIMIT_HOT_N"}
+    for wire, net in inside.items():
+        assert [r for r in box.on(wire) if r[0] in "UQD"] == [], wire
+        series, = box.between(wire, net, "R")
+        assert (19.1 - 3.3) / ohms(box.parts[series]["value"]) < 0.02
+        assert [{box.net[(d, p)] for p in "12"} for d in box.on(net) if box.parts[d]["sym"] == "BAT54S"] == [{"GND", "+3V3"}], net
+        assert (box.between(wire, "GND", "R") or box.between(net, "GND", "R")) and not box.between("+3V3", net, "R") and not box.between("+3V3", wire, "R")  # a cut wire reads as a fault, and lowers the threshold
+    assert sum((19.1 - 3.3) / ohms(box.parts[box.between(w, n, "R")[0]]["value"]) for w, n in inside.items()) < 0.045
+    # Yes and no, that board: 1.8k up, 820 in series, 1 %, its 3.3 V 3 % low, ours 3 % high; SN74HC165: 0.7 and 0.3 of its supply, 1 uA; the clamp's leak, 10 uA taken
+    for wire in ("LIM_OVER_N", "LIM_HOLD_N", "LIM_OK", "LIM_HOT_N"):
+        assert box.on(inside[wire], sym="74HC165")
+        down, series = (ohms(box.parts[box.between(wire, x, "R")[0]]["value"]) for x in ("GND", inside[wire]))
+        yes = 3.3 * 0.97 * down * 0.99 / (down * 0.99 + 2620 * 1.01) - 11e-6 * (2620 + series)
+        assert yes > 0.7 * 3.3 * 1.03 + 0.3 and (down + series) * 11e-6 < 0.3 * 3.3 * 0.97 - 0.3, wire
     amps = 2000 / ohms(box.parts[box.between("E15V_SW_CL", "GND", "R")[0]]["value"])
     assert amps * 0.85 > 15 / 15 and amps * 1.15 < 1.5 - 0.05  # over the driver's 15 VA, under what the converter gives
     assert [box.parts[r]["mpn"] for r in box.between("E15V_FEED", "E15V_LATCH", "F")] == ["MF-NSMF012-2"]
@@ -807,21 +818,28 @@ def test_the_end_switches_stop_the_motors_without_the_program(box) -> None:
 
 def test_no_harmful_neighbors_in_the_plates_plugs(box) -> None:
     """Contacts that a bent pin or a stray strand joins. A motor's wire or a brake's touches no switch and no loop, the lamp's pair nothing else."""
-    def near(rows: list[range], n: int) -> set[int]:
-        spots = {c: (i + 0.5 * (k % 2), k) for k, row in enumerate(rows) for i, c in enumerate(row)}
-        x, y = spots[n]
-        return {c for c, (a, b) in spots.items() if c != n and abs(a - x) <= 1 and abs(b - y) <= 1}
+    import kicad_pcb as kp
+
+    def near(plug: str, n: int) -> set[int]:
+        """By the footprint's own holes: in the plug with 26 contacts the middle row stands half a step to the other side than in the one with 25."""
+        spots = {int(k): v[0][:2] for k, v in kp.footprint_pads(*box.parts[plug]["fp"].split(":")).items() if k.isdigit()}
+        return {c for c, at in spots.items() if c != n and math.dist(at, spots[n]) < 3.4}
     motors, signals = box.refs(mpn="182-025-213R561")[0], box.refs(mpn="181-026-213R561")[0]
     net = {n: box.net[(motors, str(n))] for n in range(1, 26)}
     hot = [n for n in net if re.match(r"M\d_|BRAKE", net[n])]
     assert len(hot) == 14
     for n in hot:
-        assert not {net[c] for c in near([range(1, 14), range(14, 26)], n) if re.match("SW|LOOP", net[c])}, n
-    assert {net[c] for c in near([range(1, 14), range(14, 26)], 25)} <= {"GND", "SW3R_P"}
+        assert not {net[c] for c in near(motors, n) if re.match("SW|LOOP", net[c])}, n
+    assert {net[c] for c in near(motors, 25)} <= {"GND", "SW3R_P"}
     net = {n: box.net[(signals, str(n))] for n in range(1, 27)}
     pair = {"LED_A", "LED_K"}
-    for n in (n for n in net if net[n] in pair):
-        assert all(net[c] in pair or box.is_nothing(signals, str(c)) for c in near([range(1, 10), range(10, 19), range(19, 27)], n)), n
+    for n in (n for n in net if net[n] in pair):  # the number's 0 V is open while the lamp is lit; its line has a fuse and a clamp
+        assert all(net[c] in pair or box.is_nothing(signals, str(c)) or (net[n] == "LED_K" and net[c] in ("LED_ID_P", "LED_ID_GND")) for c in near(signals, n)), n
+        if net[n] == "LED_K":  # nor the shell: a strand from the minus to 0 V would lead the lamp's current past the driver's own measurement
+            assert n in range(12, 18), n
+    lamp = box.refs(value="LAMP'S PAIR")[0]
+    assert [box.net[(lamp, n)] for n in "124"] == ["LED_A", "LED_K", "CHASSIS"] and box.is_nothing(lamp, "3")
+    assert (net[2], net[3], net[4]) == ("GND", "LOOP_SIG_P", "GND")
 
 
 def test_setup_pins_read_0_with_the_plug_out(box) -> None:
@@ -893,7 +911,9 @@ def test_how_far_a_rail_rises(box) -> None:
     """SIMULATED, a converter's transistor shorted. The 3.3 V regulator bears 18 V, the eye lamp's reference stands behind 470 Ohm and 1 uF."""
     import rails
 
-    # what is left of the rail's three capacitors at its voltage: ASSUMED 0.68 of 22 uF at 5 V and 0.45 at 15 V
+    # what is left of the rail's three capacitors at its voltage: ASSUMED 0.68 of 22 uF at 5 V and 0.45 at 15 V; the clamps at their sheet's upper corner
+    assert rails.rise(limit=0.70, inside=5.4e-6, coil=10e-6, held=45e-6, rail=5.12, top=12.7e3, bottom=1e4, clamp=(7.07, 0.049))["rail"] < 8
+    assert rails.rise(limit=1.53, inside=5.4e-6, coil=22e-6, held=30e-6, rail=15.2, top=56.2e3, bottom=1e4, clamp=(18.5, 0.36))["rail"] < 19.5
     for step in (5e-8, 2.5e-8):
         five = rails.rise(limit=0.70, inside=5.4e-6, coil=10e-6, held=45e-6, rail=5.12, top=12.7e3, bottom=1e4, clamp=(6.4, 0.064), step=step)
         fifteen = rails.rise(limit=1.53, inside=5.4e-6, coil=22e-6, held=30e-6, rail=15.2, top=56.2e3, bottom=1e4, clamp=(16.7, 0.47), step=step)

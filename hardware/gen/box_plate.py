@@ -1,12 +1,13 @@
 """Sheet "plate": the lead to the eye cameras' plate (its signals only), the contact loop, and the slow flags.
 
 **The plug** (the PI, 2026-12-27: two plugs, motors separate, both coded): a D-sub with 26 contacts in three rows, on the board. Both
-triggers and exposures have a return each. The eye lamp's pair has two contacts a pole (3 A each) at one end of the plug, with empty contacts between
-it and everything else (it comes through the second limit's board); the loop's contact lies between two of 0 V.
+exposures have a return each, the triggers one each beside them, the loop's contact lies between those two. The eye lamp's pair has two contacts a pole (3 A each). It comes
+through the second limit's board. **Its minus lies away from the shell and from every 0 V** (since 28 December): a bridge there would lead the lamp's current past the driver's own
+measurement. Around it are only the pair's plus, empty contacts and the LED's number with its own 0 V, which is open while the lamp is lit.
 
-    row 1    1 left trigger   2 return   3 right trigger   4 return   5 loop   6 loop's 0 V   7 -   8, 9 lamp +
-    row 2    10, 11 left exposure and its ground   12, 13 right one's   14 setup's source   15 the LED's number   16 -   17 -   18 lamp -
-    row 3    19 to 22 setup 0 to 3   23 -   24 the number's 0 V   25 -   26 lamp -
+    row 1    1 left trigger   2 its 0 V   3 loop   4 0 V   5 right trigger   6 -   7 -   8, 9 lamp +
+    row 2    10, 11 left exposure and its ground   12, 13 right one's   14 setup's source   15 the LED's number   16, 17 lamp -   18 -
+    row 3    19 to 22 setup 0 to 3   23 -   24 the number's 0 V   25 -   26 -
 
 **The loop is coded ("coded", the PI, 2026-12-27, who sees its place in the lamps' guards as drawn, welfare items 2 and 4):** the lead's plug
 holds 10k between its two contacts, not a wire. With the 10k here that makes 1.65 V, and two comparators, not a program, say OK between
@@ -51,10 +52,10 @@ def coded_loop(s: BoxSheet, name: str) -> None:
 
 
 def build(s: BoxSheet) -> None:
-    s.own(HD26, {"1": "EL_TRIG", "2": "GND", "3": "ER_TRIG", "4": "GND", "5": "LOOP_SIG_P", "6": "GND", "7": None, "8": "LED_A", "9": "LED_A",
-                 "10": "EL_EXP_P", "11": "EL_CAMGND", "12": "ER_EXP_P", "13": "ER_CAMGND", "14": "SETUP_SRC", "15": "LED_ID_P", "16": None,
-                 "17": None, "18": "LED_K", "19": "SETUP0_P", "20": "SETUP1_P", "21": "SETUP2_P", "22": "SETUP3_P", "23": None,
-                 "24": "LED_ID_GND", "25": None, "26": "LED_K", "SH": "CHASSIS"},
+    s.own(HD26, {"1": "EL_TRIG", "2": "GND", "3": "LOOP_SIG_P", "4": "GND", "5": "ER_TRIG", "6": None, "7": None, "8": "LED_A", "9": "LED_A",
+                 "10": "EL_EXP_P", "11": "EL_CAMGND", "12": "ER_EXP_P", "13": "ER_CAMGND", "14": "SETUP_SRC", "15": "LED_ID_P", "16": "LED_K",
+                 "17": "LED_K", "18": None, "19": "SETUP0_P", "20": "SETUP1_P", "21": "SETUP2_P", "22": "SETUP3_P", "23": None,
+                 "24": "LED_ID_GND", "25": None, "26": None, "SH": "CHASSIS"},
           "181-026-213R561", "NorComp", value="PLATE: SIGNALS")
     s.r("470", "+3V3", "SETUP_SRC")
     for i in range(4):

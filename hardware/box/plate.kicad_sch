@@ -2745,7 +2745,7 @@
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 	)
-	(global_label "ER_TRIG"
+	(global_label "LOOP_SIG_P"
 		(shape bidirectional)
 		(at 27.94 50.8 0)
 		(effects (font (size 1.27 1.27)) (justify left))
@@ -2765,7 +2765,7 @@
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 	)
-	(global_label "LOOP_SIG_P"
+	(global_label "ER_TRIG"
 		(shape bidirectional)
 		(at 27.94 55.88 0)
 		(effects (font (size 1.27 1.27)) (justify left))
@@ -2775,15 +2775,9 @@
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 	)
-	(global_label "GND"
-		(shape bidirectional)
-		(at 27.94 58.42 0)
-		(effects (font (size 1.27 1.27)) (justify left))
+	(no_connect
+		(at 27.94 58.42)
 		(uuid "1d305a8c-e9bf-5979-87a1-064e4ecb14f2")
-		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 27.94 58.42 0)
-			(effects (font (size 1.27 1.27)) (hide yes))
-		)
 	)
 	(no_connect
 		(at 27.94 60.96)
@@ -2869,23 +2863,29 @@
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
 	)
-	(no_connect
-		(at 48.260000000000005 50.8)
+	(global_label "LED_K"
+		(shape bidirectional)
+		(at 48.260000000000005 50.8 0)
+		(effects (font (size 1.27 1.27)) (justify left))
 		(uuid "fc8d219f-d124-56bd-ae77-e8a5fd1a18e7")
-	)
-	(no_connect
-		(at 48.260000000000005 53.34)
-		(uuid "dc482e8f-1ae8-54b0-82ee-a362f97ef0da")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 48.260000000000005 50.8 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
 	)
 	(global_label "LED_K"
 		(shape bidirectional)
-		(at 48.260000000000005 55.88 0)
+		(at 48.260000000000005 53.34 0)
 		(effects (font (size 1.27 1.27)) (justify left))
-		(uuid "0857004d-20ef-55f3-bbd3-77669f29e9f6")
+		(uuid "dc482e8f-1ae8-54b0-82ee-a362f97ef0da")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 48.260000000000005 55.88 0)
+			(at 48.260000000000005 53.34 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
+	)
+	(no_connect
+		(at 48.260000000000005 55.88)
+		(uuid "0857004d-20ef-55f3-bbd3-77669f29e9f6")
 	)
 	(global_label "SETUP0_P"
 		(shape bidirectional)
@@ -2945,15 +2945,9 @@
 		(at 48.260000000000005 73.66)
 		(uuid "044993d4-8b5e-57f8-90a4-c04efbdcec66")
 	)
-	(global_label "LED_K"
-		(shape bidirectional)
-		(at 48.260000000000005 76.2 0)
-		(effects (font (size 1.27 1.27)) (justify left))
+	(no_connect
+		(at 48.260000000000005 76.2)
 		(uuid "c5b3675f-f2a8-5092-b992-bbaa39ef8094")
-		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 48.260000000000005 76.2 0)
-			(effects (font (size 1.27 1.27)) (hide yes))
-		)
 	)
 	(global_label "CHASSIS"
 		(shape bidirectional)

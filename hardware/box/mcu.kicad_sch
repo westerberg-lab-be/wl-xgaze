@@ -7732,7 +7732,7 @@
 			)
 		)
 	)
-	(global_label "I_LED"
+	(global_label "LIM_I_LED"
 		(shape bidirectional)
 		(at 363.22 336.55 0)
 		(effects (font (size 1.27 1.27)) (justify left))
@@ -7799,7 +7799,7 @@
 			)
 		)
 	)
-	(global_label "LED_LIMIT_THR"
+	(global_label "LIM_THR"
 		(shape bidirectional)
 		(at 419.1 336.55 0)
 		(effects (font (size 1.27 1.27)) (justify left))

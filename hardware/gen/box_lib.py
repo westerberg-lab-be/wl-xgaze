@@ -393,14 +393,14 @@ class BoxSheet(hub_common.Sheet):
             "PicoBlade": ("Connector_Molex:Molex_PicoBlade_53047-0210_1x02_P1.25mm_Vertical", "53047-0210", "Molex"),
             "PH": ("Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "B2B-PH-K-S", "JST"),
             "VH": ("Connector_JST:JST_VH_B4P-VH_1x04_P3.96mm_Vertical", "B4P-VH", "JST"),
-            "MSTB": ("Connector_Phoenix_MSTB:PhoenixContact_MSTBA_2,5_3-G-5,08_1x03_P5.08mm_Horizontal", "1757255", "Phoenix Contact"),
+            "MSTB": ("Connector_Phoenix_MSTB:PhoenixContact_MSTBA_2,5_4-G-5,08_1x04_P5.08mm_Horizontal", "1757268", "Phoenix Contact"),
         }[family]
-        assert n == {"Micro-Fit": 4, "PicoBlade": 2, "PH": 2, "VH": 4, "MSTB": 3}[family]
+        assert n == {"Micro-Fit": 4, "PicoBlade": 2, "PH": 2, "VH": 4, "MSTB": 4}[family]
         return self.bought("Connector_Generic", f"Conn_01x{n:02d}", value, {str(i + 1): net for i, net in enumerate(nets)}, fp, "J", mpn, maker)
 
-    def from_afar(self, wire: str, inside: str) -> None:
-        """A wire that a loose strand could put on 24 V: 10 k, then two diodes to the rails, so 2 mA at most come in."""
-        self.r("10k", wire, inside)
+    def from_afar(self, wire: str, inside: str, ohms: str = "10k") -> None:
+        """A wire that a loose strand or another board's fault could put on 15 or 24 V: 10 k, then two diodes to the rails, so 2 mA at most come in. An output of ours: 1 k."""
+        self.r(ohms, wire, inside)
         self.bought("Diode", "BAT54S", "BAT54S", {"1": "GND", "3": inside, "2": "+3V3"}, SOT23, "D", "BAT54SLT1G", "onsemi")
 
     def dual(self, part: Part, nets: dict, mpn: str) -> str:

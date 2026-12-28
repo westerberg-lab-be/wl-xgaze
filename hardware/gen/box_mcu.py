@@ -84,6 +84,6 @@ def build(s: BoxSheet) -> None:
     for net in HELD_LOW:
         s.r("8.2k", net, "GND")
         s.tp(net)
-    for net in ("I_LED", "LED_LIMIT_THR"):  # from a board that may be unplugged
+    for net in ("LIM_I_LED", "LIM_THR"):  # from a board that may be unplugged
         s.r("100k", net, "GND")
     s.tp("+1V1")

@@ -306,7 +306,7 @@ Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; powe
 | **Bourns MF-NSMF012-2** | The 15 V for the limit board's latch | holds 0.12 A, 30 V | 98,866 | M |
 | **Molex 43045-0412** (Micro-Fit 3.0, 2 × 2), **JST B12B-XH-A**, **Molex 53047-0210** (PicoBlade), **JST B2B-PH-K-S**, **JST B4P-VH** | The leads inside the case: the limit board's power, its signals, the driver's warmth, its level, the two behavior lamps. **Each a family of its own**, so that none fits another's socket (by the drawings; UNVERIFIED until tried by hand) | | 65,396; 10,825; 53,148; 233,594; 40,834 (28 Dec). Ready-made leads for all five: Molex 0451320401, JST ASXHSXH22K…, Molex 0151340202, JST ASPHSPH24K…, ASVHSVH16K… | M |
 | **Vishay CRCW25128R20JNEGHP**, pulse-proof | 8.2 Ω before that fuse: when the limit board's thyristor shorts the branch, 0.8 to 1.3 A flow until the fuse opens, and our 15 V stay up (COMPUTED) | its pulse curve not read | 2,385 (28 Dec) | |
-| **Phoenix 1757255** (MSTBA 2,5/3-G-5,08) | The eye lamp's pair from the limit board to the plate's plug. Its 5.08 mm keep it out of the hand switch's socket | rating UNVERIFIED | 5,937; the plug 1757022: 25,796 (28 Dec) | M |
+| **Phoenix 1757268** (MSTBA 2,5/4-G-5,08) | The eye lamp's pair from the limit board to the plate's plug. Its 5.08 mm keep it out of the hand switch's socket. 1 plus, 2 minus, **3 empty**, 4 shield: a strand from minus to 0 V would lead the current past the driver's own measurement | rating UNVERIFIED | 23,550; the plug 1757035: 12,265 (28 Dec) | M |
 | **TDK C3216C0G1H104J160AA**; **Murata GRM1885C1H103JA01D**, **GRM1885C1H102JA01D** | Capacitors that set times: C0G, no loss with voltage | 100 nF, 5 %; 10 and 1 nF | not read | |
 
 **How it works** stands in `hardware/gen/box_lamps.py`. In short: each lamp has two ways off, each with a guard in a chip of its own; no single failed chip leaves a lamp lit when the program hangs or the box resets (a test tries each chip).
@@ -333,10 +333,10 @@ Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; powe
 
 | Fault | Eye lamp | Behavior lamps | What ends it | Does the program see it? |
 |---|---|---|---|---|
-| The 5 V rise: a divider's resistor breaks, a converter's transistor shorts | dark, steadily | dark, steadily | At 5.6 to 5.73 V a thyristor shorts the converter's supply, and the switch ahead gives up after 15 ms and stays off. Only a pulled mains plug brings it back; the fault then shows again | No, it dies with the 5 V. The PC sees the box fall silent |
-| The same: what the parts get meanwhile | | | 7.2 V at most, for tens of microseconds (SIMULATED). The 3.3 V stay, so the guards work; the 5 V chips (6 to 7 V) may be spoiled, and the board needs repair | |
-| The same with the watch dead as well: two faults | as the program sets it | as the program sets it, by both guards | The clamp holds the 5 V under 7.2 V, the 3.3 V stay right | **No: a dead watch shows nothing.** Tried at assembly and once a year, with a bench supply at the test point |
-| The 15 V rise | dark, steadily | not touched | The same watch at 16.3 to 16.7 V. Only the hand switch, off and on | Yes: `B15_FLT_N`, `E15V_SEEN` |
+| The 5 V rise: a divider's resistor breaks, a converter's transistor shorts | dark, steadily | dark, steadily | At 5.6 to 5.73 V a thyristor shorts the converter's supply, and the switch ahead gives up after 15 ms and stays off. Only a pulled mains plug brings it back, **pulled for two minutes**: the switch's latch lets go under about 3 V, after 45 to 75 s; the fault then shows again | No, it dies with the 5 V. The PC sees the box fall silent |
+| The same: what the parts get meanwhile | | | **7.7 V** at most, for tens of microseconds (SIMULATED, the clamp at its sheet's upper corner; 7.2 typically). The 3.3 V stay, since their regulator bears 18 V, so the guards work; the 5 V chips (6 to 7 V) may be spoiled, and the board needs repair | |
+| The same with the watch dead as well: two faults | as the program sets it | as the program sets it, by both guards | The clamp holds the 5 V under 7.7 V, the 3.3 V stay right | **No: a dead watch shows nothing.** Tried at assembly and once a year, with a bench supply at the test point |
+| The 15 V rise, **to 19.1 V** at most for tens of microseconds (SIMULATED). The only 18 V part there is the level's reference, behind 470 Ω and 1 µF, so it sees next to none of it; the limit board gets the 19.1 V | dark, steadily | not touched | The same watch at 16.3 to 16.7 V. Only the hand switch, off and on | Yes: `B15_FLT_N`, `E15V_SEEN` |
 | The 3.3 V regulator shorts through | the MCU gets 5 V and most likely stops: dark in 41 ms. If it runs on, as it sets it | the same | The guards' chips bear 6.5 V, and need edges | Its own readings all fall by a third |
 | The 3.3 V are gone, or the 5 V | dark | dark: the last gate is held low without 3.3 V too | the supplies' return and a started program | no / the box is silent |
 | A strand joins hand switch contacts 2 and 3 (24 V and 0 V) | dark | dark | The input's fuse limits and tries again; the box restarts each time, and lights nothing by itself. A person takes the strand out | the PC sees the box restart |
@@ -346,8 +346,32 @@ Eight camera sockets at 18 mm, 144; two lamps, 44; signals, 45; motors, 60; powe
 | A behavior lamp's limiter gets too hot | not touched | that one dark, steadily; before, it lit again by itself after 0.5 s | Its supply taken away: hand switch, or the program, which has to wait for a person | `LAMP_Bx_FLT_N` |
 | The limit board's thyristor has fired | dark, steadily | not touched | The hand switch, off until the 15 V have fallen; the whole box off does the same. The fuse closes again as it cools | Yes: its four outputs all say "no" while `PG15_N` is good |
 | That thyristor's current, until the fuse opens | dark | not touched | 0.8 to 1.3 A for up to about 0.2 s; the converter gives 1.5 A, so the 15 V should stay (COMPUTED) | |
+| **The limit board's 3.3 V regulator shorts through:** 15 V on its eight signals, two of them our outputs | held by its own board and by both ways off here: since 28 December every such line passes 10 kΩ (our two outputs 1 kΩ) and a clamp, 36 mA in all at 19.1 V | not touched | that board's own thyristor, then the hand switch | as in the row on that thyristor: all four outputs say "no" |
+| **A strand from the LED's minus to 0 V** or the shell | the current passes by the driver's own measurement: **only the second limit holds, 70 to 71.4 W/m²**. So an empty contact stands beside the minus in both plugs; whether the driver joins the two itself is UNVERIFIED (ohmmeter) | not touched | supply off: the program, its guard, the hand switch | Yes, `I_LED`. It warns below the limit and holds at the limit (the lab head, 27 December); it doesn't cut |
+| The level's stage sticks high | the same 70 to 71.4 | not touched | the same | `LEVEL_RB`, `I_LED` |
+| A lamp's line joined to its 24 V, in the plug at the case | not touched | that lamp on, steadily, at its own limit | the program, its supply's guard, the hand switch | `LAMP_Bx_TRIG_RB` |
+| A lamp's gate, one-shot or limiter fails alone | not touched | on while the trigger is, at its own limit, or dark; the other way off stays | the guards, the program | read-backs; `U823` shorted may not show |
 | The program hangs | dark in 41 ms | dark in 41 ms | the MCU's watchdog restarts it; lit only by a new release | yes, at the restart |
 | **The program hangs, but its ALIVE pins are run by PWM, PIO or DMA** | **stays lit** | **stays lit if held on** | **nothing in the box but the hand switch.** Forbidden: a rule of Task 25, with a test | no |
+
+**The same as light at the eyes, W/m²** (the reviewer's table, 28 December; COMPUTED, nothing measured). "Dark" above means 0. Behavior: both lamps together, by wl-xspectator's draft; about 17 instead of 14 if a lamp's own limit is dead too.
+
+| Fault | Eye lamp | Behavior lamps |
+|---|---|---|
+| The 5 V rise | 65 at most, 0 within milliseconds (JUDGED) | 14 at most, then 0 |
+| The 15 V rise | 65 at most, 0 within milliseconds (JUDGED) | as set, 14 at most |
+| Either, and its watch dead | as set, 65 at most | as set, 14 at most |
+| The 3.3 V regulator shorts | 0 in 41 ms; as set if the MCU lives | the same |
+| A supply gone | 0 | 0; as set if only the 15 V are |
+| Hand switch bridged | as set, 65 at most | as set, 14 at most |
+| The program hangs | 65 at most for 41 ms | 14 at most for 41 ms |
+| The same, ALIVE by PWM, PIO or DMA | **65 at most, without end** | **14 at most, without end** |
+| A lamp's line on 24 V | as set | that lamp 7 at most, on |
+| The LED's minus joined to 0 V, or the level's stage stuck high | **70.0 to 71.4** | as set |
+
+Outside this table, since no circuit here sees it: a wrong LED. M940L3 behind the eye lens gives 115 to 250, an eye lamp on a behavior lamp's driver 45 to 128 (the reviewer, COMPUTED); only the LED checks and labels stand against it.
+
+**To try on the bench (Task 29):** both thyristors fired, each watched for 1 s (the switch pauses from heat at 17 and 37 W, and TI doesn't say whether its latch goes on counting then), cold and warm; a scope on the first microsecond of the thyristor's current; the ohmmeter: does the driver join the LED's minus to its 0 V, and are the LED's pins 2 and 3 joined; noise on the limit board's lead; how long the plug must be out.
 
 **What is off is tied down.** Looked at on 28 December, after another board's floating supply: behind every switch, link and unfitted part. The lamps' branch by 10 kΩ, the 15 V by the watch's divider, each lamp by its sense divider, the motors' supply by 4.7 kΩ, each camera's by its clamp. New: a 5 V clamp at each motor controller, whose own 5 V are gone while a switch's wire (4.7 kΩ) could still feed it. The unfitted second transmitter, `IN_CUT`'s transistor and the LED's link join nothing to a plug by themselves. While the LED is lit, its memory chip's 0 V float on purpose; what comes in passes 150 Ω, a clamp and a fuse.
 
