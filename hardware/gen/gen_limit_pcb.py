@@ -7,11 +7,16 @@ from __future__ import annotations
 
 import json
 import math
+import re
 
 import kicad_pcb as kp
 from limit_net import LIMIT, Net
 from place_limit import COVER, HOLES, H, W, labels
 
+OWN = "${KIPRJMOD}/lib/wl-limit.3dshapes/"
+#: Footprint -> body, where KiCad 10.0.5's library names one that it does not have
+BODY = {"HVSSOP-8-1EP_3x3mm_P0.65mm_EP1.57x1.89mm": "${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/VSSOP-8_3x3mm_P0.65mm.step",
+        "Molex_Micro-Fit_3.0_43045-0412_2x02_P3.00mm_Vertical": OWN + "Molex_43045-0412.step"}
 OUTER = 0.6  # mm, copper to the board's edge
 
 
@@ -83,6 +88,10 @@ def board(filled: bool = True, poured: bool = True) -> str:
         mid = kp.place_point(x, y, rot, (c[0] + c[2]) / 2, (c[1] + c[3]) / 2)
         b.place(lib, mod, r, d["value"], x, y, rot, {p: v for p, v in pins.get(r, {}).items() if p in have}, ref_at=mid, ref_angle=0, dnp=d["dnp"],
                 sch_path=d["path"], sheetname=f"/{d['sheet']}/", sheetfile=f"{d['sheet']}.kicad_sch")
+        body = next((b for k, b in BODY.items() if mod.startswith(k)), None)
+        if body:
+            b.footprints_text[-1], n_models = re.subn(r'\(model "[^"]*"', lambda _, to=body: f'(model "{to}"', b.footprints_text[-1])
+            assert n_models == 1, mod
         size = min(0.8, max(0.3, (max(c[2] - c[0], c[3] - c[1])) / (len(r) + 1)))
         text = b.footprints_text[-1].replace('(layer "F.SilkS")', '(layer "F.Fab")', 1).replace("(font (size 0.8 0.8) (thickness 0.15))", f"(font (size {size:.2f} {size:.2f}) (thickness {size * 0.15:.3f}))", 1)
         more = "".join(f'\t\t(property "{k}" "{kp._escape(v)}"\n\t\t\t(at 0 0 0)\n\t\t\t(layer "F.Fab")\n\t\t\t(hide yes)\n\t\t\t(uuid "{kp.uid()}")\n'

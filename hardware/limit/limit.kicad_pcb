@@ -10016,7 +10016,7 @@
 		(uuid "ca455253-8689-56df-afe2-0e4b6d152795")
 	)
 (embedded_fonts no)
-(model "${KICAD10_3DMODEL_DIR}/Connector_Molex.3dshapes/Molex_Micro-Fit_3.0_43045-0412_2x02_P3.00mm_Vertical.step"
+(model "${KIPRJMOD}/lib/wl-limit.3dshapes/Molex_43045-0412.step"
 		(offset
 			(xyz 0 0 0)
 		)
@@ -35472,7 +35472,7 @@
 		(uuid "84b30baa-f0f6-5c78-aad0-9d84d8503f1b")
 	)
 (embedded_fonts no)
-(model "${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/HVSSOP-8-1EP_3x3mm_P0.65mm_EP1.57x1.89mm.step"
+(model "${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/VSSOP-8_3x3mm_P0.65mm.step"
 		(offset
 			(xyz 0 0 0)
 		)
@@ -35909,7 +35909,7 @@
 		(uuid "51443548-0981-5f3c-b31d-73ca35e66c7c")
 	)
 (embedded_fonts no)
-(model "${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/HVSSOP-8-1EP_3x3mm_P0.65mm_EP1.57x1.89mm.step"
+(model "${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/VSSOP-8_3x3mm_P0.65mm.step"
 		(offset
 			(xyz 0 0 0)
 		)

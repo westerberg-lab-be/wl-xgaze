@@ -29,6 +29,7 @@ import limit_guard  # noqa: E402
 import limit_lamp  # noqa: E402
 import limit_lib  # noqa: E402
 import limit_rules  # noqa: E402
+from box_models import BLACK, METAL, box, step  # noqa: E402
 
 LIMIT = limit_lib.LIMIT
 SHEETS = (limit_lamp, limit_check, limit_guard)
@@ -64,11 +65,19 @@ def build() -> dict[Path, str]:
     return out
 
 
+def power_plug() -> str:
+    """A plain body for J1: KiCad 10.0.5 names one that it does not have. Outline from its footprint; 9.9 mm high is about right, not stated by the maker. For seeing the board, not for fitting."""
+    x1, x2, y1, y2, z, w = -4.08, 7.08, -6.81, 2.97, 9.9, 1.0
+    walls = [(x1, y1, x2, y1 + w), (x1, y2 - w, x2, y2), (x1, y1 + w, x1 + w, y2 - w), (x2 - w, y1 + w, x2, y2 - w)]
+    pins = [box(x - 0.32, y - 0.32, -3.0, x + 0.32, y + 0.32, 7.0, METAL) for x in (0, 3) for y in (0, -3)]
+    return step("Molex_43045-0412", [box(x1, y1, 0, x2, y2, 1.5, BLACK), *(box(a, b, 1.5, c, d, z, BLACK) for a, b, c, d in walls), *pins])
+
+
 def generate() -> dict[Path, str]:
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / f"{limit_lib.LIB}.kicad_sym").write_text(limit_lib.library_text())
         ks.LOCAL_SYMDIR = Path(tmp)
-        return {LIMIT / "lib" / f"{limit_lib.LIB}.kicad_sym": limit_lib.library_text(), **build()}
+        return {LIMIT / "lib" / f"{limit_lib.LIB}.kicad_sym": limit_lib.library_text(), LIMIT / "lib" / f"{limit_lib.LIB}.3dshapes" / "Molex_43045-0412.step": power_plug(), **build()}
 
 
 def main(argv: list[str] | None = None) -> int:
