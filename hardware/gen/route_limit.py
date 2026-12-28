@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -36,9 +37,36 @@ def tell(found: dict) -> int:
     return len(found["unconnected_items"]) + sum(v["severity"] == "error" for v in real)
 
 
+def set_apart(text: str) -> str:
+    """For the router only: each four-wire measuring track, with its amplifier's pin, is a net of its own, so nothing may join it. In a trial the router tied other parts to these tracks, the
+    transistor of the fast limit among them, and their current would have been read as the lamp's. `poured` gives the nets their names back. The board as KiCad saves it: nets by name."""
+    at = json.loads((LIMIT / "places.json").read_text())
+    pins = 0
+    for chip in ("U101", "U104"):
+        i = text.index(f'(property "Reference" "{chip}"')
+        start, end = text.rindex("\n\t(footprint ", 0, i), text.index("\n\t)", i)
+        block = text[start:end]
+        for pin in ("3", "4"):
+            m = re.search(rf'\(pad "{pin}" smd.*?\(at (\S+) (\S+?)\).*?\(net "(LED_\w)"\)', block, re.S)
+            name, (x, _) = f"FOUR_WIRE_{m[3]}_AT_{chip}_{pin}", kp.place_point(*at[chip], float(m[1]), float(m[2]))
+            block = block[:m.start()] + m[0].replace(f'(net "{m[3]}")', f'(net "{name}")') + block[m.end():]
+            mine = [s for s in re.findall(r"\n\t\(segment\n.*?\n\t\)", text, re.S)
+                    if f'(net "{m[3]}")' in s and "(width 0.2)" in s and "(locked yes)" in s and any(abs(float(v) - x) < 0.01 for v in re.findall(r"\((?:start|end) (\S+)", s))]
+            assert len(mine) == 2, (chip, pin, len(mine))  # down from the pin, across to the resistor's pad
+            pins += 1
+            text = text[:start] + block + text[end:]
+            for s in mine:
+                text = text.replace(s, s.replace(f'(net "{m[3]}")', f'(net "{name}")'))
+            end = start + len(block)
+    assert pins == 4
+    return text
+
+
 def poured(text: str) -> str:
     """0 V on both outer layers too, now that every 0 V pin has its own way to the inner plane. The router writes KiCad 10's own form: nets by name, no numbers."""
     kp.seed_uuids("wl-xgaze/limit/pour")
+    text = re.sub(r'"FOUR_WIRE_(LED_[A-Z])_AT_\w+"', r'"\1"', text)
+    assert "FOUR_WIRE" not in text
     e = gen_limit_pcb.OUTER
     zones = "".join(gen_limit_pcb.zone("GND", 0, layer, gen_limit_pcb._pts(e, e, W - e, H - e), 0, False) for layer in ("F.Cu", "B.Cu"))
     zones = zones.replace('(net 0)\n\t\t(net_name "GND")', '(net "GND")')
@@ -60,6 +88,7 @@ def main() -> int:
         for p in (src, raw, done):
             shutil.copy(LIMIT / f"limit.{end}", p.with_suffix(f".{end}"))
     check(src, a.out / "start.json")
+    src.write_text(set_apart(src.read_text()))
     with (a.out / "router.log").open("w") as log:
         run = subprocess.run([str(krt / ".venv/bin/python"), str(krt / "py_router/route.py"), str(src), str(raw), "--nets", "*", "--escalation", "off", "--no-fix-drc-settings",
                               "--same-net-pad-clearance", "0.1", "--no-power-tap-neckdown", "--layers", "F.Cu", "B.Cu"], cwd=krt, stdout=log, stderr=subprocess.STDOUT)
