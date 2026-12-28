@@ -32,7 +32,7 @@ def areas(b: kp.Board) -> list[tuple[str, str, list, int, bool]]:
     # LED minus, from the LED's plug to the driver's, on the second inner layer
     out.append(("LED_K", "In2.Cu", [(19.5, 33.0), (112.0, 33.0), (112.0, minus - 2.3), (122.0, minus - 2.3), (122.0, minus + 2.3), (115.5, minus + 2.3), (115.5, 36.5), (28.5, 36.5), (28.5, 43.0), (19.5, 43.0)], 5, True))
     # From the driver's plug along the left edge to the transistor's middle pin, on the same layer
-    out.append(("LED_DRV", "In2.Cu", [(10.2, 43.0), (18.0, 43.0), (18.0, 27.0), (10.0, 27.0), (6.0, 23.0), (6.0, 9.5), (10.5, 5.0), (37.6, 5.0), (37.6, 1.0), (8.6, 1.0), (1.0, 8.6), (1.0, 37.4), (10.2, 37.4)], 5, True))
+    out.append(("LED_DRV", "In2.Cu", [(10.2, 43.0), (18.0, 43.0), (18.0, 27.0), (10.0, 27.0), (6.0, 23.0), (6.0, 13.0), (14.0, 5.0), (28.0, 5.0), (30.2, 7.2), (37.9, 7.2), (37.6, 1.0), (8.6, 1.0), (1.0, 8.6), (1.0, 37.4), (10.2, 37.4)], 5, True))
     # Copper of the drain lead round the heat switch, on three layers: the lead is the way by which the transistor's heat reaches it if its tab does not touch the wall
     d = b.pad_pos("Q101", "2")[0]
     for layer in ("F.Cu", "In1.Cu", "In2.Cu"):
@@ -42,8 +42,23 @@ def areas(b: kp.Board) -> list[tuple[str, str, list, int, bool]]:
     q = b.pad_pos("Q101", "3")[0] - 1.0
     out.append(("LED_S", "F.Cu", [(q, 1.0), (s1, 1.0), (s1, 13.0), (42.0, 13.0), (42.0, 5.0), (q, 5.0)], 5, True))
     out.append(("LED_M", "F.Cu", _pts(m1, 9.0, m2, 13.0), 5, True))
-    out.append(("LED_A", "F.Cu", [(a2, 13.0), (a2, 1.0), (118.6, 1.0), (118.6, plus - 1.6), (121.6, plus - 1.6), (121.6, plus + 1.6), (115.4, plus + 1.6), (115.4, 4.2), (66.5, 4.2), (66.5, 13.0)], 5, True))
+    out.append(("LED_A", "F.Cu", [(a2, 13.0), (a2, 1.0), (113.0, 1.0), (113.0, plus - 1.6), (115.0, plus - 1.6), (115.0, plus - 3.7), (117.3, plus - 3.7), (117.3, plus - 1.6), (121.6, plus - 1.6), (121.6, plus + 1.6), (117.5, plus + 1.6),
+                                (117.5, 33.8), (109.8, 33.8), (109.8, 4.2), (66.5, 4.2), (66.5, 13.0)], 5, True))
     return out
+
+
+def ways(b: kp.Board) -> list[tuple[str, str, float, list]]:
+    """(net, layer, width, middle line): the lamp's current, 1.4 A, laid down before anything else is routed, so that no track or via of another net cuts the areas in two.
+    Without it a trial left LED_S and LED_A joined by nothing but thin tracks, and LED_DRV through a neck of 0.6 mm."""
+    def at(ref: str, pin: str) -> tuple[float, float]:
+        return b.pad_pos(ref, pin)
+    s, s1, m1, m2, a2 = at("Q101", "3"), at("R103", "1"), at("R103", "2"), at("R104", "1"), at("R104", "2")
+    d, k, dk, a, dd = at("Q101", "2"), at("J5", "2"), at("J4", "6"), at("J5", "1"), at("J4", "2")
+    return [("LED_S", "F.Cu", 2.2, [s, (43.6, s[1]), (43.6, s1[1]), s1]),
+            ("LED_M", "F.Cu", 2.8, [m1, m2]),
+            ("LED_A", "F.Cu", 2.4, [a2, (65.0, a2[1]), (65.0, 2.5), (111.4, 2.5), (111.4, a[1]), a]),
+            ("LED_DRV", "In2.Cu", 2.4, [dd, (dd[0], 32.0), (3.4, 23.0), (3.4, 13.2), (13.6, 3.0), (29.4, 3.0), (32.3, 5.9), (d[0], 5.9), d]),
+            ("LED_K", "In2.Cu", 2.6, [dk, (dk[0], 34.75), (113.75, 34.75), (113.75, k[1]), k])]
 
 
 def sense(b: kp.Board) -> list[tuple[str, tuple[float, float], tuple[float, float]]]:
@@ -113,6 +128,7 @@ def board(filled: bool = True, poured: bool = True) -> str:
             codes[name] = int(k)
     end = text.rindex("\t(embedded_fonts no)")
     tracks = "".join(track(codes[net], p, q) for net, p, q in sense(b))
+    tracks += "".join(track(codes[net], p, q, wide, layer) for net, layer, wide, line in ways(b) for p, q in zip(line, line[1:], strict=False) if p != q)
     return text[:end] + tracks + "".join(zone(net, codes[net], layer, pts, rank, solid) for net, layer, pts, rank, solid in areas(b) if poured or not (net == "GND" and layer != "In1.Cu")) + text[end:]
 
 

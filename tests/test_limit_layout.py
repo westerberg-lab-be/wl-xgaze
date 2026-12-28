@@ -13,6 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -205,3 +206,70 @@ def test_the_chosen_resistors_stand_together(net, placed) -> None:
     assert len(chosen) == 7
     for r in chosen:
         assert x1 < placed.at[r][0] < x2 and y1 < placed.at[r][1] < y2, r
+
+
+# ---------------------------------------------------------------- the lamp's current runs in filled areas
+WIDE = 2.0  # mm, the narrowest place on the way: 1.4 A warm 2 mm of 35 um copper by 1 K on an outer layer and 5 K on an inner one (COMPUTED, IPC-2221)
+GRID = 0.1
+WAYS = [("LED_S", "F.Cu", ("Q101", "3"), ("R103", "1")), ("LED_M", "F.Cu", ("R103", "2"), ("R104", "1")), ("LED_A", "F.Cu", ("R104", "2"), ("J5", "1")),
+        ("LED_DRV", "In2.Cu", ("J4", "2"), ("Q101", "2")), ("LED_K", "In2.Cu", ("J5", "2"), ("J4", "6"))]
+
+
+def raster(polys: list) -> np.ndarray:
+    """Which grid points lie in one of the areas."""
+    xs, ys = np.arange(0, pl.W, GRID), np.arange(0, pl.H, GRID)
+    out = np.zeros((len(ys), len(xs)), bool)
+    for pts in polys:
+        odd = np.zeros_like(out)
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True):
+            if y1 != y2:
+                rows = np.flatnonzero((y1 > ys) != (y2 > ys))
+                cross = x1 + (ys[rows] - y1) * (x2 - x1) / (y2 - y1)
+                odd[rows] ^= xs[None, :] < cross[:, None]
+        out |= odd
+    return out
+
+
+def joined(area: np.ndarray, a: tuple[float, float], b: tuple[float, float], wide: float) -> bool:
+    """Whether a disk `wide` across can go from one pad to the other without leaving the copper."""
+    r = int(round(wide / 2 / GRID))
+    free = area.copy()
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            if dx * dx + dy * dy <= r * r:
+                free &= np.roll(area, (dy, dx), (0, 1))
+
+    def near(p):
+        ys, xs = np.nonzero(free)
+        k = np.flatnonzero(np.hypot(xs * GRID - p[0], ys * GRID - p[1]) < wide / 2 + 1.0)
+        return {(int(ys[i]), int(xs[i])) for i in k}
+    goal, todo = near(b), list(near(a))
+    seen = set(todo)
+    while todo:
+        y, x = todo.pop()
+        if (y, x) in goal:
+            return True
+        for q in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+            if 0 <= q[0] < free.shape[0] and 0 <= q[1] < free.shape[1] and free[q] and q not in seen:
+                seen.add(q)
+                todo.append(q)
+    return False
+
+
+@pytest.mark.parametrize("name, layer, a, b", WAYS)
+def test_the_lamps_current_runs_in_filled_areas(placed, name, layer, a, b) -> None:
+    """Not in a track, and through no neck: the copper as KiCad poured it, everything cut out of it already."""
+    polys = [[(float(x), float(y)) for _, x, y in kids(f, "pts")[0][1:]] for z in kids(placed.tree, "zone") if placed.net_of(z) == name or val(z, "net_name") == name
+             for f in kids(z, "filled_polygon") if val(f, "layer") == layer]
+    assert polys, f"{name} is not poured"
+    area, p, q = raster(polys), placed.pads[a][0], placed.pads[b][0]
+    assert p[2] == q[2] == name
+    assert joined(area, p[:2], q[:2], WIDE)
+    # and it would tell: the same copper with a cut across it that leaves a neck of 1 mm
+    cut = area.copy()
+    mid = sorted((p[0], q[0]))
+    x = int((mid[0] + mid[1]) / 2 / GRID)
+    rows = np.flatnonzero(area[:, x])
+    cut[:, x - 2:x + 3] = False
+    cut[rows[0]:rows[0] + 10, x - 2:x + 3] = area[rows[0]:rows[0] + 10, x - 2:x + 3]
+    assert not joined(cut, p[:2], q[:2], WIDE)

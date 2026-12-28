@@ -26,6 +26,8 @@ FIXED = {"H101": (125.5, 4.5, 0), "J5": (W - 10.0, 29.0, 90), "J4": (11.5, 41.1,
          "Q101": (34.0, 3.1, 0), "R103": (49.0, 11.0, 0), "R104": (60.0, 11.0, 0), "U101": (49.0, 5.5, 0), "U104": (60.0, 5.5, 0), 
          # the heat switch at the transistor's drain lead (its middle one), and the two holes for the sensor that is glued to its tab
          "U304": (36.54, 5.9, 0), "TH1": (25.5, 7.0, 0),
+         # the two clamps at the LED's plug stand clear of the lamp's current, which passes between them
+         "D101": (115.0, 25.0, 180), "D102": (113.5, 32.6, 180),
          "U105": (40.0, 20.5, 0),  # the search else sets it where its two clamps find no room
          # each regulator with its two ceramics in series, at right angles, 10 mm from edges and plugs
          "U301": (77.0, 15.5, 0), "C301": (83.0, 14.5, 0), "C302": (87.5, 16.5, 270), "U302": (77.0, 24.0, 0), "C305": (83.0, 23.0, 0), "C306": (87.5, 25.0, 270)}
