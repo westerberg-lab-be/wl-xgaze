@@ -481,6 +481,36 @@ TEST(Tracker, one_wrong_count_does_not_cost_the_other_eye_for_good) {
   EXPECT_EQ(rig.tracker->counts().eyes[1].late, 64U);
 }
 
+/// Where nobody knows when an image came, nobody can say of which count it is. After 64 images, which is more than are ever on their way, the
+/// eye is believed all the same.
+TEST(Tracker, without_arrivals_an_eye_is_believed_again_after_64_images) {
+  Rig rig({});
+  const Picture picture = eye();
+  std::uint64_t given = 0;
+  const auto both = [&](std::uint64_t left, std::uint64_t right) {
+    rig.left->give(left, 0, picture), rig.right->give(right, 0, picture);
+    ++given;
+    const auto done = [&](std::size_t eye) {
+      std::uint64_t marked = 0;
+      for (const auto& of : {rig.tracker->counts().eyes[eye].fine}) for (std::size_t mark = 0; mark < of.size(); ++mark) marked += of[mark];
+      return marked;
+    };
+    // One sample a pulse of the left's, which is never behind.
+    ASSERT_TRUE(comes([&] { return done(0) >= given; })) << left;
+    while (rig.cable.take()) {
+    }
+  };
+  for (std::uint64_t pulse = 900; pulse < 902; ++pulse) both(pulse, pulse);
+  both(3, 902);
+  for (std::uint64_t pulse = 903; pulse < 903 + 63 && !HasFatalFailure(); ++pulse) both(pulse, pulse);
+  const std::uint64_t late = rig.tracker->counts().eyes[1].late;
+  EXPECT_GE(late, 63U);
+  for (std::uint64_t pulse = 966; pulse < 1000 && !HasFatalFailure(); ++pulse) both(pulse, pulse);
+  rig.end();
+  EXPECT_LT(rig.tracker->counts().eyes[1].late, late + 30);
+  EXPECT_EQ(rig.tracker->counts().new_runs, 1U);
+}
+
 /// A counter that stands still would otherwise be a new run a thousand times a second.
 TEST(Tracker, the_same_pulse_twice_is_one_image_and_counted) {
   SteppedClock clock;

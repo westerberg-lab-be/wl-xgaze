@@ -219,6 +219,35 @@ TEST(Judge, ImagesThatKeepComing10MsApartGiveNoSignal) {
   }
 }
 
+/// Over to a count that began anew, at the very next pulse (XY-165): one more image must agree, as after every loss of 10 ms (A8), however near
+/// the pulses are and wherever the eye is now. `test_validity.py` asks the same of the Python.
+TEST(Judge, AfterALossOneMoreImageMustAgree) {
+  using enum live::Mark;
+  Finder finder(Settings{}, kWide, kHigh, kUm);
+  const Found well = finder.find(eye());
+  Found aside = well;
+  aside.p1[0] += 60;
+  Judge judge(Limits{}, 1000);
+  const auto marks = [&](const Found& found, std::uint64_t pulse, live::Mark mark) {
+    const live::EyeSample sample = judge.judge(found, kUm, pulse);
+    EXPECT_EQ(sample.fine_mark, mark) << pulse;
+    EXPECT_EQ(sample.coarse_mark, mark) << pulse;
+  };
+  judge.after_a_loss();
+  marks(well, 1, not_believable);
+  marks(well, 2, good);
+  for (std::uint64_t pulse = 3; pulse < 50; ++pulse) marks(well, pulse, good);
+  judge.after_a_loss();
+  EXPECT_FALSE(judge.p1_held(50)) << "no old P1 counts";
+  marks(aside, 50, not_believable);
+  marks(aside, 51, good);  // no speed across the gap
+  judge.after_a_loss();
+  marks(aside, 52, not_believable);
+  marks(well, 53, not_believable);  // they do not agree
+  marks(well, 63, not_believable);  // nor 10 ms later
+  marks(well, 64, good);
+}
+
 TEST(Judge, OtherLimitsKeepWhatIsKnownOfTheEye) {
   Judge judge(Limits{}, 1000);
   Finder finder(Settings{}, kWide, kHigh, kUm);

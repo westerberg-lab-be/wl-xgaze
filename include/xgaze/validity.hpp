@@ -50,9 +50,10 @@ class Judge {
   /// it looks at the image of `pulse`.
   bool p1_held(std::uint64_t pulse) const noexcept { return started_ && good_ && pulse == pulse_ + 1; }
 
-  /// The next picture is of a count that began anew, though its pulse may not say so: nothing is known of the eye. `judge` sees a pulse that does
-  /// not rise by itself.
-  void start_over() noexcept { forget(), started_ = false; }
+  /// The eye was away for 10 ms or more, and how long the pulses cannot say: the next picture is of a count that began anew (count_began.hpp).
+  /// Nothing from before is held against it or for it, no speed, blink or P1's place, and as after every such loss one more image must agree
+  /// before a signal is good (the PI, 2026-12-23, A8). `judge` sees by itself a pulse that does not rise.
+  void after_a_loss() noexcept { forget(), started_ = false, fine_.lost = coarse_.lost = true; }
 
   /// Other limits from the next picture on. What it knows of the lids and of the last good places stays. They must be
   /// limits a `Judge` was made with, or could have been: nothing is checked here.
@@ -68,6 +69,7 @@ class Judge {
   struct Trail {
     Last at, waits;
     bool sure = false;
+    bool lost = false;  // nothing is known, and the first value alone is not believed (`after_a_loss`)
   };
   /// The newest so many numbers. Full, it forgets the oldest.
   struct Ring {

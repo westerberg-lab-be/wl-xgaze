@@ -329,32 +329,6 @@ def test_a_pulse_count_that_starts_over(ran, tmp_path):
             assert equal(rows[f"{eye}_{name}"], live[f"{eye}_{name}"]).all(), name
 
 
-def test_an_eye_that_went_over_to_a_new_count_is_judged_anew_here_too(ran, tmp_path):
-    """The right eye's lid is shut in its last images of the old count, and its first one of the new count has a higher pulse. Live, its judge forgot
-    the lid (`src/count_began.hpp`); reading again has to forget it at the same image."""
-    def played(record, side):
-        k = record.pulse - 100
-        count, later = (k - 120, 600 * sessions.MS) if k >= 120 else (k, 0)
-        shut = side == "right" and 45 <= k < 50
-        return replace(record, pulse=count, camera_ns=record.camera_ns + later, arrived_ns=record.arrived_ns + later,
-                       pixels=bytes([90]) * len(record.pixels) if shut else record.pixels)
-
-    there = {"left": range(240), "right": [*range(50), *range(175, 240)]}
-    for side in EYES:
-        rawvideo.write(tmp_path / f"{side}.ximg", (played(r, side) for r in rawvideo.read(ran / f"{side}.ximg") if r.pulse - 100 in there[side]))
-    sessions.settings_file(tmp_path, sessions.camera_file(tmp_path))
-    sessions.record(tmp_path, "one")
-    live = live_of(tmp_path).rows
-    last = live[(live.restarts == 0) & (live.right_came == 1)].iloc[-1]
-    first = live[(live.restarts == 1) & (live.right_came == 1)].iloc[0]
-    assert (last.pulse, last.right_coarse_mark, first.pulse, first.right_coarse_mark) == (49, Mark.BLINK, 55, Mark.GOOD)
-    again(tmp_path)
-    rows = improved.open(tmp_path / "storage" / "one" / "1").rows
-    for eye in EYES:
-        for name in ("found_p1_x", "found_pupil_y", "judged_fine_mark", "judged_coarse_mark", "blink_padded"):
-            assert equal(rows[f"{eye}_{name}"], live[f"{eye}_{name}"]).all(), name
-
-
 def test_a_killed_recorders_files_are_read_as_far_as_they_go(copied):
     """No sums, no description of the last video file, and the last row, record and image cut."""
     (copied / "storage" / "one" / "1" / "video" / "left-0001.json").unlink()

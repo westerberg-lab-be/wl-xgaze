@@ -601,8 +601,8 @@ void Tracker::Path::find(Side& side) noexcept {
     }
     const ImageHeader& header = copy->header;
     go_over(side, copy->settings);
-    // Over to a new count at a higher pulse: what the judge knew is of a time long past, a blink among it (welfare item 3).
-    if (count.anew(copy->start, header.pulse, header.arrived_ns, 1e9 / side.camera->facts().rate_hz)) side.judge.start_over();
+    // Over to a new count at a higher pulse: the eye was away for longer than the pulses say, so one more image must agree (welfare item 3).
+    if (count.anew(copy->start, header.pulse, header.arrived_ns, 1e9 / side.camera->facts().rate_hz)) side.judge.after_a_loss();
     side.finder_at.recording.store(copy->recording, std::memory_order_release);
     Recorder* const to = recorder(copy->recording);
     if (options.before_finding) options.before_finding(header.eye, header.pulse);

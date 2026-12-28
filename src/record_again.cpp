@@ -596,7 +596,7 @@ class EyeReader {
 
   /// As the tracker did where an eye went over to a count that began anew (count_began.hpp).
   void count_of(std::size_t row) {
-    if (count_of_last_.anew(r_.restarts(row), r_.pulse(row), live_.arrived_ns(row), 1e9 / camera_.rate_hz)) judge_.start_over();
+    if (count_of_last_.anew(r_.restarts(row), r_.pulse(row), live_.arrived_ns(row), 1e9 / camera_.rate_hz)) judge_.after_a_loss();
   }
 
   void settings_for(std::size_t row) {

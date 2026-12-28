@@ -80,22 +80,23 @@ class CountBegan {
   int say_so_ = 0;  // how many of this count's images, from its first on, say that it began anew: 2 are enough
 };
 
-/// **Whether an eye's judge has to forget**, for the finding thread and for whoever reads the files again: they go by the same rule, so that both say
-/// the same of an eye. `Judge` sees by itself a pulse that does not rise. An eye that went over at a higher one is told by this: it has another
+/// **Whether an eye was away for longer than its pulses say** (`Judge::after_a_loss`), for the finding thread and for whoever reads the files again: they go by the same rule, so that both say
+/// the same of an eye. `Judge` sees by itself a pulse that falls, and starts anew. An eye that went over at one no lower than its last is told by this: it has another
 /// count's number, and its moment moved by the half of `kLeast` that `CountBegan::holds` asks for at the least. One that was believed again after the
-/// other camera's slip has another number in the files too, but goes on where it was, and forgets nothing.
+/// other camera's slip has another number in the files too, but goes on where it was.
 class CountOfTheLast {
  public:
-  /// Each image that is judged, in order. True: nothing from before it holds.
+  /// Each image that is judged, in order. True: it was.
   bool anew(std::uint32_t number, std::uint64_t pulse, std::int64_t arrived_ns, double period_ns) noexcept {
     const std::optional<std::int64_t> began = CountBegan::moment(pulse, arrived_ns, period_ns);
-    const bool out = number != number_ && began && began_ && static_cast<double>(*began - *began_) >= CountBegan::kLeast / 2 * period_ns;
-    number_ = number, began_ = began;
+    const bool out = number != number_ && pulse >= pulse_ && began && began_ && static_cast<double>(*began - *began_) >= CountBegan::kLeast / 2 * period_ns;
+    number_ = number, pulse_ = pulse, began_ = began;
     return out;
   }
 
  private:
   std::uint32_t number_ = 0;
+  std::uint64_t pulse_ = 0;
   std::optional<std::int64_t> began_;
 };
 

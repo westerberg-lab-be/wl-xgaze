@@ -21,6 +21,7 @@
 #include "plain_eye.hpp"
 #include "roomy.hpp"
 #include "rows.hpp"
+#include "xgaze/record_again.hpp"
 #include "xgaze/track.hpp"
 
 namespace xgaze {
@@ -49,15 +50,19 @@ struct Played {
   std::vector<live::Message> messages;
   std::array<std::uint64_t, 2> given{};
   bool together = true;
+  /// Off where one eye is left out, its count not being the other's: in step the other then holds its image until one of this eye's is of its count
+  /// again, or this eye ends, for only they bring the time on. So the images are given ahead, as files have them. A live session's clock goes on by
+  /// itself (`live_an_eye_waits_for_no_other_that_is_left_out`).
+  bool one_at_a_time = true;
 
   static Setup setup() {
     Setup out;
     for (auto& eye : out.eyes) eye.camera = at_rate();
     return out;
   }
-  explicit Played(bool recorded_from_the_start = true) {
+  explicit Played(bool recorded_from_the_start = true, bool video = false) {
     recorder = std::make_unique<Recorder>(folder.places(), setup(), Keep::full, roomy(), clock);
-    recorder->stop_video("a test");
+    if (!video) recorder->stop_video("a test");
     rig = std::make_unique<Rig>(Tracker::Options{.in_step = true, .clock = clock, .recorder = recorded_from_the_start ? recorder.get() : nullptr});
   }
   std::int64_t arrives(std::int64_t place) const {
@@ -77,10 +82,11 @@ struct Played {
     ++given[eye];
   }
   void both_have_them() {
+    if (!one_at_a_time) return read();
     // Else one eye waits for an image of the other's that is not taken for one of its pulse. The rest is then given all the same, to see what comes of it.
     const auto had = [&] { return taken(0) >= given[0] && taken(1) >= given[1]; };
     for (int ms = 0; together && !had(); ++ms) {
-      if (ms == 20'000) ADD_FAILURE() << "the two eyes no longer go together", together = false;
+      if (ms == 10'000) ADD_FAILURE() << "the two eyes no longer go together", together = false;
       std::this_thread::sleep_for(1ms);
     }
     read();
@@ -99,17 +105,23 @@ struct Played {
     }
   }
   void end() {
-    rig->end();
+    rig->left->end("end of file"), rig->right->end("end of file");
+    for (int ms = 0; ms < 30'000 && !rig->tracker->wait(1ms); ++ms) read();  // the socket holds few
+    ASSERT_TRUE(rig->tracker->wait(0ms)) << "it never ended";
     read();
     recorder->close();
     ASSERT_TRUE(recorder->wait(30s));
   }
 
-  /// One image of each eye a place, 400 places, with the count that its back end gives it there; -1: none came. The right eye's comes 50 us later.
-  void counted(const std::function<std::int64_t(std::int64_t)>& left, const std::function<std::int64_t(std::int64_t)>& right) {
-    for (std::int64_t place = 0; place < 400; ++place) {
-      if (const std::int64_t count = left(place); count >= 0) give(0, 'w', static_cast<std::uint64_t>(count), place);
-      if (const std::int64_t count = right(place); count >= 0) give(1, 'w', static_cast<std::uint64_t>(count), place, 50'000);
+  /// One image of each eye a place, 400 places or as many as said, with the count that its back end gives it there; -1: it came incomplete, and was not counted. The
+  /// right eye's comes 50 us later. From place `ahead` on they are given ahead.
+  void counted(const std::function<std::int64_t(std::int64_t)>& left, const std::function<std::int64_t(std::int64_t)>& right, std::int64_t ahead,
+               std::int64_t places = 400) {
+    for (std::int64_t place = 0; place < places; ++place) {
+      one_at_a_time = place < ahead;
+      const std::int64_t l = left(place), r = right(place);
+      give(0, l < 0 ? 'b' : 'w', static_cast<std::uint64_t>(l), place);
+      give(1, r < 0 ? 'b' : 'w', static_cast<std::uint64_t>(r), place, 50'000);
       ASSERT_NO_FATAL_FAILURE(both_have_them()) << place;
     }
   }
@@ -299,10 +311,12 @@ TEST(TrackerCounts, one_count_too_high_shifts_nobody) {
   for (const std::int64_t missed : {0, 1, 3}) {
     Played played;
     ASSERT_NO_FATAL_FAILURE(played.counted([](std::int64_t place) { return place == 100 ? 5000 : place; },
-                                           [&](std::int64_t place) { return place < 50 ? place : place < 50 + missed ? -1 : place - missed; }));
+                                           [&](std::int64_t place) { return place < 50 ? place : place < 50 + missed ? -1 : place - missed; }, 102));
     ASSERT_NO_FATAL_FAILURE(played.end());
     EXPECT_EQ(played.wrong_pairs(), 0U) << missed;
-    EXPECT_EQ(played.rig->tracker->counts().eyes[1].late, 64U) << missed;
+    // Its image of place 101 besides, if that is measured after the 5000 was sent and before the left's count is seen to fall.
+    const std::uint64_t late = played.rig->tracker->counts().eyes[1].late;
+    EXPECT_TRUE(late == 64 || late == 65) << late << ", " << missed;
     EXPECT_EQ(played.rig->tracker->counts().new_runs, 1U) << missed;
   }
 }
@@ -311,7 +325,16 @@ TEST(TrackerCounts, one_count_too_high_shifts_nobody) {
 /// began anew, so the right waits its 64 images, and that is all.
 TEST(TrackerCounts, a_small_slip_that_stays_carries_nobody_over) {
   Played played;
-  ASSERT_NO_FATAL_FAILURE(played.counted([](std::int64_t place) { return place < 100 ? place : place - 2; }, [](std::int64_t place) { return place; }));
+  ASSERT_NO_FATAL_FAILURE(played.counted([](std::int64_t place) { return place < 100 ? place : place - 2; }, [](std::int64_t place) { return place; }, 100));
+  ASSERT_NO_FATAL_FAILURE(played.end());
+  EXPECT_EQ(played.rig->tracker->counts().eyes[1].late, 64U);
+}
+
+/// One count too low, long after the count began, in a camera whose clock goes on: by that clock its images are then 4, 5, 6 (XY-169), as if a count
+/// had begun just now. Its back end's count is back where it was with the next image, so nobody goes over.
+TEST(TrackerCounts, one_count_too_low_carries_nobody_over) {
+  Played played;
+  ASSERT_NO_FATAL_FAILURE(played.counted([](std::int64_t place) { return place == 600 ? 3 : place; }, [](std::int64_t place) { return place; }, 600, 760));
   ASSERT_NO_FATAL_FAILURE(played.end());
   EXPECT_EQ(played.rig->tracker->counts().eyes[1].late, 64U);
 }
@@ -322,43 +345,70 @@ TEST(TrackerCounts, nobody_goes_over_to_a_count_that_began_too_soon_after_the_la
   for (const std::int64_t gap : {450, 475}) {
     Played played;
     const std::vector<Count> counts{{times('w', 40), times('w', 10) + times('b', 30)}, {times('w', 60), times('b', 20) + times('w', 40), gap}};
-    ASSERT_NO_FATAL_FAILURE(played.play(counts));
-    ASSERT_NO_FATAL_FAILURE(played.end());
     const bool over = 40 + gap >= static_cast<std::int64_t>(CountBegan::kLeast);
+    ASSERT_NO_FATAL_FAILURE(played.play(counts, [&](std::size_t count, std::uint64_t pulse) {
+      if (!over && count == 1 && pulse == 20) played.one_at_a_time = false;
+    }));
+    ASSERT_NO_FATAL_FAILURE(played.end());
     EXPECT_EQ(played.messages.back().samples[0].right.coarse_mark == Mark::good, over) << gap;
     if (over) played.says_the_truth(counts);
     EXPECT_EQ(played.wrong_pairs(), 0U) << gap;
   }
 }
 
-/// The right eye's lid is shut in its last images of the old count, and it is back at a higher pulse, open. What was known of the lid is of long ago
-/// (welfare item 3): its first image is good. An eye that is only believed again knows it still.
-TEST(TrackerCounts, the_judge_forgets_with_a_new_count_and_only_then) {
-  const Picture shut(kWide * kHigh, 90);
-  for (const bool anew : {true, false}) {
-    Played played;
-    for (std::int64_t k = 0; k < 40; ++k) {
-      played.give(0, 'w', static_cast<std::uint64_t>(k), k), played.give(1, 'w', static_cast<std::uint64_t>(k), k, 0, k < 35 ? nullptr : &shut);
-      ASSERT_NO_FATAL_FAILURE(played.both_have_them());
+/// By this PC's own clock, as in a session: while the right eye is left out, after one wrong count or a slip of the left's, each image of the left's
+/// is sent before its next one comes.
+TEST(TrackerCounts, live_an_eye_waits_for_no_other_that_is_left_out) {
+  for (const bool slip : {false, true}) {
+    Rig rig({});
+    const Picture picture = eye();
+    for (std::int64_t place = 0; place < 150 && !HasFailure(); ++place) {
+      const auto count = static_cast<std::uint64_t>(place < 100 ? place : slip ? place - 2 : place == 100 ? 5000 : place);
+      const auto pulse = static_cast<std::uint64_t>(slip && place >= 100 ? place - 2 : place);
+      const std::int64_t arrived = (1000 + place) * kMs;
+      rig.left->give(count, arrived, picture, live::Barcode::unknown, place * kMs);
+      rig.right->give(static_cast<std::uint64_t>(place), arrived, picture, live::Barcode::unknown, place * kMs);
+      for (;;) {
+        const auto message = rig.message();
+        ASSERT_TRUE(message) << "nothing sent for 10 s at place " << place << ", " << slip;
+        const live::Sample& sample = message->samples[0];
+        // The one wrong count is placed by the camera's clock (trigger_match.hpp): it shows in the next image, whose count falls.
+        // While both eyes are in, either may be the late one here; from place 102 on only the left's images are in any sample.
+        if (sample.pulse == pulse && (place < 102 || sample.left.coarse_mark == Mark::good)) break;
+      }
     }
-    ASSERT_EQ(played.messages[38].samples[0].right.coarse_mark, Mark::blink);
-    // Anew, from place 600 on; else the left's count slips by one and stays there.
-    for (std::int64_t k = anew ? 0 : 40; k < 160; ++k) {
-      const std::int64_t place = anew ? 600 + k : k;
-      played.give(0, 'w', static_cast<std::uint64_t>(anew ? k : k - 2), place);
-      // Believed again, the lid opens with the first image that is.
-      const bool shut_still = !anew && k < 40 + 64 + 2;
-      played.give(1, anew && k < 45 ? 'b' : 'w', static_cast<std::uint64_t>(k), place, 0, shut_still ? &shut : nullptr);
-      ASSERT_NO_FATAL_FAILURE(played.both_have_them());
-    }
+    rig.end();
+    EXPECT_EQ(rig.tracker->counts().new_runs, 1U) << slip;
+  }
+}
+
+/// The right eye is back in the new count 3 pulses above its last, and was away for more than half a second: one more image must agree, as after every
+/// loss of 10 ms (welfare item 3; A8). In one count 3 pulses are 3 ms, and its first image is good. Reading the video again says the same.
+TEST(TrackerCounts, the_judge_takes_going_over_for_a_loss) {
+  for (const std::int64_t gap : {520, 0}) {  // 0: the same count goes on
+    Played played(true, true);
+    std::vector<Count> counts{{times('w', 40), times('w', 10) + times('b', 2) + times('w', 28)}};
+    if (gap > 0) counts = {{times('w', 40), times('w', 10) + times('b', 30)}, {times('w', 40), times('b', 12) + times('w', 28), gap}};
+    ASSERT_NO_FATAL_FAILURE(played.play(counts));
     ASSERT_NO_FATAL_FAILURE(played.end());
-    std::optional<Mark> first;
+    played.says_the_truth(counts);
+    std::map<std::uint64_t, Mark> marks;
     for (const live::Message& message : played.messages) {
-      const live::Sample& sample = message.samples[0];
-      if (message.run != played.messages[0].run && sample.pulse >= (anew ? 45U : 106U) && !first) first = sample.right.coarse_mark;
+      if (gap == 0 || message.run != played.messages[0].run) marks[message.samples[0].pulse] = message.samples[0].right.coarse_mark;
     }
-    ASSERT_TRUE(first);
-    EXPECT_EQ(*first, anew ? Mark::good : Mark::blink) << anew;
+    EXPECT_EQ(marks[12], gap > 0 ? Mark::not_believable : Mark::good) << gap;
+    EXPECT_EQ(marks[13], Mark::good) << gap;
+
+    const RetrackCounts again = read_again({.session = played.folder.session().string(), .storage = played.folder.storage().string(), .settings = "", .say = nullptr});
+    EXPECT_EQ(again.eyes[1].video, again.eyes[1].came) << gap;
+    const std::string rows = text(std::filesystem::path(again.folder) / "rows.bin");
+    const RowsOnDisk live(played.folder.session());
+    const std::size_t bytes = rows.size() / live.size(), mark = RowsOnDisk::offset("right_judged_coarse_mark").value();
+    std::size_t other = 0;
+    for (std::size_t k = 0; k < live.size(); ++k) {
+      other += live.at(k, "right_came") == 1 && static_cast<unsigned char>(rows[k * bytes + mark]) != live.at(k, "right_judged_coarse_mark");
+    }
+    EXPECT_EQ(other, 0U) << gap;
   }
 }
 
@@ -452,6 +502,18 @@ TEST(TrackerCounts, a_slip_or_one_wrong_count_says_nothing_to_the_other_eye) {
   EXPECT_EQ(told([](std::int64_t k) { return static_cast<std::uint64_t>(k < 1000 ? k : k - 511); }), 0U);
   EXPECT_EQ(told([](std::int64_t k) { return static_cast<std::uint64_t>(k < 1000 ? k : k - 2); }, [](std::int64_t k) { return k < 1500 ? k : k + 5000; }), 0U)
       << "a slip, and later a pause";
+}
+
+/// Reading the files again, an eye that was believed again has another number too, and goes on where it was.
+TEST(TrackerCounts, only_an_eye_that_went_over_to_a_new_count_was_away) {
+  constexpr double kPeriod = 1e6;
+  CountOfTheLast last;
+  EXPECT_FALSE(last.anew(0, 100, 1100 * kMs, kPeriod)) << "the first of all";
+  EXPECT_FALSE(last.anew(0, 101, 5000 * kMs, kPeriod)) << "a pause";
+  EXPECT_FALSE(last.anew(1, 165, 5064 * kMs, kPeriod)) << "believed again";
+  EXPECT_TRUE(last.anew(2, 170, 6000 * kMs, kPeriod));
+  EXPECT_FALSE(last.anew(2, 171, 6001 * kMs, kPeriod));
+  EXPECT_FALSE(last.anew(3, 5, 7000 * kMs, kPeriod)) << "a pulse that falls the judge sees itself";
 }
 
 TEST(TrackerCounts, a_number_is_not_raised_twice) {

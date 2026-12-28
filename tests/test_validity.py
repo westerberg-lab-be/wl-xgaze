@@ -105,6 +105,20 @@ def test_p1_s_place_is_good_for_the_very_next_image_only():
     assert [pulse for pulse in range(20) if judge.p1_held(pulse)] == [4]
 
 
+def test_after_a_loss_one_more_image_must_agree():
+    """Over to a count that began anew, at the very next pulse (XY-165; A8). `finder_test.cpp` asks the same of the C++."""
+    judge, aside = Judge(Limits(), 1000), replace(WELL, p1=(WELL.p1[0] + 60, WELL.p1[1]))
+    marks = lambda found, pulse: _marks([judge.judge(found, UM, pulse)])[0]  # noqa: E731
+    refused, good = (Mark.NOT_BELIEVABLE,) * 2, (Mark.GOOD,) * 2
+    judge.after_a_loss()
+    assert [marks(WELL, pulse) for pulse in range(1, 50)] == [refused] + [good] * 48
+    judge.after_a_loss()
+    assert not judge.p1_held(50)
+    assert [marks(aside, 50), marks(aside, 51)] == [refused, good], "no speed across the gap"
+    judge.after_a_loss()
+    assert [marks(aside, 52), marks(WELL, 53), marks(WELL, 63), marks(WELL, 64)] == [refused, refused, refused, good]
+
+
 def test_a_lost_pupil_leaves_fine_alone():
     e = _judge_all([replace(WELL, pupil=NONE, axes_px=NONE, angle_rad=math.nan, lid_upper_mm=math.nan,
                             lid_lower_mm=math.nan)])[0]

@@ -357,7 +357,7 @@ starts (`camera_ns`), wherever that step lies within a quarter of a period of a 
 - **An eye that had no whole image as the count started over** can be told only by the other eye that it did, for its own numbers need not have fallen. In one count,
   an image's arrival less its back end's count in periods is the same moment in both eyes. **It goes over only to a count that surely began anew:** the other eye's
   first two images of it both put its beginning 512 periods or more after any moment that eye's images gave before (1.02 s at 500/s), and this eye's image lies nearer to
-  that beginning than to the old one. Then it takes its back end's count. After one wrong count, or a slip of a few, nobody goes over: the other eye's images are left out,
+  that beginning than to the old one. Then it takes its back end's count, and its first image is `not believable` until a second agrees, as after every loss of 10 ms. After one wrong count, or a slip of a few, nobody goes over: the other eye's images are left out,
   64 of them, before it is believed again.
   - **What is then missing or wrong:** where the new count began sooner than that, where **neither** eye had a whole image until its own numbers had passed its last one (the
     silence then reads as missed triggers, in both eyes), or where images have no `arrived_ns`, an eye's images may lie in rows of the count before, or in none (`no_row`), up
