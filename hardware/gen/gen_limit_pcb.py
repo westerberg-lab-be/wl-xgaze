@@ -22,8 +22,9 @@ def areas(b: kp.Board) -> list[tuple[str, str, list, int, bool]]:
     """(net, layer, outline, priority, solid at the pads). The lamp's current runs in these areas, not in tracks."""
     whole = _pts(OUTER, OUTER, W - OUTER, H - OUTER)
     out = [("GND", layer, whole, 0, False) for layer in ("F.Cu", "In1.Cu", "B.Cu")] + [("+3V3", "In2.Cu", whole, 0, False)]
+    plus, minus = b.pad_pos("J5", "1")[1], b.pad_pos("J5", "2")[1]
     # LED minus, from the LED's plug to the driver's, on the second inner layer
-    out.append(("LED_K", "In2.Cu", [(19.5, 33.0), (112.0, 33.0), (112.0, 20.5), (122.0, 20.5), (122.0, 25.0), (115.5, 25.0), (115.5, 36.5), (28.5, 36.5), (28.5, 43.0), (19.5, 43.0)], 5, True))
+    out.append(("LED_K", "In2.Cu", [(19.5, 33.0), (112.0, 33.0), (112.0, minus - 2.3), (122.0, minus - 2.3), (122.0, minus + 2.3), (115.5, minus + 2.3), (115.5, 36.5), (28.5, 36.5), (28.5, 43.0), (19.5, 43.0)], 5, True))
     # From the driver's plug along the left edge to the transistor's middle pin, on the same layer
     out.append(("LED_DRV", "In2.Cu", [(10.2, 43.0), (18.0, 43.0), (18.0, 27.0), (10.0, 27.0), (6.0, 23.0), (6.0, 9.5), (10.5, 5.0), (37.6, 5.0), (37.6, 1.0), (8.6, 1.0), (1.0, 8.6), (1.0, 37.4), (10.2, 37.4)], 5, True))
     # The areas end at the middle of the two resistors' pads, so the four-wire tracks (`sense`) leave from the free inner side
@@ -31,7 +32,7 @@ def areas(b: kp.Board) -> list[tuple[str, str, list, int, bool]]:
     q = b.pad_pos("Q101", "3")[0] - 1.0
     out.append(("LED_S", "F.Cu", [(q, 1.0), (s1, 1.0), (s1, 13.0), (42.0, 13.0), (42.0, 5.0), (q, 5.0)], 5, True))
     out.append(("LED_M", "F.Cu", _pts(m1, 9.0, m2, 13.0), 5, True))
-    out.append(("LED_A", "F.Cu", [(a2, 13.0), (a2, 1.0), (118.6, 1.0), (118.6, 26.4), (121.6, 26.4), (121.6, 29.6), (115.4, 29.6), (115.4, 4.2), (66.5, 4.2), (66.5, 13.0)], 5, True))
+    out.append(("LED_A", "F.Cu", [(a2, 13.0), (a2, 1.0), (118.6, 1.0), (118.6, plus - 1.6), (121.6, plus - 1.6), (121.6, plus + 1.6), (115.4, plus + 1.6), (115.4, 4.2), (66.5, 4.2), (66.5, 13.0)], 5, True))
     return out
 
 

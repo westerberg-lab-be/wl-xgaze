@@ -19,7 +19,7 @@ from limit_net import LIMIT, Net, order
 W, H = 130.0, 46.0  # mm; y = 0 is the edge at the case's rear wall, y = H looks at the main board
 STEP, CELL, GAP, EDGE = 0.5, 0.25, 0.15, 1.0
 HOLES = ((4.5, 4.5), (4.5, 41.5), (125.5, 41.5))  # and H101, the one that joins the shield to the case
-FIXED = {"H101": (125.5, 4.5, 0), "J5": (W - 10.0, 28.0, 90), "J4": (11.5, 41.1, 0), "J3": (33.0, 41.1, 0), "J1": (54.0, 37.5, 0), "J2": (66.0, 41.1, 0),
+FIXED = {"H101": (125.5, 4.5, 0), "J5": (W - 10.0, 29.0, 90), "J4": (11.5, 41.1, 0), "J3": (33.0, 41.1, 0), "J1": (54.0, 37.5, 0), "J2": (66.0, 41.1, 0),
          "Q101": (34.0, 3.1, 0), "R103": (49.0, 11.0, 0), "R104": (60.0, 11.0, 0), "U101": (49.0, 5.5, 0), "U104": (60.0, 5.5, 0), "U304": (36.5, 9.0, 0),
          # each regulator with its two ceramics in series, at right angles, 10 mm from edges and plugs
          "U301": (77.0, 15.5, 0), "C301": (83.0, 14.5, 0), "C302": (87.5, 16.5, 270), "U302": (77.0, 24.0, 0), "C305": (83.0, 23.0, 0), "C306": (87.5, 25.0, 270)}

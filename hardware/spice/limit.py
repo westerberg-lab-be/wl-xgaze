@@ -436,10 +436,10 @@ Rf1 led_limit_full 0 8.2k
 Rf2 led_limit_clear 0 8.2k
 Rm1 i_led 0 100k
 Rm2 led_limit_thr 0 100k
-Rm3 led_limit_hold_n 0 10k
-Rm4 led_limit_hot_n 0 10k
-Rm5 led_limit_over_n 0 10k
-Rm6 led_ok 0 10k
+Rm3 led_limit_hold_n 0 33k
+Rm4 led_limit_hot_n 0 33k
+Rm5 led_limit_over_n 0 33k
+Rm6 led_ok 0 33k
 Vhot hot 0 {a.hot}
 """
     text += f"Cin drv_in 0 {a.cin}\nRin drv_in 0 1.5k\nCout drv_out 0 {a.farad}\nRk led_k drv_m {'10m' if a.grounded else '0.1'}\nRm drv_m 0 {'1u' if a.grounded else '10m'}\n"
@@ -467,7 +467,7 @@ LADDER = ("reltol=1e-3 cshunt=1e-11", "reltol=1e-3 cshunt=3e-11", "reltol=1e-3 c
           "reltol=3e-4 trtol=1 cshunt=1e-10 method=trap", "reltol=3e-3 cshunt=1e-10", "reltol=1e-3")
 
 
-def run(text: str, *signals: str, keep: Path | None = None, timeout: int = 20) -> dict[str, list[float]]:
+def run(text: str, *signals: str, keep: Path | None = None, timeout: int = 60) -> dict[str, list[float]]:
     """ngspice in batch mode: name -> values, "t" the time."""
     said = ""
     for numerics in LADDER:

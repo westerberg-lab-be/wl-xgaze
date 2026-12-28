@@ -5,6 +5,8 @@
     python3 hardware/spice/limit_runs.py cases     # start, steps, plug, wrong LED, heat, self-test, the box's switch
     python3 hardware/spice/limit_runs.py window    # what passes the check of the LED; the proof resistor
     python3 hardware/spice/limit_runs.py rails     # a regulator fails while the lamp is lit: the light until the thyristor has it dark
+    python3 hardware/spice/limit_runs.py bypass    # current that passes by the driver's measurement, or by the lamp's transistor
+    python3 hardware/spice/limit_runs.py answers   # what a failing regulator puts on the plug to the main board
     python3 hardware/spice/limit_runs.py surge     # the LED's largest current for microseconds, the simulator's step halved until it no longer matters
     python3 hardware/spice/limit_runs.py pins      # highest and lowest voltage at every chip's pin when a lead is shorted and let go
     python3 hardware/spice/limit_runs.py faults F  # every single fault of every part, one by one; adds to F (json lines) and goes on where it stopped
@@ -235,7 +237,7 @@ RAIL_FAULTS = {"10.5 V: divider's lower resistor shorted": _close("v10_fb", "0",
 def rails(parts: dict) -> list[dict]:
     """A regulator fails at 0.5 s while the lamp stands at 65 W/m2: the light afterwards, the thyristor's and the fuse's current. With "lost" the output of the limiter's amplifier stands at the 15 V as well: the worst that a
     spoiled chip could do."""
-    jobs = [(n, x, volts, fuse, lost) for n, x in RAIL_FAULTS.items() for volts, fuse, lost in ((15.0, (9.55, 8.0), False), (15.0, (16.7, 8.0), False), (24.0, (9.55, 8.0), False), (15.0, (16.7, 8.0), True))]
+    jobs = [(n, x, volts, fuse, lost) for n, x in RAIL_FAULTS.items() for volts, fuse, lost in ((15.0, (9.55, 8.0), False), (15.0, (16.7, 8.0), False), (24.0, (9.55, 8.0), False), (15.0, (16.7, 8.0), True), (24.0, (9.55, 8.0), True))]
 
     def go(job: tuple) -> dict:
         name, lines, volts, fuse, lost = job
@@ -254,6 +256,59 @@ def rails(parts: dict) -> list[dict]:
         return {"case": name, "volts": volts, "fuse": fuse[0], "lost": lost, **{k: round(v, 3) for k, v in now.items()}, "end_W_m2": round(mean(w, LIGHT, 0.75, 0.8) * LIGHT_PER_AMP, 3),
                 "fuse_A": round(max(w["i(Vfuse)"]), 2), "scr_I2t": round(sum((b - a) * v * v for a, b, v in zip(w["t"], w["t"][1:], w["i(Vscr1)"])), 4),
                 "step_ns": None if held is None else 40 / 2 ** held}
+    return every(go, jobs)
+
+
+JOIN = "Vrk rk 0 PWL(0 0 0.5 0 0.500001 1)\n.model gone sw(vt=0.5 vh=0.1 ron=20m roff=1e9)\n"
+
+
+def bypass(parts: dict) -> list[dict]:
+    """What lets the current pass by one of the two that measure it, at 0.5 s: the transistor shorted (then only the driver's own limit holds), LED minus on 0 V (then only this board's). The light above 71.4 W/m2, and its dose."""
+    q = next(f for f in single_faults(parts) if str(f) == "Q101 short 2-3")
+    later = "PWL(0 0 0.5 0 0.500001 1)"
+    jobs = [("transistor shorts, driver healthy", Around(bench=JOIN + _close("led_drv", "led_s", "q")), ())]
+    jobs += [(f"transistor shorted before, now the driver shorts too; the box's switch at {x} A", Around(driver="both", short_at=later, box_limit=x), (q,)) for x in (1.21, 1.39)]
+    jobs += [(f"LED minus meets 0 V, level {x} A, {v:g} V", Around(volts=v, level=f"PWL(0 {x})", bench=JOIN + _close("led_k", "0", "k")), ()) for x, v in ((1.0, 15.0), (0.5, 15.0), (1.0, 24.0))]
+    jobs += [("LED minus on 0 V from the start", Around(bench="Rk0 led_k 0 20m\n"), ()), ("LED minus on 0 V from the start, a wrong LED", Around(led=WRONG, bench="Rk0 led_k 0 20m\n"), ())]
+
+    def go(job: tuple) -> dict:
+        name, around, broken = job
+        before, held = None, None
+        for k in range(5):
+            w = run(deck(parts, replace(around, bench=around.bench + finely((0.5,), STEPS[0] / 2 ** k)), Seal(), 0.85, max_step=1e-4 / 2 ** k, faults=broken), *USUAL, timeout=90)
+            late = [(t, v) for t, v in zip(w["t"], w[LIGHT]) if t >= 0.5]
+            pieces = [(b[0] - a[0], (a[1] + b[1]) / 2) for a, b in zip(late, late[1:])]
+            now = {"peak_A": max(v for _, v in late), "over_71.4_ms": 1e3 * sum(dt for dt, v in pieces if v * LIGHT_PER_AMP > 71.4),
+                   "dose_over_level_mJ_m2": 1e3 * LIGHT_PER_AMP * sum(dt * (v - 1.0) for dt, v in pieces if v > 1.0), "end_A": mean(w, LIGHT, 0.80, 0.85)}
+            if before and all(abs(now[x] - before[x]) <= max(0.01 * abs(now[x]), {"peak_A": 0.01, "over_71.4_ms": 0.002, "dose_over_level_mJ_m2": 0.1, "end_A": 0.002}[x]) for x in now):
+                held = k
+                break
+            before = now
+        return {"case": name, **{k: round(v, 4) for k, v in now.items()}, "end_W_m2": round(now["end_A"] * (WRONG_PER_AMP if around.led is WRONG else LIGHT_PER_AMP), 2),
+                "hold_n": round(mean(w, "v(hold_n)", 0.80, 0.85), 2), "step_ns": None if held is None else 40 / 2 ** held}
+    return every(go, jobs)
+
+
+def answers(parts: dict) -> list[dict]:
+    """The highest voltage on each contact of J2, and how long it is over 3.6 V, when a regulator of this board fails; the main board's resistors to 0 V are there, its clamps are not."""
+    lines = ("i_led", "led_limit_thr", "led_limit_over_n", "led_limit_hold_n", "led_ok", "led_limit_hot_n", "led_limit_clear", "led_limit_full")
+    jobs = [(n, x, v) for n, x in RAIL_FAULTS.items() for v in (15.0, 24.0)]
+
+    def go(job: tuple) -> dict:
+        name, more, volts = job
+        before, held = None, None
+        for k in range(5):
+            w = run(deck(parts, Around(volts=volts, fuse=(9.55, 8.0), bench=JOIN.replace("20m", "0.3") + more + finely((0.5,), STEPS[0] / 2 ** k)), Seal(), 0.8, max_step=1e-4 / 2 ** k),
+                    *USUAL, *(f"v({x})" for x in lines), timeout=90)
+            now = {}
+            for x in lines:
+                late = [(t, v) for t, v in zip(w["t"], w[f"v({x})"]) if t >= 0.5]
+                now[x] = (max(v for _, v in late), 1e3 * sum(b[0] - a[0] for a, b in zip(late, late[1:]) if a[1] > 3.6), late[-1][1])
+            if before and all(abs(now[x][0] - before[x][0]) <= max(0.05, 0.01 * now[x][0]) and abs(now[x][1] - before[x][1]) <= max(0.005, 0.02 * now[x][1]) for x in lines):
+                held = k
+                break
+            before = now
+        return {"case": name, "volts": volts, "step_ns": None if held is None else 40 / 2 ** held, **{x: tuple(round(v, 3) for v in now[x]) for x in lines}}
     return every(go, jobs)
 
 
@@ -463,8 +518,8 @@ def main(argv: list[str]) -> int:
     elif what == "pins":
         for r in pins(parts):
             print(r)
-    elif what == "rails":
-        for r in rails(parts):
+    elif what in ("rails", "bypass", "answers"):
+        for r in {"rails": rails, "bypass": bypass, "answers": answers}[what](parts):
             print(r, flush=True)
     elif what == "surge":
         for r in surge(parts):

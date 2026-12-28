@@ -78,13 +78,15 @@ def test_erc_is_clean(limit, tmp_path) -> None:
 def test_both_ends_of_a_plug_agree(limit, box, name) -> None:
     """Contact for contact, from the two generated drawings; and the same header, so a straight cable fits."""
     here, there = plug(limit, name), plug(box, name)
+    if box.parts[one(box, value=name)]["mpn"] == "1757255":
+        pytest.xfail("waits for the main board's drawing with 4 contacts at the LED's pair (3 empty, 4 the shield), asked for on 2026-12-28")
     assert here == there and len(here) >= 3
     assert limit.parts[one(limit, value=name)]["mpn"] == box.parts[one(box, value=name)]["mpn"] != ""
 
 
 def test_a_cable_fits_one_plug_only(limit, box) -> None:
     mine = [limit.parts[r]["sym"] for r in limit.refs() if limit.parts[r]["sym"].startswith("Conn_")]
-    assert sorted(mine) == ["Conn_01x03", "Conn_01x04", "Conn_01x06", "Conn_01x07", "Conn_01x12"]
+    assert sorted(mine) == ["Conn_01x04", "Conn_01x04", "Conn_01x06", "Conn_01x07", "Conn_01x12"]
     theirs = {box.parts[r]["mpn"] for r in box.refs() if box.parts[r]["mpn"].endswith("B-XH-A")}
     for name in ("DRIVER: 15 V", "DRIVER: LED"):
         assert limit.parts[one(limit, value=name)]["mpn"] not in theirs
@@ -296,3 +298,10 @@ def test_no_gate_floats(limit):
     for q in limit.refs(sym="Q_NMOS_GSD"):
         gate = limit.net[(q, "1")]
         assert any(limit.ends(r) & {"GND", "+3V3"} for r in limit.refs(sym="R") if gate in limit.ends(r)) or gate == "ON", (q, gate)
+
+
+def test_no_strand_joins_the_leds_minus_to_the_shield(limit) -> None:
+    """LED minus on 0 V leads the current past the driver's own measurement; then only this board's limit holds. So a contact stays empty between LED minus and the shield."""
+    j = one(limit, value="LAMP'S PAIR")
+    assert [limit.net[(j, p)] for p in ("1", "2", "4")] == ["LED_A", "LED_K", "CHASSIS"]
+    assert limit.net[(j, "3")].startswith("unconnected-")

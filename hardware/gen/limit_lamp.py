@@ -36,8 +36,8 @@ def build(s: LimitSheet) -> None:
     s.note("WELFARE ITEM 2: THE LAMP'S CURRENT. Driver's plus, damper, transistor on the case's wall, limiter's 0.075 Ohm, measurement's 0.075 Ohm, LED's plus.")
     s.plug("J3", "DRIVER: 15 V", ("DRV_15V", "DRV_15V", None, None, "GND", "GND"))
     s.plug("J4", "DRIVER: LED", ("LED_DRV", "LED_DRV", "LED_DRV", None, "LED_K", "LED_K", "LED_K"))
-    s.bought("Connector_Generic", "Conn_01x03", "LAMP'S PAIR", {"1": "LED_A", "2": "LED_K", "3": "CHASSIS"}, "Connector_Phoenix_MSTB:PhoenixContact_MSTBA_2,5_3-G-5,08_1x03_P5.08mm_Horizontal",
-             "J", "1757255", "Phoenix Contact", ref="J5")
+    s.bought("Connector_Generic", "Conn_01x04", "LAMP'S PAIR", {"1": "LED_A", "2": "LED_K", "3": None, "4": "CHASSIS"}, "Connector_Phoenix_MSTB:PhoenixContact_MSTBA_2,5_4-G-5,08_1x04_P5.08mm_Horizontal",
+             "J", "1757268", "Phoenix Contact", ref="J5")
     s.esd("LED_A", "LED_K", "CHASSIS")
     s.part("Mechanical", "MountingHole_Pad", "CASE STUD", {"1": "CHASSIS"}, "MountingHole:MountingHole_3.2mm_M3_Pad_Via", "H")  # else the cable's shield would end at nothing
     s.schottky("GND", "LED_A")  # a short in the LED's lead, let go, swings LED_A under 0 V; one chip here bears no more than -0.3 V
